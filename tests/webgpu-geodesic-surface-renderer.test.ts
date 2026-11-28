@@ -253,3 +253,26 @@ test('planet diagnostics report bootstrap bodies and every surface-pipeline fail
   assert.ok(source.includes('cache?.lastMeshTaskError'));
   assert.ok(source.includes('cache?.lastUploadTaskError'));
 });
+
+test('surface pipeline shares worker capacity without allowing mesh jobs to starve page uploads',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [pool,system]=await Promise.all([
+  readFile(new URL('../src/rendering/geodesic/surface-worker-pool.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(pool.includes('Math.min(2,Math.max(1,cores-2),requested)'));
+ assert.ok(pool.includes('Math.min(8,Math.floor(options.maxPendingTasks??this.concurrency*4))'));
+ assert.ok(system.includes('this.meshRequestsRemainingThisFrame=Math.min(2,this.manager.workerPool.maxPendingTasks)'));
+ assert.ok(system.includes('this.meshRequestsRemainingThisFrame>0'));
+});
+test('star glare and lens flare use the same top-left UV origin as the post-process shader',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [solar,backend]=await Promise.all([
+  readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(solar.includes('sunUv:sunScreen?[sunScreen.x/(w/dpr),sunScreen.y/(h/dpr)]'));
+ assert.ok(!solar.includes('sunUv:sunScreen?[sunScreen.x/(w/dpr),1-sunScreen.y/(h/dpr)]'));
+ assert.ok(backend.includes('Math.floor(this.sceneWidth*0.5)'));
+ assert.ok(backend.includes('Math.floor(this.sceneHeight*0.5)'));
+});

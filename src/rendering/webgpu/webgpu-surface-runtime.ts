@@ -28,7 +28,7 @@ export class WebGPUSurfaceRuntime {
   private readonly pinned = new Set<string>();
   private readonly inFlight = new Map<string, Promise<number | undefined>>();
   private readonly meshInFlight = new Map<string, Promise<GeodesicTileMesh>>();
-  private readonly rootPrefetchPending = new Set<string>();
+  private readonly rootPrefetchInFlight = new Set<string>();
   private rootPrefetchCursor = 0;
   private readonly rootPrefetchCompletedKeys = new Set<string>();
   private readonly meshes = new Map<string, GeodesicTileMesh>();
@@ -185,13 +185,13 @@ export class WebGPUSurfaceRuntime {
       checked++;
       const pageKey = this.pageKeyFor(tile);
       if (this.rootPrefetchCompletedKeys.has(pageKey) || this.pages.getLayer(pageKey) !== undefined ||
-          this.manager.getCached(pageKey) || this.rootPrefetchPending.has(pageKey)) continue;
+          this.manager.getCached(pageKey) || this.rootPrefetchInFlight.has(pageKey)) continue;
       if (this.manager.pendingCount >= this.manager.workerPool.maxPendingTasks) break;
-      this.rootPrefetchPending.add(pageKey);
+      this.rootPrefetchInFlight.add(pageKey);
       void this.manager.request(this.requestFor(tile), -100)
         .then(() => { this.rootPrefetchCompletedKeys.add(pageKey); })
         .catch(() => { /* A full queue or transient worker failure is retried on a later frame. */ })
-        .finally(() => this.rootPrefetchPending.delete(pageKey));
+        .finally(() => this.rootPrefetchInFlight.delete(pageKey));
       started++;
     }
     return started;
@@ -255,7 +255,7 @@ export class WebGPUSurfaceRuntime {
     if (this.ownsManager) this.manager.dispose();
     this.inFlight.clear();
     this.meshInFlight.clear();
-    this.rootPrefetchPending.clear();
+    this.rootPrefetchInFlight.clear();
     this.rootPrefetchCompletedKeys.clear();
     this.pageKeyCache.clear();
     this.meshes.clear();

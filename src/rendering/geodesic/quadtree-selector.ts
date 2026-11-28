@@ -103,7 +103,7 @@ function isVisible(tile:GeoTile,camera:GeodesicLodCamera,radius:number,center:Ve
  return'visible';
 }
 
-/** Selects visible icosphere leaves by projected spherical sagitta error with split/merge hysteresis. */
+/** Selects a complete icosphere leaf cover: visible regions refine by screen error, culled regions retain coarse fallback leaves. */
 export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOptions):GeodesicLodSelection{
  const radius=options.planetRadiusM,target=Math.max(.1,options.targetErrorPx??2),maxDepth=Math.max(0,Math.min(20,Math.trunc(options.maxDepth??12)));
  const maxTiles=Math.max(20,Math.trunc(options.maxTiles??4096));

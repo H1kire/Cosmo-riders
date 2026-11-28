@@ -2,6 +2,11 @@ export const SURFACE_RESIDENCY_RANGE_M = 1_260_000_000;
 export const SURFACE_RESIDENCY_WARMUP_MS = 30_000;
 export const SURFACE_RESIDENCY_EXIT_GRACE_MS = 15_000;
 
+/** Geodesic detail is enabled at and inside the Saturn–Titan apocentre distance. */
+export function isSurfaceDetailInRange(distanceM: number): boolean {
+  return Number.isFinite(distanceM) && distanceM >= 0 && distanceM <= SURFACE_RESIDENCY_RANGE_M;
+}
+
 export type SurfaceResidencyPhase = 'out-of-range' | 'warming' | 'resident' | 'grace';
 
 interface BodyResidencyState {

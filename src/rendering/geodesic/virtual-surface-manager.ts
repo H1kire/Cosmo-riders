@@ -1,5 +1,6 @@
 import { surfaceTileKey, type SurfaceTileData, type SurfaceTileRequest } from './surface-tile.ts';
 import { SurfaceTileWorkerPool } from './surface-worker-pool.ts';
+import { IndexedDbSurfaceTileStore, type SurfaceTileStore } from './surface-tile-store.ts';
 
 export type SurfaceTileState='Unrequested'|'Queued'|'Generating'|'CPU Ready'|'Upload Pending'|'GPU Ready'|'Visible'|'Evicted'|'Failed';
 export interface SurfaceTileStatus { readonly key:string; state:SurfaceTileState; error?:string; lastUsed:number; priority:number; }
@@ -13,12 +14,16 @@ export class VirtualSurfaceManager {
  private disposed=false;
  private readonly cpu=new Map<string,CpuEntry>();
  private readonly statuses=new Map<string,SurfaceTileStatus>();
+ private readonly tileRequests=new Map<string,Promise<SurfaceTileData>>();
+ readonly store:SurfaceTileStore;
  private clock=0; private bytes=0;
+ private cpuHitsValue=0; private persistentHitsValue=0; private generatedPagesValue=0; private persistentWritesValue=0; private persistentErrorsValue=0;
  private lastMeshGenerationMsValue=0; private lastSurfaceGenerationMsValue=0;
- constructor(options:{cpuBudgetBytes?:number;workerCount?:number;pool?:SurfaceTileWorkerPool}={}){
+ constructor(options:{cpuBudgetBytes?:number;workerCount?:number;pool?:SurfaceTileWorkerPool;store?:SurfaceTileStore}={}){
   this.cpuBudgetBytes=Math.max(1,options.cpuBudgetBytes??96*1024*1024);
   this.ownsPool=!options.pool;
   this.pool=options.pool??new SurfaceTileWorkerPool({concurrency:options.workerCount});
+  this.store=options.store??new IndexedDbSurfaceTileStore();
  }
  readonly cpuBudgetBytes:number;
  private status(key:string,priority=0):SurfaceTileStatus{
@@ -46,29 +51,41 @@ export class VirtualSurfaceManager {
  async request(request:SurfaceTileRequest,priority=0,signal?:AbortSignal):Promise<SurfaceTileData>{
   if(this.disposed)throw new DOMException('Surface manager is disposed.','AbortError');
   const key=surfaceTileKey(request),state=this.status(key,priority),hit=this.cpu.get(key);
-  if(hit){hit.used=++this.clock;state.state='CPU Ready';return hit.tile;}
-  if(state.state==='Queued'||state.state==='Generating') {
-   // Пул дедуплікує запити за ключем; повторний запит підвищує пріоритет черги.
-   this.pool.reprioritize(key,priority);
-  }
+  if(hit){this.cpuHitsValue++;hit.used=++this.clock;state.state='CPU Ready';return hit.tile;}
+  const pending=this.tileRequests.get(key);
+  if(pending){this.pool.reprioritize(key,priority);return pending;}
   state.state='Queued';state.error=undefined;
-  try{
-   const combinedSignal=signal?AbortSignal.any([this.abortController.signal,signal]):this.abortController.signal;
-   const promise=this.pool.request(request,priority,combinedSignal);
-   state.state='Generating';
-   const tile=await promise;if(this.disposed)throw new DOMException('Surface manager is disposed.','AbortError');this.lastSurfaceGenerationMsValue=tile.generationMs;this.remember(tile);state.state='CPU Ready';return tile;
-  }catch(error){
-   if(error instanceof DOMException&&error.name==='AbortError'){state.state='Evicted';}
-   else{state.state='Failed';state.error=error instanceof Error?error.message:String(error);}
-   throw error;
-  }
+  const operation=(async():Promise<SurfaceTileData>=>{
+   try{
+    let stored:SurfaceTileData|null=null;
+    try{stored=await this.store.get(key);}catch{this.persistentErrorsValue++;}
+    if(this.disposed)throw new DOMException('Surface manager is disposed.','AbortError');
+    if(signal?.aborted)throw new DOMException('Surface request aborted.','AbortError');
+    if(stored&&stored.key===key){
+     this.persistentHitsValue++;this.remember(stored);state.state='CPU Ready';return stored;
+    }
+    const combinedSignal=signal?AbortSignal.any([this.abortController.signal,signal]):this.abortController.signal;
+    state.state='Generating';
+    const tile=await this.pool.request(request,priority,combinedSignal);
+    if(this.disposed)throw new DOMException('Surface manager is disposed.','AbortError');
+    this.generatedPagesValue++;this.lastSurfaceGenerationMsValue=tile.generationMs;this.remember(tile);state.state='CPU Ready';
+    void this.store.put(tile).then(()=>{this.persistentWritesValue++;}).catch(()=>{this.persistentErrorsValue++;});
+    return tile;
+   }catch(error){
+    if(error instanceof DOMException&&error.name==='AbortError'){state.state='Evicted';}
+    else{state.state='Failed';state.error=error instanceof Error?error.message:String(error);}
+    throw error;
+   }
+  })();
+  this.tileRequests.set(key,operation);
+  try{return await operation;}finally{if(this.tileRequests.get(key)===operation)this.tileRequests.delete(key);}
  }
  markUploadPending(key:string):void{const state=this.status(key);if(state.state==='CPU Ready')state.state='Upload Pending';}
  markGpuReady(key:string):void{const state=this.status(key);if(state.state==='Upload Pending'||state.state==='CPU Ready')state.state='GPU Ready';}
  markVisible(key:string,visible:boolean):void{const state=this.status(key);if(visible){state.state='Visible';}else if(state.state==='Visible')state.state=this.cpu.has(key)?'GPU Ready':'Evicted';}
  getCached(key:string):SurfaceTileData|undefined{const entry=this.cpu.get(key);if(entry)entry.used=++this.clock;return entry?.tile;}
  evict(key:string):void{const entry=this.cpu.get(key);if(entry){this.bytes-=entry.bytes;this.cpu.delete(key);}const state=this.statuses.get(key);if(state&&state.state!=='Visible')state.state='Evicted';}
- dispose():void{if(this.disposed)return;this.disposed=true;this.abortController.abort();if(this.ownsPool)this.pool.dispose();this.cpu.clear();this.statuses.clear();this.bytes=0;}
+ dispose():void{if(this.disposed)return;this.disposed=true;this.abortController.abort();if(this.ownsPool)this.pool.dispose();this.cpu.clear();this.statuses.clear();this.tileRequests.clear();this.bytes=0;}
  releasePoolOwnership():void{this.ownsPool=false;}
  get workerPool():SurfaceTileWorkerPool{return this.pool;}
  get memoryBytes():number{return this.bytes;}
@@ -84,6 +101,13 @@ export class VirtualSurfaceManager {
  get disposedTasks():number{return this.pool.disposedTasks;}get workerRestarts():number{return this.pool.workerRestarts;}
  get startupFailure():string|null{return this.pool.startupFailure;}
  get activeWorkers():number{return this.pool.activeCount;}
+ get cpuCacheHits():number{return this.cpuHitsValue;}
+ get persistentCacheHits():number{return this.persistentHitsValue;}
+ get generatedPages():number{return this.generatedPagesValue;}
+ get persistentWrites():number{return this.persistentWritesValue;}
+ get persistentErrors():number{return this.persistentErrorsValue;}
+ get persistenceAvailable():boolean{return this.store.available;}
+ get residencyDiagnostics(){return{cpuHits:this.cpuHitsValue,persistentHits:this.persistentHitsValue,generatedPages:this.generatedPagesValue,persistentWrites:this.persistentWritesValue,persistentErrors:this.persistentErrorsValue,persistenceAvailable:this.store.available,store:this.store.diagnostics};}
  get workerCount():number{return this.pool.workerCount;}get workerHardwareConcurrency():number{return this.pool.hardwareConcurrency;}
  get diagnostics():readonly SurfaceTileStatus[]{return[...this.statuses.values()].map(item=>({...item}));}
  get stateCounts():Readonly<Record<SurfaceTileState,number>>{

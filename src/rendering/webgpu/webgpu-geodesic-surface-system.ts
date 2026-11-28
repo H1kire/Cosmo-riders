@@ -408,8 +408,12 @@ export class WebGPUGeodesicSurfaceSystem {
   getCacheDiagnostics() {
     const page = this.pages.diagnostics;
     const cpuStateCounts = this.manager.stateCounts;
+    const runtimes=[...this.runtimes.values()];
+    const lastUploadError=[...runtimes].reverse().find(runtime=>runtime.lastUploadError)?.lastUploadError??null;
     return {
       ...page,
+      uploadTaskErrors:runtimes.reduce((sum,runtime)=>sum+runtime.uploadErrors,0),
+      lastUploadTaskError:lastUploadError,
       rendererInitializationError: this.rendererInitializationError,
       meshTaskErrors:this.meshTaskErrors,lastMeshTaskError:this.lastMeshTaskError,
       topologyErrors:this.topologyErrors,lastTopologyError:this.lastTopologyError,

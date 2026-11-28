@@ -58,7 +58,7 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(backend, /const levels: Array<\[number, number\]> = \[\[10, 14\], \[22, 30\], \[44, 60\], \[128, 192\]\]/);
   assert.match(backend, /const usesGeodesicSurface = Boolean\(body\.surfaceProfile/);
   assert.match(backend, /if \(usesGeodesicSurface\) \{/);
-  assert.match(backend, /Тимчасову базову сферу, доки геодезичні/);
+  assert.match(backend, /тимчасову базову сферу, доки геодезичні/);
   assert.match(backend, /body\.lod/);
   assert.match(solar, /lod:level/);
   assert.match(backend, /device\.lost/);

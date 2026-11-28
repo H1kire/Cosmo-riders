@@ -236,6 +236,14 @@ test('square-to-triangle parameterization round-trips the full triangular domain
  }
 });
 
+test('planetary relief field is independent of tile LOD so parent and child edges cannot get different height functions',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'));
+ assert.ok(!source.includes('lodLevel'));
+ assert.ok(!source.includes('tile.level)'));
+});
+
 test('Ultra RAM and IndexedDB surface payload caches have real 8 GiB soft ceilings with LRU eviction',()=>{
  const gib=1024*1024*1024;
  assert.equal(GEODESIC_QUALITY_PRESETS.ultra.cpuBudgetBytes,8*gib);

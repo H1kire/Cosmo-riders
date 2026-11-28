@@ -76,7 +76,7 @@ test('gas giants generate zonal atmospheric materials without solid relief',()=>
 test('surface normals derive from the same displaced height samples without resampling geology',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8');
- assert.ok(source.includes('const sample=sampleDirection(direction,tile.level)'));
+ assert.ok(source.includes('const sample=sampleDirection(direction)'));
  assert.ok(source.includes('displacedPositions'));
  assert.ok(source.includes('Нормаль отримується з похідних уже зміщеної геометрії'));
  assert.ok(!source.includes('const sampleHeight='));
@@ -102,7 +102,7 @@ test('surface relief stays inside body-specific physical elevation limits',()=>{
  }
 });
 
-test('higher geodesic LOD reveals deterministic additional microdetail',async()=>{
+test('all geodesic LODs sample one deterministic world-space relief field',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8');
  const rootRequest={planetId:'earth',seed:profile.seed,tile:tileId(0),resolution:64,gutter:1,profile};
@@ -110,10 +110,11 @@ test('higher geodesic LOD reveals deterministic additional microdetail',async()=
  const child=generateSurfaceTile({...rootRequest,tile:tileId(0,'0')});
  assert.deepEqual(root.height,repeat.height,'surface generation must remain deterministic');
  assert.ok(root.height.every(Number.isFinite)&&child.height.every(Number.isFinite));
- assert.notDeepEqual(root.height,child.height);
- assert.ok(source.includes('Math.min(6,lodLevel+1)'),'microdetail octave count must follow geodesic LOD');
+ assert.notDeepEqual(root.height,child.height,'parent and child pages represent different geographic regions');
+ assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
+ assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,2);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,3);
 });
 
 

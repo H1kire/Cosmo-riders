@@ -295,7 +295,7 @@ interface StoredTile {
   readonly schema: number;
   readonly key: string;
   readonly savedAt: number;
-  readonly lastAccessedAt?: number;
+  lastAccessedAt?: number;
   readonly byteLength?: number;
   readonly tile: SurfaceTileData;
 }

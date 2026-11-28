@@ -65,7 +65,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'Residency: '+(value.persistenceAvailable?'IndexedDB доступен':'IndexedDB недоступен')+' · RAM hits '+(value.cpuCacheHits??0)+' · IndexedDB hits '+(value.persistentCacheHits??0),
   'Persistence: writes '+(value.persistentWrites??0)+' · pending '+(value.persistencePendingWrites??0)+' · errors '+(value.persistentErrors??0),
   'IndexedDB: reads '+(persistenceStore.reads??0)+' · hits '+(persistenceStore.hits??0)+' · writes '+(persistenceStore.writes??0)+' · errors '+(persistenceStore.errors??0),
-  'Storage: '+bytes(persistenceStore.usageBytes)+' / '+bytes(persistenceStore.quotaBytes)+' · persistent '+(persistenceStore.persistentStorageGranted===true?'granted':value.persistenceStore?.persistentStorageGranted===false?'denied':'unknown')+(persistenceStore.lastError?' · '+value.persistenceStore.lastError:''),
+  'Storage: '+bytes(persistenceStore.usageBytes)+' / '+bytes(persistenceStore.quotaBytes)+' · persistent '+(persistenceStore.persistentStorageGranted===true?'granted':persistenceStore.persistentStorageGranted===false?'denied':'unknown')+(persistenceStore.lastError?' · '+persistenceStore.lastError:''),
   'Residency bodies: '+(residency.warmingBodies??0)+' warming · '+(residency.residentBodies??0)+' resident · '+(residency.graceBodies??0)+' grace · '+(residency.outOfRangeBodies??0)+' out of range',
   'Страницы: создано '+value.generatedPages+' · visible '+value.visiblePages+' · queued '+value.queuedPages+' · generating '+value.generatingPages+' · failed '+value.failedPages,
   'Worker: '+value.workerActive+'/'+value.workerCount+' активно · hardwareConcurrency '+(value.workerHardwareConcurrency??'—')+' · очередь '+value.workerQueued+' · перезапуски '+(value.workerRestarts??0),

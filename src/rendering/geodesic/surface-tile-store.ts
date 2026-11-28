@@ -13,6 +13,9 @@ export interface SurfaceTileStore {
     readonly usageBytes?: number;
     readonly quotaBytes?: number;
     readonly persistentStorageGranted?: boolean | null;
+    readonly databasePayloadBytes?: number;
+    readonly databaseBudgetBytes?: number;
+    readonly databaseRecords?: number;
   };
 }
 
@@ -20,6 +23,37 @@ const DATABASE_NAME = 'cosmo-riders-surface-pages';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'pages';
 const RECORD_SCHEMA = 1;
+/** IndexedDB payload budget. This is a ceiling; it does not pre-allocate disk space. */
+export const SURFACE_STORAGE_BUDGET_BYTES = 8 * 1024 * 1024 * 1024;
+
+interface StoredRecordMeta { readonly key: string; readonly bytes: number; savedAt: number; lastAccessedAt: number; }
+
+/** Chooses oldest, least-recently-used payloads until an incoming page fits the persistent budget. */
+export function planSurfaceTileEvictions(
+  records: readonly StoredRecordMeta[], currentBytes: number, incomingBytes: number, budgetBytes = SURFACE_STORAGE_BUDGET_BYTES, replacingKey?: string
+): string[] {
+  if (![currentBytes, incomingBytes, budgetBytes].every(Number.isFinite) || incomingBytes < 0 || budgetBytes < 0 || incomingBytes > budgetBytes) {
+    throw new RangeError('Surface page payload exceeds the persistent storage budget.');
+  }
+  const existing = records.find(record => record.key === replacingKey);
+  let projected = Math.max(0, currentBytes - (existing?.bytes ?? 0)) + incomingBytes;
+  if (projected <= budgetBytes) return [];
+  const candidates = records.filter(record => record.key !== replacingKey).slice().sort((a, b) =>
+    a.lastAccessedAt - b.lastAccessedAt || a.savedAt - b.savedAt
+  );
+  const evictions: string[] = [];
+  for (const record of candidates) {
+    if (projected <= budgetBytes) break;
+    evictions.push(record.key);
+    projected -= record.bytes;
+  }
+  if (projected > budgetBytes) throw new Error('Unable to free enough IndexedDB space for the incoming surface page.');
+  return evictions;
+}
+
+function tilePayloadBytes(tile: SurfaceTileData): number {
+  return tile.albedo.byteLength + tile.normal.byteLength + tile.height.byteLength + tile.roughness.byteLength + tile.materialId.byteLength;
+}
 
 /**
  * Persistent CPU-side surface-page storage.
@@ -37,6 +71,10 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
   private quotaBytesValue = 0;
   private persistentStorageGrantedValue: boolean | null = null;
   private persistenceRequest: Promise<void> | null = null;
+  private readonly recordIndex = new Map<string, StoredRecordMeta>();
+  private indexReady: Promise<void> | null = null;
+  private writeQueue: Promise<void> = Promise.resolve();
+  private databasePayloadBytesValue = 0;
 
   get available(): boolean {
     return typeof indexedDB !== 'undefined';
@@ -45,7 +83,9 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
   get diagnostics() {
     return { reads: this.readsValue, hits: this.hitsValue, writes: this.writesValue, errors: this.errorsValue,
       lastError: this.lastErrorValue, usageBytes: this.usageBytesValue, quotaBytes: this.quotaBytesValue,
-      persistentStorageGranted: this.persistentStorageGrantedValue };
+      persistentStorageGranted: this.persistentStorageGrantedValue,
+      databasePayloadBytes: this.databasePayloadBytesValue, databaseBudgetBytes: SURFACE_STORAGE_BUDGET_BYTES,
+      databaseRecords: this.recordIndex.size };
   }
 
   async get(key: string): Promise<SurfaceTileData | null> {
@@ -60,6 +100,8 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
       const record = await this.request<StoredTile | undefined>(db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(key));
       if (!record || record.schema !== RECORD_SCHEMA || record.key !== key || !isValidTile(record.tile, key)) return null;
       this.hitsValue++;
+      const metadata = this.recordIndex.get(key);
+      if (metadata) metadata.lastAccessedAt = Date.now();
       return record.tile;
     } catch (error) {
       this.errorsValue++;
@@ -79,19 +121,69 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
       this.lastErrorValue = 'Refusing to persist a malformed generated surface page.';
       throw new Error(this.lastErrorValue);
     }
+    const operation = this.writeQueue.then(() => this.putWithinBudget(tile));
+    this.writeQueue = operation.then(() => undefined, () => undefined);
     try {
-      const db = await this.open();
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      transaction.objectStore(STORE_NAME).put({ schema: RECORD_SCHEMA, key: tile.key, savedAt: Date.now(), tile } satisfies StoredTile);
-      await this.transactionDone(transaction);
-      this.writesValue++;
-      this.lastErrorValue = null;
-      void this.refreshStorageEstimate();
+      await operation;
     } catch (error) {
       this.errorsValue++;
       this.lastErrorValue = error instanceof Error ? error.message : String(error);
       throw error;
     }
+  }
+
+  private async putWithinBudget(tile: SurfaceTileData): Promise<void> {
+    const db = await this.open();
+    await this.ensureIndexLoaded(db);
+    const bytes = tilePayloadBytes(tile);
+    const evictions = planSurfaceTileEvictions([...this.recordIndex.values()], this.databasePayloadBytesValue, bytes, SURFACE_STORAGE_BUDGET_BYTES, tile.key);
+    const now = Date.now();
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    for (const key of evictions) store.delete(key);
+    store.put({ schema: RECORD_SCHEMA, key: tile.key, savedAt: now, lastAccessedAt: now, byteLength: bytes, tile } satisfies StoredTile);
+    await this.transactionDone(transaction);
+    for (const key of evictions) this.recordIndex.delete(key);
+    const previous = this.recordIndex.get(tile.key);
+    this.databasePayloadBytesValue -= previous?.bytes ?? 0;
+    this.databasePayloadBytesValue += bytes;
+    this.recordIndex.set(tile.key, { key: tile.key, bytes, savedAt: now, lastAccessedAt: now });
+    this.writesValue++;
+    this.lastErrorValue = null;
+    void this.refreshStorageEstimate();
+  }
+
+  private ensureIndexLoaded(db: IDBDatabase): Promise<void> {
+    if (this.indexReady) return this.indexReady;
+    this.indexReady = new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, 'readwrite');
+      const done = this.transactionDone(transaction);
+      const request = transaction.objectStore(STORE_NAME).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const record = cursor.value as StoredTile;
+        if (!record || record.schema !== RECORD_SCHEMA || typeof record.key !== 'string' || !isValidTile(record.tile, record.key)) {
+          cursor.delete();
+          cursor.continue();
+          return;
+        }
+        const bytes = Number.isFinite(record.byteLength) && record.byteLength! > 0 ? record.byteLength! : tilePayloadBytes(record.tile);
+        const savedAt = Number.isFinite(record.savedAt) ? record.savedAt : 0;
+        const lastAccessedAt = Number.isFinite(record.lastAccessedAt) ? record.lastAccessedAt! : savedAt;
+        this.recordIndex.set(record.key, { key: record.key, bytes, savedAt, lastAccessedAt });
+        this.databasePayloadBytesValue += bytes;
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB surface-page index scan failed.'));
+      void done.then(resolve, reject);
+    }).catch(error => {
+      this.indexReady = null;
+      this.recordIndex.clear();
+      this.databasePayloadBytesValue = 0;
+      throw error;
+    });
+    return this.indexReady;
   }
 
   private open(): Promise<IDBDatabase> {
@@ -107,6 +199,7 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
         db.onversionchange = () => { db.close(); this.database = null; };
         resolve(db);
         this.requestPersistentStorage();
+        void this.ensureIndexLoaded(db).catch(error => { this.lastErrorValue = error instanceof Error ? error.message : String(error); });
         void this.refreshStorageEstimate();
       };
       request.onerror = () => reject(request.error ?? new Error('IndexedDB surface-page database could not be opened.'));
@@ -163,6 +256,8 @@ interface StoredTile {
   readonly schema: number;
   readonly key: string;
   readonly savedAt: number;
+  readonly lastAccessedAt?: number;
+  readonly byteLength?: number;
   readonly tile: SurfaceTileData;
 }
 

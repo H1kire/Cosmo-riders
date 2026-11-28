@@ -31,6 +31,8 @@ export class WebGPUSurfaceRuntime {
   private readonly meshes = new Map<string, GeodesicTileMesh>();
   private retainedMeshKeys: Set<string> | null = null;
   private disposed = false;
+  private uploadTaskErrors = 0;
+  private lastUploadTaskError: string | null = null;
   private readonly ownsManager: boolean;
   private readonly ownsPages: boolean;
 
@@ -72,6 +74,8 @@ export class WebGPUSurfaceRuntime {
   get residentPages(): number { return this.pages.residentPages; }
   get residentMeshes(): number { return this.meshes.size; }
   get pendingMeshes(): number { return this.meshInFlight.size; }
+  get uploadErrors(): number { return this.uploadTaskErrors; }
+  get lastUploadError(): string | null { return this.lastUploadTaskError; }
 
   /** Викликати по одному разу за кадр до завершення п'ятиетапного виділення GPU-масивів. */
   initializeStep(): boolean {
@@ -109,7 +113,10 @@ export class WebGPUSurfaceRuntime {
   /** Починає обмежену кількість завантажень і повертає кількість реально запущених запитів. */
   startVisibleTileUploads(priority: (tile: GeoTile) => number = () => 0, maxNewRequests = this.manager.workerPool.maxPendingTasks): number {
     const prepared = this.prepareVisibleTileUploads(priority, maxNewRequests);
-    void Promise.all(prepared.tasks).catch(() => undefined);
+    void Promise.all(prepared.tasks).catch(error => {
+      this.uploadTaskErrors++;
+      this.lastUploadTaskError=error instanceof Error?error.message:String(error);
+    });
     return prepared.started;
   }
 

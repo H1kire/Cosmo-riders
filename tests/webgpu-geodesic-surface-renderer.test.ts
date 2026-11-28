@@ -251,6 +251,9 @@ test('planet diagnostics report bootstrap bodies and every surface-pipeline fail
   const source = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('const pipelineErrors=(cache?.uploadTaskErrors??0)+(cache?.meshTaskErrors??0)+(cache?.topologyErrors??0)+(cache?.frameErrors??0);'));
   assert.ok(source.includes('fallbackBodies:this.webgpuBackend?.performanceDiagnostics?.surfaceFallbackBodies??0'));
+  assert.ok(source.includes('pageCapacity:cache?.capacity??0'));
+  assert.ok(source.includes('gpuResidentBytes:cache?.residentBytes??0'));
+  assert.ok(source.includes('pageEvictions:cache?.evictionCount??0'));
   assert.ok(source.includes('cache?.lastMeshTaskError'));
   assert.ok(source.includes('cache?.lastUploadTaskError'));
 });

@@ -29,6 +29,8 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
  const value=(event as CustomEvent<Record<string,unknown>>).detail;
  if(!diagnostics||!value)return;
  const perf=(value.performance??{}) as Record<string,any>;
+ const persistenceStore=(value.persistenceStore??{}) as Record<string,any>;
+ const residency=(value.residency??{}) as Record<string,any>;
  const bytes=(amount:unknown)=>typeof amount==='number'?(amount/1048576).toFixed(2)+' MiB':'—';
  const lines=[
   'ПРОИЗВОДИТЕЛЬНОСТЬ — окно '+(perf.sampleCount??0)+' кадров',
@@ -62,9 +64,9 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'CPU cache: '+bytes(value.cpuCacheBytes)+' / '+bytes(value.cpuCacheBudgetBytes)+' · '+value.cpuCachePages+' страниц · закреплено '+(value.cpuPinnedPages??0)+' root pages',
   'Residency: '+(value.persistenceAvailable?'IndexedDB доступен':'IndexedDB недоступен')+' · RAM hits '+(value.cpuCacheHits??0)+' · IndexedDB hits '+(value.persistentCacheHits??0),
   'Persistence: writes '+(value.persistentWrites??0)+' · pending '+(value.persistencePendingWrites??0)+' · errors '+(value.persistentErrors??0),
-  'IndexedDB: reads '+(value.persistenceStore?.reads??0)+' · hits '+(value.persistenceStore?.hits??0)+' · writes '+(value.persistenceStore?.writes??0)+' · errors '+(value.persistenceStore?.errors??0),
-  'Storage: '+bytes(value.persistenceStore?.usageBytes)+' / '+bytes(value.persistenceStore?.quotaBytes)+' · persistent '+(value.persistenceStore?.persistentStorageGranted===true?'granted':value.persistenceStore?.persistentStorageGranted===false?'denied':'unknown')+(value.persistenceStore?.lastError?' · '+value.persistenceStore.lastError:''),
-  'Residency bodies: '+(value.residency?.warmingBodies??0)+' warming · '+(value.residency?.residentBodies??0)+' resident · '+(value.residency?.graceBodies??0)+' grace · '+(value.residency?.outOfRangeBodies??0)+' out of range',
+  'IndexedDB: reads '+(persistenceStore.reads??0)+' · hits '+(persistenceStore.hits??0)+' · writes '+(persistenceStore.writes??0)+' · errors '+(persistenceStore.errors??0),
+  'Storage: '+bytes(persistenceStore.usageBytes)+' / '+bytes(persistenceStore.quotaBytes)+' · persistent '+(persistenceStore.persistentStorageGranted===true?'granted':value.persistenceStore?.persistentStorageGranted===false?'denied':'unknown')+(persistenceStore.lastError?' · '+value.persistenceStore.lastError:''),
+  'Residency bodies: '+(residency.warmingBodies??0)+' warming · '+(residency.residentBodies??0)+' resident · '+(residency.graceBodies??0)+' grace · '+(residency.outOfRangeBodies??0)+' out of range',
   'Страницы: создано '+value.generatedPages+' · visible '+value.visiblePages+' · queued '+value.queuedPages+' · generating '+value.generatingPages+' · failed '+value.failedPages,
   'Worker: '+value.workerActive+'/'+value.workerCount+' активно · hardwareConcurrency '+(value.workerHardwareConcurrency??'—')+' · очередь '+value.workerQueued+' · перезапуски '+(value.workerRestarts??0),
   'Root prefetch: '+(value.rootPrefetchCompleted??0)+' обработано · '+(value.rootPrefetchPending??0)+' ожидает, по 20 граней на тело, одна за кадр, если диапазон активен',

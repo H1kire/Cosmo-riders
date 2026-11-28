@@ -35,6 +35,11 @@ The older WebGL2 geodesic and ring renderers, GLSL materials, and cube-map surfa
 - Solid bodies now retain a same-scene native WebGPU sphere while their geodesic page arrays, worker tiles or GPU meshes are not ready. The procedural sphere is replaced by the geodesic surface as soon as a complete drawable coverage exists; it is not a WebGL fallback.
 - GPU page initialization and geodesic draw failures no longer abort the complete frame. Upload, mesh, topology and frame errors are retained in diagnostics, together with the number of bodies currently using the bootstrap sphere.
 
+- The shared GPU page-array capacity is now sized from the number of solid bodies in the scene: it reserves 20 root pages per body plus a bounded LOD reserve, up to the adapter's supported array-layer limit (512 requested when available). The GPU byte budget is raised only to the allocation required for that root coverage.
+- Surface streaming now rotates its starting body every frame and divides the per-frame upload quota across the remaining visible bodies. Mesh generation has a separate bounded per-frame quota so it cannot occupy the entire Worker queue ahead of missing root pages.
+- High and Ultra presets can use two workers on CPUs with sufficient spare logical cores, and the worker queue is bounded to avoid unbounded generation backlogs.
+- The post-processing sun coordinate now uses the same top-left UV origin as the fullscreen WebGPU shader. Bloom blur offsets are calculated from the actual internal scene target dimensions, including render-scale changes.
+
 These are implemented rendering systems and approximations; they are not claims of physically complete climate, radiative-transfer or shadow-map simulation.
 
 ## Automated verification

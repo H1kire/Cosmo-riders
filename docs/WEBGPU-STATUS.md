@@ -88,7 +88,7 @@ The active WebGPU surface pipeline now has a three-tier CPU-side page lifecycle 
 - Concurrent requests for the same page share one in-flight manager operation, avoiding duplicate database reads and duplicate generation.
 - Newly generated page payloads are persisted asynchronously as typed-array data. A restored page is uploaded into a fresh WebGPU array layer; GPUTexture objects themselves are never persisted.
 - IndexedDB failures, unavailable storage, invalid records and quota errors degrade to the existing RAM/worker path without breaking rendering.
-- Diagnostics now separate RAM hits, persistent hits, newly generated pages, persistent writes/errors and IndexedDB availability.
+- Diagnostics now separate RAM hits, persistent hits, newly generated pages, persistent writes/errors, IndexedDB availability and explicit GPU demotions.
 - Root-page prefetch is gated by camera-to-body distance using a 1.26-million-kilometre range. Eligible bodies start warming immediately, become continuously resident after 30 seconds, and retain a 15-second exit grace period. After grace expires, non-pinned GPU pages known to that body's runtime are explicitly demoted; visible/pinned LOD pages remain drawable. This gate affects background root prefetch only; visible LOD requests remain available outside the range.
 - A root page previously generated but later evicted from RAM is no longer permanently skipped by the historical prefetch-completed marker; it can be restored from IndexedDB.
 

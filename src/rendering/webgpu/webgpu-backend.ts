@@ -17,7 +17,7 @@ import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
 export function resolveSurfacePageAllocation(pageResolution:number,solidBodyCount:number,maxArrayLayers:number,minimumBudgetBytes=0){
  const resolution=Number.isFinite(pageResolution)?Math.max(8,Math.floor(pageResolution)):128;
  const bodies=Number.isFinite(solidBodyCount)?Math.max(0,Math.floor(solidBodyCount)):0;
- const layers=Number.isFinite(maxArrayLayers)?Math.max(1,Math.min(512,Math.floor(maxArrayLayers))):256;
+ const layers=Number.isFinite(maxArrayLayers)?Math.max(1,Math.min(1024,Math.floor(maxArrayLayers))):256;
  const pageSize=resolution+4;
  const detailReserve=Math.min(128,Math.max(32,bodies*4));
  const maxPages=Math.min(layers,Math.max(20,bodies*20+detailReserve));
@@ -683,7 +683,7 @@ export class WebGPUBackend {
       if (maxBuffer > 0 && maxBuffer < 1024 * 1024) throw new Error('WebGPU adapter сообщает слишком малый maxBufferSize.');
       const timestampFeature=this.adapter.features?.has?.('timestamp-query')===true;
       const adapterArrayLayers=Math.max(1,Math.floor(Number(limits.maxTextureArrayLayers??256)));
-      const requestedArrayLayers=Math.min(512,adapterArrayLayers);
+      const requestedArrayLayers=Math.min(1024,adapterArrayLayers);
       const requiredLimits=requestedArrayLayers>256?{maxTextureArrayLayers:requestedArrayLayers}:undefined;
       const deviceDescriptor:any={};
       if(timestampFeature)deviceDescriptor.requiredFeatures=['timestamp-query'];

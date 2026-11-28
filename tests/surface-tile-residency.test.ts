@@ -115,8 +115,8 @@ test('a generated page stays in RAM until its IndexedDB write finishes', async (
 });
 
 
-test('Ultra quality preset allocates a one GiB CPU surface cache even after legacy settings migration', () => {
-  assert.equal(createGraphicsSettings('ultra').geodesic.cpuBudgetBytes, 1024 * 1024 * 1024);
+test('Ultra quality preset allocates an 8 GiB CPU surface cache even after legacy settings migration', () => {
+  assert.equal(createGraphicsSettings('ultra').geodesic.cpuBudgetBytes, 8 * 1024 * 1024 * 1024);
   assert.equal(createGraphicsSettings('high').geodesic.cpuBudgetBytes, 512 * 1024 * 1024);
 });
 

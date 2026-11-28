@@ -1,5 +1,5 @@
 import { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.ts';
-import type { GeoTile } from '../geodesic/icosphere.ts';
+import { baseGeoTiles, type GeoTile } from '../geodesic/icosphere.ts';
 import type { GeodesicTileMesh } from '../geodesic/tile-mesh.ts';
 import { surfaceTileKey, type SurfaceProfile, type SurfaceTileRequest } from '../geodesic/surface-tile.ts';
 import { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
@@ -28,6 +28,9 @@ export class WebGPUSurfaceRuntime {
   private readonly pinned = new Set<string>();
   private readonly inFlight = new Map<string, Promise<number | undefined>>();
   private readonly meshInFlight = new Map<string, Promise<GeodesicTileMesh>>();
+  private readonly rootPrefetchPending = new Set<string>();
+  private rootPrefetchCursor = 0;
+  private rootPrefetchCompletedValue = 0;
   private readonly meshes = new Map<string, GeodesicTileMesh>();
   private retainedMeshKeys: Set<string> | null = null;
   private disposed = false;
@@ -74,6 +77,8 @@ export class WebGPUSurfaceRuntime {
   get residentPages(): number { return this.pages.residentPages; }
   get residentMeshes(): number { return this.meshes.size; }
   get pendingMeshes(): number { return this.meshInFlight.size; }
+  get rootPrefetchPending(): number { return this.rootPrefetchPending.size; }
+  get rootPrefetchCompleted(): number { return this.rootPrefetchCompletedValue; }
   get uploadErrors(): number { return this.uploadTaskErrors; }
   get lastUploadError(): string | null { return this.lastUploadTaskError; }
 
@@ -163,6 +168,35 @@ export class WebGPUSurfaceRuntime {
     }
     return { started, tasks };
   }
+  /**
+   * Готує кореневе покриття поза поточним видимим LOD.
+   * Один новий root tile за кадр на тіло: видимі запити мають вищий пріоритет,
+   * а готові сторінки залишаються в CPU-кеші до моменту повороту камери.
+   */
+  prefetchRootTiles(maxNewRequests = 1): number {
+    if (this.disposed || maxNewRequests <= 0) return 0;
+    const roots = baseGeoTiles();
+    let started = 0;
+    let checked = 0;
+    const limit = Math.min(roots.length, Math.floor(maxNewRequests));
+    while (started < limit && checked < roots.length) {
+      const tile = roots[this.rootPrefetchCursor % roots.length];
+      this.rootPrefetchCursor = (this.rootPrefetchCursor + 1) % roots.length;
+      checked++;
+      const pageKey = this.pageKeyFor(tile);
+      if (this.pages.getLayer(pageKey) !== undefined || this.manager.getCached(pageKey) ||
+          this.rootPrefetchPending.has(pageKey)) continue;
+      if (this.manager.pendingCount >= this.manager.workerPool.maxPendingTasks) break;
+      this.rootPrefetchPending.add(pageKey);
+      void this.manager.request(this.requestFor(tile), -100)
+        .then(() => { this.rootPrefetchCompletedValue++; })
+        .catch(() => { /* A full queue or transient worker failure is retried on a later frame. */ })
+        .finally(() => this.rootPrefetchPending.delete(pageKey));
+      started++;
+    }
+    return started;
+  }
+
   /** Отримує індексований трикутний меш з того самого обмеженого Worker Pool. */
   async requestTileMesh(tile: GeoTile, radiusM: number, resolution = 32, coarseEdgeMask = 0, priority = 0): Promise<GeodesicTileMesh> {
     if (this.disposed) throw new Error('WebGPU surface runtime is disposed.');
@@ -221,6 +255,7 @@ export class WebGPUSurfaceRuntime {
     if (this.ownsManager) this.manager.dispose();
     this.inFlight.clear();
     this.meshInFlight.clear();
+    this.rootPrefetchPending.clear();
     this.pageKeyCache.clear();
     this.meshes.clear();
   }

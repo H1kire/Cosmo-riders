@@ -5,6 +5,7 @@ import { generateSurfaceTile, type SurfaceTileData, type SurfaceTileRequest } fr
 import { tileId } from '../src/rendering/geodesic/icosphere.ts';
 import { createGeologicalProfile } from '../src/rendering/geodesic/surface-profile.ts';
 import type { SurfaceTileStore } from '../src/rendering/geodesic/surface-tile-store.ts';
+import { createGraphicsSettings } from '../src/rendering/quality/quality-settings.ts';
 
 const profile = createGeologicalProfile({
   id: 'residency-test', massKg: 5.9e24, meanRadiusM: 6.3e6, surfaceSeed: 1234,
@@ -111,4 +112,10 @@ test('a generated page stays in RAM until its IndexedDB write finishes', async (
   assert.equal(manager.memoryBytes, 0, 'the temporary over-budget page can be evicted after durable storage');
   assert.equal(manager.persistencePendingWrites, 0);
   manager.dispose();
+});
+
+
+test('Ultra quality preset allocates a one GiB CPU surface cache even after legacy settings migration', () => {
+  assert.equal(createGraphicsSettings('ultra').geodesic.cpuBudgetBytes, 1024 * 1024 * 1024);
+  assert.equal(createGraphicsSettings('high').geodesic.cpuBudgetBytes, 512 * 1024 * 1024);
 });

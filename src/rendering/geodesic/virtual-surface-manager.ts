@@ -84,7 +84,7 @@ export class VirtualSurfaceManager {
  get disposedTasks():number{return this.pool.disposedTasks;}get workerRestarts():number{return this.pool.workerRestarts;}
  get startupFailure():string|null{return this.pool.startupFailure;}
  get activeWorkers():number{return this.pool.activeCount;}
- get workerCount():number{return this.pool.workerCount;}
+ get workerCount():number{return this.pool.workerCount;}get workerHardwareConcurrency():number{return this.pool.hardwareConcurrency;}
  get diagnostics():readonly SurfaceTileStatus[]{return[...this.statuses.values()].map(item=>({...item}));}
  get stateCounts():Readonly<Record<SurfaceTileState,number>>{
   const counts:Record<SurfaceTileState,number>={Unrequested:0,Queued:0,Generating:0,'CPU Ready':0,'Upload Pending':0,'GPU Ready':0,Visible:0,Evicted:0,Failed:0};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ICOSAHEDRON_FACES,barycentricDirection,baseGeoTiles,childrenOf,resolveGeoTile,tileId } from '../src/rendering/geodesic/icosphere.ts';
-import { generateSurfaceTile,surfacePageSampleDirection,surfaceTileKey } from '../src/rendering/geodesic/surface-tile.ts';
+import { generateSurfaceTile,surfacePageSampleDirection,surfaceTileKey,squareToTriangleBarycentric,triangleToSquareUv } from '../src/rendering/geodesic/surface-tile.ts';
 import { createGeologicalProfile } from '../src/rendering/geodesic/surface-profile.ts';
 import { createSolarSystemWorld } from '../src/physics/solar-system.ts';
 import { SOLAR_SYSTEM_DATA } from '../src/physics/solar-system.ts';
@@ -194,4 +194,20 @@ test('surface page edge samples coincide with the geodesic triangle vertices use
  }
  const gutter=surfacePageSampleDirection(tile,-1,0,resolution);
  assert.ok(gutter.every(Number.isFinite),'gutter samples remain valid across the spherical tile edge');
+});
+
+test('square virtual pages preserve identical linear sample spacing on all three geodesic edges',()=>{
+ const epsilon=1e-12;
+ for(const t of [0,.125,.25,.5,.75,.875,1]){
+  const bottom=squareToTriangleBarycentric(t,0);
+  const left=squareToTriangleBarycentric(0,t);
+  const right=squareToTriangleBarycentric(1,t);
+  assert.ok(Math.abs(bottom[0]-t)<epsilon&&Math.abs(bottom[1])<epsilon,'AB edge must be linear');
+  assert.ok(Math.abs(left[0])<epsilon&&Math.abs(left[1]-t)<epsilon,'AC edge must be linear');
+  assert.ok(Math.abs(right[0]-(1-t))<epsilon&&Math.abs(right[1]-t)<epsilon,'BC edge must be linear');
+  for(const [barycentric,expected] of [[bottom,[t,0]],[left,[0,t]],[right,[1,t]]] as const){
+   const uv=triangleToSquareUv(barycentric[0],barycentric[1]);
+   assert.ok(Math.abs(uv[0]-expected[0])<epsilon&&Math.abs(uv[1]-expected[1])<epsilon,'triangle-to-page mapping must invert each edge mapping');
+  }
+ }
 });

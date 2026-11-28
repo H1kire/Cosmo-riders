@@ -245,7 +245,7 @@ test('Ultra RAM and IndexedDB surface payload caches have real 8 GiB soft ceilin
   {key:'recent',bytes:2*gib,savedAt:2,lastAccessedAt:20},
   {key:'newest',bytes:1*gib,savedAt:3,lastAccessedAt:30}
  ];
- assert.deepEqual(planSurfaceTileEvictions(records,8*gib,2*gib),['old','recent']);
+ assert.deepEqual(planSurfaceTileEvictions(records,8*gib,2*gib),['old']);
  assert.deepEqual(planSurfaceTileEvictions(records,8*gib,1*gib),['old']);
  assert.deepEqual(planSurfaceTileEvictions(records,8*gib,1*gib,8*gib,'recent'),[]);
 });

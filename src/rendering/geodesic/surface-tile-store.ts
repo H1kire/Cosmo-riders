@@ -68,7 +68,7 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
 
   private open(): Promise<IDBDatabase> {
     if (this.database) return this.database;
-    this.database = new Promise((resolve, reject) => {
+    this.database = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;

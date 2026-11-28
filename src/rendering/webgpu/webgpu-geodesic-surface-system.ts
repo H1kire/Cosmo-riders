@@ -445,6 +445,7 @@ export class WebGPUGeodesicSurfaceSystem {
       generatingPages: cpuStateCounts.Generating,
       failedPages: cpuStateCounts.Failed,
       workerCount: this.manager.workerCount,
+      workerHardwareConcurrency: this.manager.workerHardwareConcurrency,
       workerActive: this.manager.activeWorkers,
       workerQueued: this.manager.queuedCount,
       workerStartupErrors: this.manager.workerStartupErrors,

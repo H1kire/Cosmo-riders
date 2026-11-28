@@ -1180,6 +1180,7 @@ export class WebGPUBackend {
         metrics.drawCalls++;metrics.submittedVertices+=mesh.indexCount;metrics.triangles+=Math.floor(mesh.indexCount/3);
       };
       if (usesGeodesicSurface) {
+        remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1);
         let surfaceDrawn = false;
         try {
           surfaceDrawn = this.geodesicSystem?.drawBody(

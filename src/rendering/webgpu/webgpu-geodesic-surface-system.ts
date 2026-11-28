@@ -131,7 +131,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.active.clear();this.desiredMeshes.clear();
     // Знімаємо попередньокадрові pin-и до пріоритетного repin видимих тіл у порядку projected size.
     for (const runtime of this.runtimes.values()) runtime.setVisibleTiles([]);
-    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(2,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameReservedPageCount=0;
+    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameReservedPageCount=0;
   }
 
   drawBody(

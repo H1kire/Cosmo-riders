@@ -10,6 +10,7 @@ import { GeodesicSurfaceRuntime } from '../src/rendering/geodesic/geodesic-surfa
 import { buildStitchIndexTemplate, triangleGridVertexIndex } from '../src/rendering/geodesic/tile-stitching.ts';
 import { buildGeodesicTileMesh } from '../src/rendering/geodesic/tile-mesh.ts';
 import { GEODESIC_QUALITY_PRESETS } from '../src/rendering/quality/quality-settings.ts';
+import { planSurfaceTileEvictions, SURFACE_STORAGE_BUDGET_BYTES } from '../src/rendering/geodesic/surface-tile-store.ts';
 import { planetaryOrbitOpacity, planetaryLabelOpacity } from '../src/rendering/quality/render-lod.ts';
 
 const profile:SurfaceProfile={
@@ -235,6 +236,20 @@ test('square-to-triangle parameterization round-trips the full triangular domain
  }
 });
 
+test('Ultra RAM and IndexedDB surface payload caches have real 8 GiB soft ceilings with LRU eviction',()=>{
+ const gib=1024*1024*1024;
+ assert.equal(GEODESIC_QUALITY_PRESETS.ultra.cpuBudgetBytes,8*gib);
+ assert.equal(SURFACE_STORAGE_BUDGET_BYTES,8*gib);
+ const records=[
+  {key:'old',bytes:5*gib,savedAt:1,lastAccessedAt:1},
+  {key:'recent',bytes:2*gib,savedAt:2,lastAccessedAt:20},
+  {key:'newest',bytes:1*gib,savedAt:3,lastAccessedAt:30}
+ ];
+ assert.deepEqual(planSurfaceTileEvictions(records,8*gib,2*gib),['old','recent']);
+ assert.deepEqual(planSurfaceTileEvictions(records,8*gib,1*gib),['old']);
+ assert.deepEqual(planSurfaceTileEvictions(records,8*gib,1*gib,8*gib,'recent'),[]);
+});
+
 test('geodesic tile generation fills every square page texel and produces finite global-field normals',()=>{
  const tile=generateSurfaceTile(request({tile:tileId(0,'')} as Partial<SurfaceTileRequest>));
  const count=(tile.resolution+tile.gutter*2)**2;
@@ -243,6 +258,7 @@ test('geodesic tile generation fills every square page texel and produces finite
  assert.equal(tile.height.length,count);
  assert.equal(tile.roughness.length,count);
  assert.equal(tile.materialId.length,count);
+ assert.ok(tile.albedo.every((value,index)=>index%4!==3||value===255),'solid planet albedo must remain fully opaque');
  assert.ok(tile.height.every(Number.isFinite));
  assert.ok(tile.height.some(value=>Math.abs(value)>1),'rocky relief is stored in metres, not unitless fractions');
  for(let i=0;i<tile.normal.length;i+=3){

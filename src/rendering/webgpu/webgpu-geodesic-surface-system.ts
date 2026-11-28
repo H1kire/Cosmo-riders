@@ -7,6 +7,7 @@ import { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
 import { WebGPUSurfaceRuntime } from './webgpu-surface-runtime.ts';
 import { WebGPUGeodesicSurfaceRenderer } from './webgpu-geodesic-surface-renderer.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
+import { GeodesicSurfaceResidencyManager } from '../geodesic/geodesic-surface-residency-manager.ts';
 
 export interface WebGPUGeodesicSurfaceSettings {
   readonly pageResolution: number;
@@ -68,6 +69,7 @@ const clockNow = () => typeof performance !== 'undefined' ? performance.now() : 
 export class WebGPUGeodesicSurfaceSystem {
   private readonly manager: VirtualSurfaceManager;
   private readonly pages: WebGPUSurfacePageCache;
+  private readonly residency = new GeodesicSurfaceResidencyManager();
   private readonly runtimes = new Map<string, WebGPUSurfaceRuntime>();
   private readonly topologies = new Map<string, PlanetTopology>();
   private readonly active = new Set<string>();
@@ -190,8 +192,10 @@ export class WebGPUGeodesicSurfaceSystem {
       this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20
     );
     if (availablePageBudget < 20) return false;
-    // Keep all twenty root faces warm in the CPU cache while the visible LOD is refined.
-    runtime.prefetchRootTiles(1);
+    // Root-page prefetch is limited to the Saturn–Titan apocentre residency zone.
+    // Visible LOD requests still work outside this zone; only background warming is gated.
+    const residency = this.residency.update(body.id, Math.hypot(...localCamera));
+    if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
     const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
     const selectionTime = clockNow();
     const previousCamera = topology.lastSelectionCamera;
@@ -446,6 +450,7 @@ export class WebGPUGeodesicSurfaceSystem {
       persistentErrors: this.manager.persistentErrors,
       persistenceAvailable: this.manager.persistenceAvailable,
       persistenceStore: this.manager.store.diagnostics,
+      residency: this.residency.diagnostics,
       visiblePages: cpuStateCounts.Visible,
       queuedPages: cpuStateCounts.Queued,
       generatingPages: cpuStateCounts.Generating,
@@ -543,6 +548,7 @@ export class WebGPUGeodesicSurfaceSystem {
     for (const runtime of this.runtimes.values()) runtime.dispose();
     this.runtimes.clear();
     this.topologies.clear();
+    this.residency.clear();
     this.renderer?.dispose();
     this.renderer = null;
     this.manager.dispose();

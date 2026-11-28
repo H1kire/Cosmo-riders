@@ -20,8 +20,10 @@ export interface SurfaceTileStore {
 }
 
 const DATABASE_NAME = 'cosmo-riders-surface-pages';
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORE_NAME = 'pages';
+const META_STORE_NAME = 'page-metadata';
+const SUMMARY_KEY = '__surface_storage_summary__';
 const RECORD_SCHEMA = 1;
 /** IndexedDB payload budget. This is a ceiling; it does not pre-allocate disk space. */
 export const SURFACE_STORAGE_BUDGET_BYTES = 8 * 1024 * 1024 * 1024;
@@ -97,11 +99,25 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
     this.readsValue++;
     try {
       const db = await this.open();
-      const record = await this.request<StoredTile | undefined>(db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(key));
-      if (!record || record.schema !== RECORD_SCHEMA || record.key !== key || !isValidTile(record.tile, key)) return null;
-      this.hitsValue++;
+      await this.ensureIndexLoaded(db);
+      const transaction = db.transaction([STORE_NAME, META_STORE_NAME], 'readwrite');
+      const done = this.transactionDone(transaction);
+      const pages = transaction.objectStore(STORE_NAME);
+      const record = await this.request<StoredTile | undefined>(pages.get(key));
+      if (!record || record.schema !== RECORD_SCHEMA || record.key !== key || !isValidTile(record.tile, key)) {
+        await done;
+        return null;
+      }
+      const now = Date.now();
+      record.lastAccessedAt = now;
+      pages.put(record);
       const metadata = this.recordIndex.get(key);
-      if (metadata) metadata.lastAccessedAt = Date.now();
+      if (metadata) {
+        metadata.lastAccessedAt = now;
+        transaction.objectStore(META_STORE_NAME).put(metadata);
+      }
+      await done;
+      this.hitsValue++;
       return record.tile;
     } catch (error) {
       this.errorsValue++;
@@ -138,44 +154,53 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
     const bytes = tilePayloadBytes(tile);
     const evictions = planSurfaceTileEvictions([...this.recordIndex.values()], this.databasePayloadBytesValue, bytes, SURFACE_STORAGE_BUDGET_BYTES, tile.key);
     const now = Date.now();
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    for (const key of evictions) store.delete(key);
-    store.put({ schema: RECORD_SCHEMA, key: tile.key, savedAt: now, lastAccessedAt: now, byteLength: bytes, tile } satisfies StoredTile);
+    const previous = this.recordIndex.get(tile.key);
+    const evictedBytes = evictions.reduce((sum, key) => sum + (this.recordIndex.get(key)?.bytes ?? 0), 0);
+    const nextPayloadBytes = this.databasePayloadBytesValue - (previous?.bytes ?? 0) - evictedBytes + bytes;
+    const nextRecordCount = this.recordIndex.size - evictions.length + (previous ? 0 : 1);
+    const transaction = db.transaction([STORE_NAME, META_STORE_NAME], 'readwrite');
+    const pages = transaction.objectStore(STORE_NAME);
+    const metadata = transaction.objectStore(META_STORE_NAME);
+    for (const key of evictions) {
+      pages.delete(key);
+      metadata.delete(key);
+    }
+    pages.put({ schema: RECORD_SCHEMA, key: tile.key, savedAt: now, lastAccessedAt: now, byteLength: bytes, tile } satisfies StoredTile);
+    metadata.put({ key: tile.key, bytes, savedAt: now, lastAccessedAt: now } satisfies StoredRecordMeta);
+    metadata.put({ key: SUMMARY_KEY, payloadBytes: nextPayloadBytes, records: nextRecordCount });
     await this.transactionDone(transaction);
     for (const key of evictions) this.recordIndex.delete(key);
-    const previous = this.recordIndex.get(tile.key);
-    this.databasePayloadBytesValue -= previous?.bytes ?? 0;
-    this.databasePayloadBytesValue += bytes;
     this.recordIndex.set(tile.key, { key: tile.key, bytes, savedAt: now, lastAccessedAt: now });
+    this.databasePayloadBytesValue = nextPayloadBytes;
     this.writesValue++;
     this.lastErrorValue = null;
     void this.refreshStorageEstimate();
   }
 
+  /** Loads only the compact metadata index, never every large typed-array page payload. */
   private ensureIndexLoaded(db: IDBDatabase): Promise<void> {
     if (this.indexReady) return this.indexReady;
     this.indexReady = new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
+      const transaction = db.transaction(META_STORE_NAME, 'readonly');
       const done = this.transactionDone(transaction);
-      const request = transaction.objectStore(STORE_NAME).openCursor();
+      const request = transaction.objectStore(META_STORE_NAME).getAll();
       request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const record = cursor.value as StoredTile;
-        if (!record || record.schema !== RECORD_SCHEMA || typeof record.key !== 'string' || !isValidTile(record.tile, record.key)) {
-          cursor.delete();
-          cursor.continue();
-          return;
+        this.recordIndex.clear();
+        this.databasePayloadBytesValue = 0;
+        for (const value of request.result as Array<Record<string, unknown>>) {
+          if (value.key === SUMMARY_KEY) {
+            if (Number.isFinite(value.payloadBytes)) this.databasePayloadBytesValue = Number(value.payloadBytes);
+            continue;
+          }
+          if (typeof value.key !== 'string' || !Number.isFinite(value.bytes)) continue;
+          const savedAt = Number.isFinite(value.savedAt) ? Number(value.savedAt) : 0;
+          const lastAccessedAt = Number.isFinite(value.lastAccessedAt) ? Number(value.lastAccessedAt) : savedAt;
+          this.recordIndex.set(value.key, {
+            key: value.key, bytes: Number(value.bytes), savedAt, lastAccessedAt
+          });
         }
-        const bytes = Number.isFinite(record.byteLength) && record.byteLength! > 0 ? record.byteLength! : tilePayloadBytes(record.tile);
-        const savedAt = Number.isFinite(record.savedAt) ? record.savedAt : 0;
-        const lastAccessedAt = Number.isFinite(record.lastAccessedAt) ? record.lastAccessedAt! : savedAt;
-        this.recordIndex.set(record.key, { key: record.key, bytes, savedAt, lastAccessedAt });
-        this.databasePayloadBytesValue += bytes;
-        cursor.continue();
       };
-      request.onerror = () => reject(request.error ?? new Error('IndexedDB surface-page index scan failed.'));
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB surface-page metadata scan failed.'));
       void done.then(resolve, reject);
     }).catch(error => {
       this.indexReady = null;
@@ -192,7 +217,18 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+        const transaction = request.transaction!;
+        const pages = db.objectStoreNames.contains(STORE_NAME)
+          ? transaction.objectStore(STORE_NAME)
+          : db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+        // Version 2 changes both the geological field and the persistent record
+        // metadata. Old page payloads cannot be safely reused by the new surface.
+        pages.clear();
+        const metadata = db.objectStoreNames.contains(META_STORE_NAME)
+          ? transaction.objectStore(META_STORE_NAME)
+          : db.createObjectStore(META_STORE_NAME, { keyPath: 'key' });
+        metadata.clear();
+        metadata.put({ key: SUMMARY_KEY, payloadBytes: 0, records: 0 });
       };
       request.onsuccess = () => {
         const db = request.result;

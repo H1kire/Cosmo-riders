@@ -227,6 +227,14 @@ export class WebGPUSurfaceRuntime {
     return tile ? this.pages.getLayer(this.pageKeyFor(tile)) : undefined;
   }
 
+  /** Demotes all currently known, non-pinned pages from GPU while retaining RAM/IndexedDB payloads. */
+  demoteGpuPages(): number {
+    if (this.disposed) return 0;
+    let demoted = 0;
+    for (const key of this.pageKeyCache.values()) if (this.pages.evict(key)) demoted++;
+    return demoted;
+  }
+
   private pageKeyFor(tile: GeoTile): string {
     const cached = this.pageKeyCache.get(tile.id.key);
     if (cached !== undefined) return cached;

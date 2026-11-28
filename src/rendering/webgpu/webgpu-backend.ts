@@ -646,6 +646,7 @@ export class WebGPUBackend {
   private gpuTimingError: string | null = null;
   private frameMetrics: Record<string, number | boolean | null> = {};
   private previousUploadCount = 0;
+  private surfaceSchedulingCursor = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -669,8 +670,19 @@ export class WebGPUBackend {
       const maxBuffer = Number(limits.maxBufferSize ?? 0);
       if (maxBuffer > 0 && maxBuffer < 1024 * 1024) throw new Error('WebGPU adapter сообщает слишком малый maxBufferSize.');
       const timestampFeature=this.adapter.features?.has?.('timestamp-query')===true;
-      try { generationDevice=await this.adapter.requestDevice(timestampFeature?{requiredFeatures:['timestamp-query']}:undefined); }
-      catch(error) { if(!timestampFeature)throw error; generationDevice=await this.adapter.requestDevice(); }
+      const adapterArrayLayers=Math.max(1,Math.floor(Number(limits.maxTextureArrayLayers??256)));
+      const requestedArrayLayers=Math.min(512,adapterArrayLayers);
+      const requiredLimits=requestedArrayLayers>256?{maxTextureArrayLayers:requestedArrayLayers}:undefined;
+      const deviceDescriptor:any={};
+      if(timestampFeature)deviceDescriptor.requiredFeatures=['timestamp-query'];
+      if(requiredLimits)deviceDescriptor.requiredLimits=requiredLimits;
+      try { generationDevice=await this.adapter.requestDevice(Object.keys(deviceDescriptor).length?deviceDescriptor:undefined); }
+      catch(error) {
+        if(timestampFeature&&requiredLimits)generationDevice=await this.adapter.requestDevice({requiredLimits});
+        else if(timestampFeature)generationDevice=await this.adapter.requestDevice();
+        else if(requiredLimits)throw error;
+        else throw error;
+      }
       if (this.disposed || generation !== this.lifecycleGeneration) { generationDevice?.destroy?.(); throw new DOMException('WebGPU initialization was superseded.','AbortError'); }
       this.device=generationDevice;
       this.initializeTimestampQueries();
@@ -1030,11 +1042,22 @@ export class WebGPUBackend {
     const requestedMsaa = resolveMsaaSamples(frame.msaaSamples);
     if (requestedMsaa !== this.msaaSamples) { void this.reconfigureMsaa(requestedMsaa); return; }
 
-    if (frame.geodesicSettings && frame.bodies.some(body => body.surfaceProfile && body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant')) {
-      const settingsKey = JSON.stringify(frame.geodesicSettings);
+    const solidSurfaceBodyCount=frame.bodies.filter(body=>body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant').length;
+    const maxArrayLayers=Math.min(512,Math.max(1,Math.floor(Number(this.device.limits?.maxTextureArrayLayers??256))));
+    const pageSize=(frame.geodesicSettings?.pageResolution??128)+4;
+    const pagesForRootCoverage=solidSurfaceBodyCount*20;
+    const pagesForDetail=Math.min(128,Math.max(32,solidSurfaceBodyCount*4));
+    const requestedSurfacePages=Math.min(maxArrayLayers,Math.max(20,pagesForRootCoverage+pagesForDetail));
+    const surfaceSettings=frame.geodesicSettings?{
+      ...frame.geodesicSettings,
+      maxPages:requestedSurfacePages,
+      gpuBudgetBytes:Math.max(frame.geodesicSettings.gpuBudgetBytes,pageSize*pageSize*14*requestedSurfacePages)
+    }:undefined;
+    if (surfaceSettings && solidSurfaceBodyCount>0) {
+      const settingsKey = JSON.stringify(surfaceSettings);
       if (!this.geodesicSystem || settingsKey !== this.geodesicSettingsKey) {
         this.geodesicSystem?.dispose();
-        this.geodesicSystem = new WebGPUGeodesicSurfaceSystem(this.device, frame.geodesicSettings, this.msaaSamples);
+        this.geodesicSystem = new WebGPUGeodesicSurfaceSystem(this.device, surfaceSettings, this.msaaSamples);
         this.geodesicSettingsKey = settingsKey;
       }
       this.geodesicSystem.initializeStep();
@@ -1094,9 +1117,18 @@ export class WebGPUBackend {
     const visibleBodies = orderedBodies.filter(body =>
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
-    let remainingSurfaceBodies = visibleBodies.filter(body =>
-      Boolean(body.surfaceProfile && body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant')
-    ).length;
+    const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant'));
+    if(surfaceBodies.length>1){
+      const offset=this.surfaceSchedulingCursor%surfaceBodies.length;
+      const rotated=[...surfaceBodies.slice(offset),...surfaceBodies.slice(0,offset)];
+      let surfaceIndex=0;
+      for(let index=0;index<visibleBodies.length;index++){
+        const body=visibleBodies[index];
+        if(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant')visibleBodies[index]=rotated[surfaceIndex++];
+      }
+      this.surfaceSchedulingCursor=(offset+1)%surfaceBodies.length;
+    }
+    let remainingSurfaceBodies = surfaceBodies.length;
     for (const body of visibleBodies) {
       const usesGeodesicSurface = Boolean(body.surfaceProfile &&
         body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');

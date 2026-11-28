@@ -69,12 +69,15 @@ test('WebGPU LOD crossfade separates source color, blended child color and final
 });
 
 
-test('geodesic WGSL uses an explicit scalar integer conversion for texture bounds', async () => {
+test('geodesic WGSL bilinearly samples continuous page coordinates for height displacement', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('let pageSizeI = i32(pageSize);'));
-  assert.ok(source.includes('vec2<i32>(pageSizeI)'));
-  assert.ok(!source.includes('vec2<i32>(pageSize)'));
+  assert.ok(source.includes('let pageCoord = input.uv * max(resolution - 1.0, 0.0) + vec2<f32>(gutter);'));
+  assert.ok(source.includes('let sampleCoord = clamp(pageCoord, vec2<f32>(0.0), vec2<f32>(pageSize - 1.0));'));
+  assert.ok(source.includes('let h00 = textureLoad(heightTex, p0, layer, 0).r;'));
+  assert.ok(source.includes('let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);'));
+  assert.ok(source.includes('out.uv = (pageCoord + vec2<f32>(0.5)) / pageSize;'));
+  assert.ok(!source.includes('floor(input.uv * max(resolution - 1.0'));
 });
 
 test('geodesic renderer initialization errors are retained and do not trigger a per-frame retry loop', async () => {
@@ -217,4 +220,13 @@ test('parent LOD coverage writes depth while child meshes are still loading', as
   const branch = source.slice(source.indexOf('if (!targetReady)'), source.indexOf('const transition = topology.transition'));
   assert.ok(branch.includes("transitionRole: 'depth'"));
   assert.ok(branch.includes('return true'));
+});
+
+test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are ready', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('const surfaceDrawn = this.geodesicSystem?.drawBody('));
+  assert.ok(source.includes('if (surfaceDrawn) continue;'));
+  assert.ok(source.includes('metrics.surfaceFallbackBodies++;'));
+  assert.ok(source.includes('pass.setPipeline(this.pipeline);'));
 });

@@ -210,11 +210,25 @@ test('shared geodesic page allocation reserves root faces for every solid body b
 });
 test('WebGPU requests an expanded texture-array layer limit when the adapter supports it',async()=>{
  const {readFile}=await import('node:fs/promises');
- const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
+ const [source,system]=await Promise.all([
+  readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
+ ]);
  assert.ok(source.includes('const requestedArrayLayers=Math.min(1024,adapterArrayLayers)'));
- assert.ok(source.includes('const MAX_PAGE_LAYERS = 1024'));
+ assert.ok(system.includes('const MAX_PAGE_LAYERS = 1024'));
  assert.ok(source.includes('const requiredLimits=requestedArrayLayers>256?{maxTextureArrayLayers:requestedArrayLayers}:undefined;'));
  assert.ok(source.includes('Number(this.device.limits?.maxTextureArrayLayers??256)'));
+});
+test('visible bodies prewarm all geodesic root faces without repeatedly regenerating completed pages',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [runtime,system]=await Promise.all([
+  readFile(new URL('../src/rendering/webgpu/webgpu-surface-runtime.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(runtime.includes('prefetchRootTiles(maxNewRequests = 1)'));
+ assert.ok(runtime.includes('rootPrefetchCompletedKeys.has(pageKey)'));
+ assert.ok(runtime.includes('this.rootPrefetchCompletedKeys.add(pageKey)'));
+ assert.ok(system.includes('runtime.prefetchRootTiles(1)'));
 });
 test('surface upload scheduling rotates visible bodies and scales per-body quota fairly',async()=>{
  const {readFile}=await import('node:fs/promises');

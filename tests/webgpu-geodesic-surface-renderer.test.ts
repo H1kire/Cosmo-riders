@@ -244,3 +244,12 @@ test('geodesic GPU initialization and body draw failures are retained without st
   assert.ok(backend.includes('this.geodesicSystem?.recordFrameError(error)'));
   assert.ok(backend.includes('surfaceDrawn=false;'));
 });
+
+test('planet diagnostics report bootstrap bodies and every surface-pipeline failure class', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('const pipelineErrors=(cache?.uploadTaskErrors??0)+(cache?.meshTaskErrors??0)+(cache?.topologyErrors??0)+(cache?.frameErrors??0);'));
+  assert.ok(source.includes('fallbackBodies:this.webgpuBackend?.performanceDiagnostics?.surfaceFallbackBodies??0'));
+  assert.ok(source.includes('cache?.lastMeshTaskError'));
+  assert.ok(source.includes('cache?.lastUploadTaskError'));
+});

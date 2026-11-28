@@ -7,7 +7,7 @@ import { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
 import { WebGPUSurfaceRuntime } from './webgpu-surface-runtime.ts';
 import { WebGPUGeodesicSurfaceRenderer } from './webgpu-geodesic-surface-renderer.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
-import { GeodesicSurfaceResidencyManager } from '../geodesic/geodesic-surface-residency-manager.ts';
+import { GeodesicSurfaceResidencyManager, SURFACE_RESIDENCY_RANGE_M } from '../geodesic/geodesic-surface-residency-manager.ts';
 
 export interface WebGPUGeodesicSurfaceSettings {
   readonly pageResolution: number;
@@ -180,7 +180,27 @@ export class WebGPUGeodesicSurfaceSystem {
     const forwardWorld = normalize([Number(cameraForward[0]), Number(cameraForward[1]), Number(cameraForward[2])]);
     const localForward: Vec3 = normalize([dot(forwardWorld, axisX), dot(forwardWorld, axisY), dot(forwardWorld, axisZ)]);
 
-    const runtime = this.runtimeFor(body.id, profile);
+    const cameraDistance = Math.hypot(...localCamera);
+    const residency = this.residency.update(body.id, cameraDistance);
+    const existingRuntime = this.runtimes.get(body.id);
+
+    // Beyond the Saturn–Titan apocentre range, render the lightweight native
+    // WebGPU body sphere only. Keep cached surface data during the 15 s grace
+    // period, then demote its GPU pages; never generate distant visible LOD.
+    if (cameraDistance > SURFACE_RESIDENCY_RANGE_M) {
+      if (existingRuntime) {
+        existingRuntime.setVisibleTiles([]);
+        if (residency.shouldPrefetchRoots) existingRuntime.prefetchRootTiles(1);
+        if (residency.shouldDemoteGpuPages) {
+          existingRuntime.setRootCpuResidencyPinned(false);
+          existingRuntime.demoteGpuPages();
+        }
+      }
+      this.desiredMeshes.set(body.id, new Set());
+      return false;
+    }
+
+    const runtime = existingRuntime ?? this.runtimeFor(body.id, profile);
     const topology = this.topologyFor(body.id);
     this.active.add(body.id);
     // Спільний GPU page cache обслуговує всі планети: бюджет цього тіла
@@ -192,20 +212,13 @@ export class WebGPUGeodesicSurfaceSystem {
       this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20
     );
     if (availablePageBudget < 20) return false;
-    // Root-page prefetch is limited to the Saturn–Titan apocentre residency zone.
-    // Visible LOD requests still work outside this zone; only background warming is gated.
-    const residency = this.residency.update(body.id, Math.hypot(...localCamera));
+    // Root-page prefetch and visible geodesic LOD share the same physical range.
     if (residency.warm) runtime.setRootCpuResidencyPinned(true);
-    if (residency.shouldDemoteGpuPages) {
-      runtime.setRootCpuResidencyPinned(false);
-      runtime.demoteGpuPages();
-    }
     if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
     const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
     const selectionTime = clockNow();
     const previousCamera = topology.lastSelectionCamera;
     const previousForward = topology.lastSelectionForward;
-    const cameraDistance = Math.hypot(...localCamera);
     const movementLimit = Math.max(profile.meanRadiusM * 0.0015, cameraDistance * 0.00025);
     const moved = !previousCamera || Math.hypot(
       localCamera[0] - previousCamera[0],

@@ -35,16 +35,18 @@ The older WebGL2 geodesic and ring renderers, GLSL materials, and cube-map surfa
 - Solid bodies now retain a same-scene native WebGPU sphere while their geodesic page arrays, worker tiles or GPU meshes are not ready. The procedural sphere is replaced by the geodesic surface as soon as a complete drawable coverage exists; it is not a WebGL fallback.
 - GPU page initialization and geodesic draw failures no longer abort the complete frame. Upload, mesh, topology and frame errors are retained in diagnostics, together with the number of bodies currently using the bootstrap sphere.
 
-- The shared GPU page-array capacity is now sized from the number of solid bodies in the scene: it reserves 20 root pages per body plus a bounded LOD reserve, up to the adapter's supported array-layer limit (512 requested when available). The GPU byte budget is raised only to the allocation required for that root coverage.
-- Surface streaming now rotates its starting body every frame and divides the per-frame upload quota across the remaining visible bodies. Mesh generation has a separate bounded per-frame quota so it cannot occupy the entire Worker queue ahead of missing root pages.
-- High and Ultra presets can use two workers on CPUs with sufficient spare logical cores, and the worker queue is bounded to avoid unbounded generation backlogs.
+- The shared GPU page-array capacity is now sized from the number of solid bodies in the scene: it reserves 20 root pages per body plus a bounded LOD reserve, up to the adapter's supported array-layer limit (1024 requested when available). The GPU byte budget is raised only to the allocation required for that root coverage; actual capacity remains bounded by the device's granted `maxTextureArrayLayers`.
+- Surface streaming rotates its starting body every frame and divides the per-frame upload quota across the remaining visible bodies. Mesh generation has a separate bounded per-frame quota so it cannot occupy the entire Worker queue ahead of missing root pages.
+- High and Ultra presets can use up to two and three workers respectively, subject to the browser-reported logical-core count while leaving one logical core available to the UI. The bounded worker queue now holds up to 12 tasks.
+- Each visible solid body prewarms one of its 20 root-face pages per frame at background priority. Completed root prefetches are remembered so the background scheduler does not repeatedly regenerate pages evicted from the CPU cache. Diagnostics expose prefetch progress and the browser-reported `hardwareConcurrency` value.
+- High and Ultra presets raise the upload budget to six and eight pages per frame respectively; Ultra also increases the CPU surface cache to 256 MiB.
 - The post-processing sun coordinate now uses the same top-left UV origin as the fullscreen WebGPU shader. Bloom blur offsets are calculated from the actual internal scene target dimensions, including render-scale changes.
 
 These are implemented rendering systems and approximations; they are not claims of physically complete climate, radiative-transfer or shadow-map simulation.
 
 ## Automated verification
 
-The current `test` branch contains the edge-mapping, bilinear-height, visible-bootstrap, expanded shared-page allocation, fair streaming and optical-UV changes described above.
+The current `test` branch contains the edge-mapping, bilinear-height, visible-bootstrap, expanded shared-page allocation, fair streaming, optical-UV, multi-worker throughput and root-prefetch changes described above.
 
 GitHub Actions run [46160039790](https://github.com/H1kire/Cosmo-riders/actions/runs/46160039790) completed successfully on 2026-11-28. Rust computational tests, WASM package build, dependency installation, the complete repository audit, Pages publication and the live Pages/MIME smoke check all passed.
 

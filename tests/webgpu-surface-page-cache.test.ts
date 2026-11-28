@@ -147,4 +147,5 @@ test('explicit residency demotion frees only unpinned GPU layers and preserves v
   assert.equal(cache.getLayer('warm-a'), undefined);
   assert.equal(cache.freePages, 1);
   assert.equal(cache.evictionCount, 1);
+  assert.equal(cache.demotionCount, 1);
 });

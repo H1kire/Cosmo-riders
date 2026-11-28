@@ -131,3 +131,20 @@ test('WebGPU cache diagnostics report allocation, residency, pinning, hits, miss
   assert.equal(stats.ready, true);
 });
 
+
+
+test('explicit residency demotion frees only unpinned GPU layers and preserves visible pages', () => {
+  const device = fakeDevice();
+  const cache = new WebGPUSurfacePageCache(device, 2, 0, 1024 * 1024, 3);
+  for (let index = 0; index < 5; index++) cache.initializeStep();
+  cache.upload(tile('visible'));
+  cache.upload(tile('warm-a'));
+  cache.upload(tile('warm-b'));
+  cache.pin('visible');
+  assert.equal(cache.evict('visible'), false);
+  assert.equal(cache.evict('warm-a'), true);
+  assert.equal(cache.getLayer('visible'), 0);
+  assert.equal(cache.getLayer('warm-a'), undefined);
+  assert.equal(cache.freePages, 1);
+  assert.equal(cache.evictionCount, 1);
+});

@@ -226,7 +226,9 @@ test('visible bodies prewarm all geodesic root faces without repeatedly regenera
   readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
  ]);
  assert.ok(runtime.includes('prefetchRootTiles(maxNewRequests = 1)'));
- assert.ok(runtime.includes('rootPrefetchCompletedKeys.has(pageKey)'));
+ assert.ok(runtime.includes('this.manager.getCached(pageKey)'));
+ assert.ok(runtime.includes('historical completion marker as residency'));
+ assert.ok(!runtime.includes('this.rootPrefetchCompletedKeys.has(pageKey)'),'an old completion marker must not block restoration after RAM eviction');
  assert.ok(runtime.includes('this.rootPrefetchCompletedKeys.add(pageKey)'));
  assert.ok(system.includes('runtime.prefetchRootTiles(1)'));
 });

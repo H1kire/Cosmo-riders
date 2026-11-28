@@ -160,7 +160,7 @@ test('surface upload diagnostics count completed GPU page uploads rather than qu
 test('geodesic screen-space LOD uses the actual internal render target dimensions',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
- assert.ok(source.includes('frame.verticalFovRadians ?? Math.PI / 3,\n          width, height,'));
+ assert.match(source, /frame\.verticalFovRadians \?\? Math\.PI \/ 3,\s*width,\s*height,/);
  assert.ok(!source.includes('frame.viewportWidthPx ?? width, frame.viewportHeightPx ?? height,'));
 });
 
@@ -179,7 +179,7 @@ test('LOD transition is published only after topology reconciliation succeeds', 
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
   const reconcile = source.indexOf('topology.runtime.reconcile(');
   const publish = source.indexOf('topology.transition = nextTransition', reconcile);
-  const catchBlock = source.indexOf('} catch {', reconcile);
+  const catchBlock = source.indexOf('} catch (error) {', reconcile);
   assert.ok(reconcile >= 0);
   assert.ok(publish > reconcile);
   assert.ok(publish > reconcile && catchBlock > publish);
@@ -225,7 +225,8 @@ test('parent LOD coverage writes depth while child meshes are still loading', as
 test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are ready', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('const surfaceDrawn = this.geodesicSystem?.drawBody('));
+  assert.ok(source.includes('let surfaceDrawn=false;'));
+  assert.ok(source.includes('surfaceDrawn=this.geodesicSystem?.drawBody('));
   assert.ok(source.includes('if (surfaceDrawn) continue;'));
   assert.ok(source.includes('metrics.surfaceFallbackBodies++;'));
   assert.ok(source.includes('pass.setPipeline(this.pipeline);'));

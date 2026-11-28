@@ -9,10 +9,10 @@ export interface SurfaceTileStore {
     readonly hits: number;
     readonly writes: number;
     readonly errors: number;
-    readonly lastError: string | null;
-    readonly usageBytes: number;
-    readonly quotaBytes: number;
-    readonly persistentStorageGranted: boolean | null;
+    readonly lastError?: string | null;
+    readonly usageBytes?: number;
+    readonly quotaBytes?: number;
+    readonly persistentStorageGranted?: boolean | null;
   };
 }
 

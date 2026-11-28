@@ -242,7 +242,7 @@ export class Solar3DView{
    performance:{...summarizeFrameTimes(this.frameIntervalSamples??[]),cpuFrameMs:this.lastFrameDurationMs??0,...(backend?.performanceDiagnostics??{}),gpuUtilizationPercent:null},
    requestedQuality:this.requestedGraphics?.preset??this.graphics?.preset??'high',adaptiveQualityEnabled:Boolean(this.requestedGraphics?.adaptiveQuality),adaptiveQualityLevel:this.adaptiveQualityLevel??this.graphics?.preset??'high',
    longestSynchronousChunkMs:this.longestSynchronousChunkMs??0,longTaskCount:this.longTaskCount??0,longestLongTaskMs:this.longestLongTaskMs??0,
-   webgl2:false,maxArrayTextureLayers:'—',maxTextureSize:limits.maxTextureDimension2D??'—',
+   webgl2:false,maxArrayTextureLayers:backend?.maxTextureArrayLayers??'—',maxTextureSize:limits.maxTextureDimension2D??'—',
    maxVertexTextureImageUnits:'—',maxFragmentTextureImageUnits:'—',maxCombinedTextureImageUnits:'—',
    maxVertexUniformVectors:'—',maxFragmentUniformVectors:'—',maxVertexAttributes:'—',extensions:[],
    mode:'webgpu',active:backend?.state==='ready'?'WebGPU':'WebGPU unavailable',rendererState:backend?.state??'unavailable',

@@ -70,7 +70,7 @@ function plates(seed:number,profile:SurfaceProfile):Plate[]{
  }
  return out;
 }
-function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[],lodLevel:number):{color:[number,number,number];height:number;rough:number;material:number}{
+function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
  for(const plate of plateSet){const q=1-(d[0]*plate.direction[0]+d[1]*plate.direction[1]+d[2]*plate.direction[2]);if(q<nearest){second=nearest;nearest=q;first=plate;}else if(q<second)second=q;}
@@ -83,7 +83,9 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[],lodLevel:numb
  const atmosphericWeathering=clamp(Math.log10(1+Math.max(0,p.pressurePa))/7);
  const detail=fbm([d[0]*47,d[1]*47,d[2]*47],seed+97,3);
  // Додаткові мікродеталі відкриваються поступово разом із геодезичним LOD.
- const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,Math.max(1,Math.min(6,lodLevel+1)));
+ // The geological field must be identical at every LOD. Varying octave count by tile level
+ // changes shared-edge heights and opens geometric cracks between parent/child patches.
+ const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3);
  let height=0,color:[number,number,number]=[.35,.34,.31],rough=.88,material=1;
  if(p.kind==='oceanic'||p.waterFraction>.45){
   const continental=smooth(-.08,.13,macro-.48+plate.elevation+tectonic*.09);
@@ -181,7 +183,7 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
  const width=resolution+2*gutter,count=width*width;
  const albedo=new Uint8Array(count*4),normal=new Uint8Array(count*3),height=new Float32Array(count),roughness=new Uint8Array(count),materialId=new Uint8Array(count);
  const resolved=resolveGeoTile(tile),plateSet=profile.kind==='gas-giant'||profile.kind==='ice-giant'?[]:plates(request.seed,profile);
- const sampleDirection=(direction:Vec3,lodLevel:number)=>profile.kind==='gas-giant'||profile.kind==='ice-giant'?atmosphereSample(direction,profile):geologicalSample(direction,profile,plateSet,lodLevel);
+ const sampleDirection=(direction:Vec3)=>profile.kind==='gas-giant'||profile.kind==='ice-giant'?atmosphereSample(direction,profile):geologicalSample(direction,profile,plateSet);
  // Кожен texel семплюється лише один раз; нормалі будуються з готового поля displacement.
  // Це усуває чотири повторні повні геологічні обчислення на кожен texel.
  const limits=heightLimitM(profile);
@@ -193,7 +195,7 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
   for(let col=-gutter;col<resolution+gutter;col++){
    // Gutter продовжує глобальне сферичне поле за межі сторінки.
    const direction=surfacePageSampleDirection(resolved,col,row,resolution);
-   const sample=sampleDirection(direction,tile.level);
+   const sample=sampleDirection(direction);
    const physicalHeight=heightFraction(sample.height)*profile.meanRadiusM;
    directions.set(direction,index*3);
    const radiusScale=1+physicalHeight/profile.meanRadiusM;

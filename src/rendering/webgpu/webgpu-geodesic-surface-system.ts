@@ -449,6 +449,7 @@ export class WebGPUGeodesicSurfaceSystem {
       persistentCacheHits: this.manager.persistentCacheHits,
       persistentWrites: this.manager.persistentWrites,
       persistentErrors: this.manager.persistentErrors,
+      persistencePendingWrites: this.manager.persistencePendingWrites,
       persistenceAvailable: this.manager.persistenceAvailable,
       persistenceStore: this.manager.store.diagnostics,
       residency: this.residency.diagnostics,

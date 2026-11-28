@@ -15,39 +15,77 @@ export class VirtualSurfaceManager {
  private readonly cpu=new Map<string,CpuEntry>();
  private readonly statuses=new Map<string,SurfaceTileStatus>();
  private readonly tileRequests=new Map<string,Promise<SurfaceTileData>>();
+ private readonly pendingPersistKeys=new Set<string>();
+ private readonly pendingWrites=new Map<string,Promise<void>>();
  readonly store:SurfaceTileStore;
  private clock=0; private bytes=0;
- private cpuHitsValue=0; private persistentHitsValue=0; private generatedPagesValue=0; private persistentWritesValue=0; private persistentErrorsValue=0;
+ private cpuHitsValue=0; private persistentHitsValue=0; private generatedPagesValue=0;
+ private persistentWritesValue=0; private persistentErrorsValue=0;
  private lastMeshGenerationMsValue=0; private lastSurfaceGenerationMsValue=0;
+
  constructor(options:{cpuBudgetBytes?:number;workerCount?:number;pool?:SurfaceTileWorkerPool;store?:SurfaceTileStore}={}){
-  this.cpuBudgetBytes=Math.max(1,options.cpuBudgetBytes??96*1024*1024);
+  this.cpuBudgetBytes=Math.max(1,options.cpuBudgetBytes??1024*1024*1024);
   this.ownsPool=!options.pool;
   this.pool=options.pool??new SurfaceTileWorkerPool({concurrency:options.workerCount});
   this.store=options.store??new IndexedDbSurfaceTileStore();
  }
  readonly cpuBudgetBytes:number;
+
  private status(key:string,priority=0):SurfaceTileStatus{
   let item=this.statuses.get(key);
   if(!item){item={key,state:'Unrequested',lastUsed:++this.clock,priority};this.statuses.set(key,item);}
   item.lastUsed=++this.clock;item.priority=Math.max(item.priority,priority);return item;
  }
+
+ private tileBytes(tile:SurfaceTileData):number{
+  return tile.albedo.byteLength+tile.normal.byteLength+tile.height.byteLength+tile.roughness.byteLength+tile.materialId.byteLength;
+ }
+
  private remember(tile:SurfaceTileData):void{
-  const bytes=tile.albedo.byteLength+tile.normal.byteLength+tile.height.byteLength+tile.roughness.byteLength+tile.materialId.byteLength;
-  const old=this.cpu.get(tile.key);if(old)this.bytes-=old.bytes;
-  while(this.bytes+bytes>this.cpuBudgetBytes&&this.cpu.size){
+  const bytes=this.tileBytes(tile),old=this.cpu.get(tile.key);
+  if(old){this.bytes-=old.bytes;this.cpu.delete(tile.key);}
+  this.cpu.set(tile.key,{tile,bytes,used:++this.clock});
+  this.bytes+=bytes;
+  this.trimCpuCache();
+ }
+
+ private trimCpuCache():void{
+  while(this.bytes>this.cpuBudgetBytes&&this.cpu.size){
    let oldestKey:string|undefined,oldest=Infinity;
-   for(const [key,value] of this.cpu)if(value.used<oldest){oldest=value.used;oldestKey=key;}
+   for(const [key,value] of this.cpu){
+    if(this.pendingPersistKeys.has(key))continue;
+    if(value.used<oldest){oldest=value.used;oldestKey=key;}
+   }
+   // A page whose IndexedDB transaction is still pending is temporarily pinned
+   // in RAM. Permit a short-lived over-budget state instead of losing its only copy.
    if(oldestKey===undefined)break;
-   const evicted=this.cpu.get(oldestKey)!;this.bytes-=evicted.bytes;this.cpu.delete(oldestKey);
+   const evicted=this.cpu.get(oldestKey)!;
+   this.bytes-=evicted.bytes;this.cpu.delete(oldestKey);
    const state=this.statuses.get(oldestKey);if(state&&state.state!=='Visible')state.state='Evicted';
   }
-  if(bytes<=this.cpuBudgetBytes){this.cpu.set(tile.key,{tile,bytes,used:++this.clock});this.bytes+=bytes;}
  }
+
+ private persistGeneratedTile(tile:SurfaceTileData):void{
+  const key=tile.key;
+  this.pendingPersistKeys.add(key);
+  const write=Promise.resolve().then(()=>this.store.put(tile)).then(()=>{
+   this.persistentWritesValue++;
+  }).catch(()=>{
+   this.persistentErrorsValue++;
+  }).finally(()=>{
+   this.pendingPersistKeys.delete(key);
+   if(this.pendingWrites.get(key)===write)this.pendingWrites.delete(key);
+   this.trimCpuCache();
+  });
+  this.pendingWrites.set(key,write);
+ }
+
  requestMesh(tile:import('./icosphere.ts').GeoTile,resolution:number,radiusM:number,priority=0,signal?:AbortSignal,coarseEdgeMask=0):Promise<import('./tile-mesh.ts').GeodesicTileMesh>{
   if(this.disposed)return Promise.reject(new DOMException('Surface manager is disposed.','AbortError'));
   const combinedSignal=signal?AbortSignal.any([this.abortController.signal,signal]):this.abortController.signal;
   return this.pool.requestMesh(tile,resolution,radiusM,priority,combinedSignal,coarseEdgeMask).then(mesh=>{this.lastMeshGenerationMsValue=mesh.generationMs??0;return mesh;});
  }
+
  async request(request:SurfaceTileRequest,priority=0,signal?:AbortSignal):Promise<SurfaceTileData>{
   if(this.disposed)throw new DOMException('Surface manager is disposed.','AbortError');
   const key=surfaceTileKey(request),state=this.status(key,priority),hit=this.cpu.get(key);
@@ -68,8 +106,11 @@ export class VirtualSurfaceManager {
     state.state='Generating';
     const tile=await this.pool.request(request,priority,combinedSignal);
     if(this.disposed)throw new DOMException('Surface manager is disposed.','AbortError');
-    this.generatedPagesValue++;this.lastSurfaceGenerationMsValue=tile.generationMs;this.remember(tile);state.state='CPU Ready';
-    void this.store.put(tile).then(()=>{this.persistentWritesValue++;}).catch(()=>{this.persistentErrorsValue++;});
+    this.generatedPagesValue++;this.lastSurfaceGenerationMsValue=tile.generationMs;
+    // Start durable storage before allowing this page to be selected for CPU LRU eviction.
+    this.pendingPersistKeys.add(key);
+    this.remember(tile);state.state='CPU Ready';
+    this.persistGeneratedTile(tile);
     return tile;
    }catch(error){
     if(error instanceof DOMException&&error.name==='AbortError'){state.state='Evicted';}
@@ -80,11 +121,13 @@ export class VirtualSurfaceManager {
   this.tileRequests.set(key,operation);
   try{return await operation;}finally{if(this.tileRequests.get(key)===operation)this.tileRequests.delete(key);}
  }
+
  markUploadPending(key:string):void{const state=this.status(key);if(state.state==='CPU Ready')state.state='Upload Pending';}
  markGpuReady(key:string):void{const state=this.status(key);if(state.state==='Upload Pending'||state.state==='CPU Ready')state.state='GPU Ready';}
  markVisible(key:string,visible:boolean):void{const state=this.status(key);if(visible){state.state='Visible';}else if(state.state==='Visible')state.state=this.cpu.has(key)?'GPU Ready':'Evicted';}
  getCached(key:string):SurfaceTileData|undefined{const entry=this.cpu.get(key);if(entry)entry.used=++this.clock;return entry?.tile;}
- evict(key:string):void{const entry=this.cpu.get(key);if(entry){this.bytes-=entry.bytes;this.cpu.delete(key);}const state=this.statuses.get(key);if(state&&state.state!=='Visible')state.state='Evicted';}
+ evict(key:string):void{const entry=this.cpu.get(key);if(entry&&!this.pendingPersistKeys.has(key)){this.bytes-=entry.bytes;this.cpu.delete(key);}const state=this.statuses.get(key);if(state&&state.state!=='Visible')state.state='Evicted';}
+ async flushPersistence():Promise<void>{await Promise.allSettled([...this.pendingWrites.values()]);}
  dispose():void{if(this.disposed)return;this.disposed=true;this.abortController.abort();if(this.ownsPool)this.pool.dispose();this.cpu.clear();this.statuses.clear();this.tileRequests.clear();this.bytes=0;}
  releasePoolOwnership():void{this.ownsPool=false;}
  get workerPool():SurfaceTileWorkerPool{return this.pool;}
@@ -98,7 +141,8 @@ export class VirtualSurfaceManager {
  get workerRuntimeErrors():number{return this.pool.workerRuntimeErrors;}
  get workerTaskErrors():number{return this.pool.workerTaskErrors;}
  get cancelledTasks():number{return this.pool.cancelledTasks;}
- get disposedTasks():number{return this.pool.disposedTasks;}get workerRestarts():number{return this.pool.workerRestarts;}
+ get disposedTasks():number{return this.pool.disposedTasks;}
+ get workerRestarts():number{return this.pool.workerRestarts;}
  get startupFailure():string|null{return this.pool.startupFailure;}
  get activeWorkers():number{return this.pool.activeCount;}
  get cpuCacheHits():number{return this.cpuHitsValue;}
@@ -106,9 +150,15 @@ export class VirtualSurfaceManager {
  get generatedPages():number{return this.generatedPagesValue;}
  get persistentWrites():number{return this.persistentWritesValue;}
  get persistentErrors():number{return this.persistentErrorsValue;}
+ get persistencePendingWrites():number{return this.pendingWrites.size;}
  get persistenceAvailable():boolean{return this.store.available;}
- get residencyDiagnostics(){return{cpuHits:this.cpuHitsValue,persistentHits:this.persistentHitsValue,generatedPages:this.generatedPagesValue,persistentWrites:this.persistentWritesValue,persistentErrors:this.persistentErrorsValue,persistenceAvailable:this.store.available,store:this.store.diagnostics};}
- get workerCount():number{return this.pool.workerCount;}get workerHardwareConcurrency():number{return this.pool.hardwareConcurrency;}
+ get residencyDiagnostics(){return{
+  cpuHits:this.cpuHitsValue,persistentHits:this.persistentHitsValue,generatedPages:this.generatedPagesValue,
+  persistentWrites:this.persistentWritesValue,persistentErrors:this.persistentErrorsValue,
+  persistencePendingWrites:this.pendingWrites.size,persistenceAvailable:this.store.available,store:this.store.diagnostics
+ };}
+ get workerCount():number{return this.pool.workerCount;}
+ get workerHardwareConcurrency():number{return this.pool.hardwareConcurrency;}
  get diagnostics():readonly SurfaceTileStatus[]{return[...this.statuses.values()].map(item=>({...item}));}
  get stateCounts():Readonly<Record<SurfaceTileState,number>>{
   const counts:Record<SurfaceTileState,number>={Unrequested:0,Queued:0,Generating:0,'CPU Ready':0,'Upload Pending':0,'GPU Ready':0,Visible:0,Evicted:0,Failed:0};

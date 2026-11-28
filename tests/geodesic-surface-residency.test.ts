@@ -4,7 +4,8 @@ import {
   GeodesicSurfaceResidencyManager,
   SURFACE_RESIDENCY_RANGE_M,
   SURFACE_RESIDENCY_WARMUP_MS,
-  SURFACE_RESIDENCY_EXIT_GRACE_MS
+  SURFACE_RESIDENCY_EXIT_GRACE_MS,
+  isSurfaceDetailInRange
 } from '../src/rendering/geodesic/geodesic-surface-residency-manager.ts';
 
 test('solid body starts root-page warming immediately inside the residency range', () => {
@@ -58,4 +59,12 @@ test('residency diagnostics count tracked body phases', () => {
   assert.deepEqual(manager.diagnostics, {
     trackedBodies: 3, warmingBodies: 1, residentBodies: 0, graceBodies: 1, outOfRangeBodies: 1
   });
+});
+
+test('geodesic detail has a strict Saturn–Titan apocentre distance boundary', () => {
+  assert.equal(isSurfaceDetailInRange(SURFACE_RESIDENCY_RANGE_M - 1), true);
+  assert.equal(isSurfaceDetailInRange(SURFACE_RESIDENCY_RANGE_M), true);
+  assert.equal(isSurfaceDetailInRange(SURFACE_RESIDENCY_RANGE_M + 1), false);
+  assert.equal(isSurfaceDetailInRange(Number.POSITIVE_INFINITY), false);
+  assert.equal(isSurfaceDetailInRange(Number.NaN), false);
 });

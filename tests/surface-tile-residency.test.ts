@@ -58,7 +58,7 @@ test('newly generated surface page is persisted and can be restored by a fresh m
   const store = new MemoryStore(), firstPool = new FakePool();
   const firstManager = new VirtualSurfaceManager({ pool: firstPool as never, store });
   const generated = await firstManager.request(request);
-  await Promise.resolve();
+  await firstManager.flushPersistence();
   assert.equal(firstPool.generationRequests, 1);
   assert.equal(firstManager.generatedPages, 1);
   assert.equal(store.pages.has(generated.key), true);
@@ -82,5 +82,33 @@ test('concurrent requests for the same missing page share one generation operati
   assert.equal(b.key, c.key);
   assert.equal(pool.generationRequests, 1);
   assert.equal(manager.generatedPages, 1);
+  manager.dispose();
+});
+
+
+test('default CPU surface cache budget is one GiB', () => {
+  const manager = new VirtualSurfaceManager({ pool: new FakePool() as never, store: new MemoryStore() });
+  assert.equal(manager.cpuBudgetBytes, 1024 * 1024 * 1024);
+  manager.dispose();
+});
+
+test('a generated page stays in RAM until its IndexedDB write finishes', async () => {
+  let finishWrite!: () => void;
+  class DelayedStore extends MemoryStore {
+    async put(page: SurfaceTileData) {
+      await new Promise<void>(resolve => { finishWrite = resolve; });
+      await super.put(page);
+    }
+  }
+  const store = new DelayedStore(), pool = new FakePool();
+  const manager = new VirtualSurfaceManager({ cpuBudgetBytes: 1, pool: pool as never, store });
+  const generated = await manager.request(request);
+  assert.equal(manager.memoryBytes > 1, true, 'the only page copy must remain pinned while persistence is pending');
+  assert.equal(manager.persistencePendingWrites, 1);
+  finishWrite();
+  await manager.flushPersistence();
+  assert.equal(store.pages.has(generated.key), true);
+  assert.equal(manager.memoryBytes, 0, 'the temporary over-budget page can be evicted after durable storage');
+  assert.equal(manager.persistencePendingWrites, 0);
   manager.dispose();
 });

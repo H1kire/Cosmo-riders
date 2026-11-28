@@ -936,8 +936,8 @@ export class WebGPUBackend {
     const hdr=settings.hdr!==false,acesEnabled=settings.toneMapping!=='reinhard';
     const glare=settings.glare===false?0:Math.max(0,settings.glareStrength??0.09);
     const flare=settings.lensFlare===false?0:Math.max(0,settings.lensFlareStrength??0.055);
-    const bloomWidth=Math.max(1,Math.floor(this.canvas.width*0.5));
-    const bloomHeight=Math.max(1,Math.floor(this.canvas.height*0.5));
+    const bloomWidth=Math.max(1,Math.floor(this.sceneWidth*0.5));
+    const bloomHeight=Math.max(1,Math.floor(this.sceneHeight*0.5));
     const write=(i:number,dx:number,dy:number)=>this.device.queue.writeBuffer(this.postUniforms[i],0,new Float32Array([
       Math.max(0,settings.bloomThreshold??1.55),dx,dy,exposure,strength,uv[0],uv[1],visible,
       hdr?1:0,acesEnabled?1:0,glare,flare

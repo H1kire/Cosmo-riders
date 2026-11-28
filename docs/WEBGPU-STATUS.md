@@ -122,3 +122,11 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 - Diagnostics distinguish browser-origin `usageBytes/quotaBytes` from the application's exact typed-array payload estimate `databasePayloadBytes`, the configured `databaseBudgetBytes`, and `databaseRecords`. Browser quota remains authoritative and can be lower than the app's 8 GiB ceiling.
 - IndexedDB stores generated CPU payloads, not GPU texture objects. GPU layers are recreated from the persisted typed arrays after restore.
 - Automated tests cover LOD-independent relief source invariants, opaque generated albedo, 8 GiB RAM/IndexedDB ceilings and LRU eviction planning. Physical browser visual acceptance is still required; this change is not claimed as visually verified on the user's GPU.
+
+
+## Geodesic black-gap coverage guard — 2026-11-28
+
+- The WebGPU backend now draws a shallow inner coverage sphere after a successful geodesic surface draw.
+- Its model scale is 0.99 on the three spatial basis columns, leaving translation unchanged. Configured procedural relief is capped at 0.3% of mean radius, so the shell is behind the intended terrain envelope.
+- The ordinary opaque scene pipeline writes depth for the shell. Geodesic terrain has already written nearer depth where it exists, so the shell only fills pixels where the geodesic coverage left a hole; it does not blend over correctly rendered terrain.
+- This is a visual coverage safety net, not a claim that the underlying tile topology defect is fully diagnosed. If the shell appears, it proves that the geodesic coverage was missing at those pixels and provides a basis for a targeted edge/depth investigation.

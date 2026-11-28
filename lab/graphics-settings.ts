@@ -59,7 +59,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'GPU page: '+bytes(value.pageBytes)+' · '+value.pageSize+'² · массивов '+value.allocatedTextureArrays+'/5 · '+(value.ready?'готов':'инициализация'),
   'GPU cache activity: '+value.cacheHitCount+' hits / '+value.cacheMissCount+' misses · '+value.evictionCount+' LRU evictions · uploads '+value.uploadCount+' · errors '+value.uploadFailureCount,
   'GPU cache high-water: '+value.highWaterResidentPages+'/'+value.capacity+' страниц',
-  'CPU cache: '+bytes(value.cpuCacheBytes)+' / '+bytes(value.cpuCacheBudgetBytes)+' · '+value.cpuCachePages+' страниц',
+  'CPU cache: '+bytes(value.cpuCacheBytes)+' / '+bytes(value.cpuCacheBudgetBytes)+' · '+value.cpuCachePages+' страниц · закреплено '+(value.cpuPinnedPages??0)+' root pages',
   'Residency: '+(value.persistenceAvailable?'IndexedDB доступен':'IndexedDB недоступен')+' · RAM hits '+(value.cpuCacheHits??0)+' · IndexedDB hits '+(value.persistentCacheHits??0),
   'Persistence: writes '+(value.persistentWrites??0)+' · pending '+(value.persistencePendingWrites??0)+' · errors '+(value.persistentErrors??0),
   'IndexedDB: reads '+(value.persistenceStore?.reads??0)+' · hits '+(value.persistenceStore?.hits??0)+' · writes '+(value.persistenceStore?.writes??0)+' · errors '+(value.persistenceStore?.errors??0),

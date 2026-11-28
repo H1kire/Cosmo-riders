@@ -2,7 +2,7 @@
 
 Last repository audit: 2026-11-28
 Audited branch: `test`
-Audited code commit: `2b2b77f42f3cf75464675649b262f82df70a111c`
+Audited code commit: `cd44b05c41404fa8f99922abb44f931f49a75579`
 
 ## Active renderer
 
@@ -29,15 +29,19 @@ The older WebGL2 geodesic and ring renderers, GLSL materials, and cube-map surfa
 - Shared surface-page budgeting reserves the 20 root-face pages required by every later visible solid body before allowing higher-priority planets to consume additional LOD pages.
 - If the current and target LOD coverages cannot coexist within the shared GPU budget, the renderer retains the current complete coverage and retries the LOD change later instead of dropping the old surface before the new pages are ready.
 
+- Geodesic square-page UV mapping now gives all three triangle edges the same linear parameterization. Adjacent root-face borders therefore evaluate the same world-space sample directions instead of using face-dependent square-root edge spacing.
+- Height displacement in the vertex shader uses bilinear interpolation of the R32Float page instead of flooring UVs to a single texel. This removes page/mesh-resolution-dependent edge quantization.
+- The Rust/WASM reference generator uses the same square-to-triangle mapping as the TypeScript worker generator, preserving cross-runtime channel parity.
+- Solid bodies now retain a same-scene native WebGPU sphere while their geodesic page arrays, worker tiles or GPU meshes are not ready. The procedural sphere is replaced by the geodesic surface as soon as a complete drawable coverage exists; it is not a WebGL fallback.
+- GPU page initialization and geodesic draw failures no longer abort the complete frame. Upload, mesh, topology and frame errors are retained in diagnostics, together with the number of bodies currently using the bootstrap sphere.
+
 These are implemented rendering systems and approximations; they are not claims of physically complete climate, radiative-transfer or shadow-map simulation.
 
 ## Automated verification
 
-The current `test` head is `f139116d324cccdb8487a42562829839b6d3968a`.
+The current `test` branch contains the edge-mapping, bilinear-height, visible-bootstrap and failure-diagnostics changes described above. The final CI run for the audited head must complete successfully before these changes are considered build-verified.
 
-GitHub Actions run [46135762431](https://github.com/H1kire/Cosmo-riders/actions/runs/46135762431), completed 2026-11-28 with conclusion **success**. The workflow ran the Rust computational tests, built the WASM package, installed dependencies, executed the complete repository audit, published the Pages artifact and passed the live Pages/MIME check.
-
-This verifies the CI build/test/audit pipeline and the live Pages/MIME smoke check for that commit. It does not establish visual correctness of the rendered scene on a physical browser/GPU.
+The automated workflow covers Rust computational tests, the WASM package build and parity checks, dependency installation, the complete repository audit, Pages publication and the live Pages/MIME smoke check. CI verifies source/build/runtime packaging, but it does not establish visual correctness on a physical browser/GPU.
 
 ## Remaining acceptance work — not marked complete
 

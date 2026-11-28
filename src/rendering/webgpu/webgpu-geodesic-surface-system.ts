@@ -89,6 +89,10 @@ export class WebGPUGeodesicSurfaceSystem {
   private uploadsRemainingThisFrame=0;
   private readonly frameVisibleTiles=new Set<string>();
   private frameReservedPageCount=0;
+  private meshTaskErrors=0;
+  private lastMeshTaskError:string|null=null;
+  private topologyErrors=0;
+  private lastTopologyError:string|null=null;
 
   constructor(private readonly device: any, private readonly settings: WebGPUGeodesicSurfaceSettings, private readonly sampleCount: 1 | 4 = 1) {
     this.manager = new VirtualSurfaceManager({ cpuBudgetBytes: settings.cpuBudgetBytes, workerCount: settings.workerCount });
@@ -247,8 +251,10 @@ export class WebGPUGeodesicSurfaceSystem {
           topology.visibleSignature = signature;
           topology.lastStats = selection.stats;
           topology.splitKeys = collectSplitKeys(topology.runtime.activeTiles);
-        } catch {
-          // Зберігаємо останнє коректне покриття; transition залишається null.
+        } catch (error) {
+          // Зберігаємо останнє коректне покриття, але не приховуємо причину невдалого LOD reconcile.
+          this.topologyErrors++;
+          this.lastTopologyError=error instanceof Error?error.message:String(error);
         }
       }
     }
@@ -308,7 +314,10 @@ export class WebGPUGeodesicSurfaceSystem {
             this.meshMorphStartedAt.set(meshKey, clockNow());
           }
           })
-          .catch(() => undefined)
+          .catch(error => {
+            this.meshTaskErrors++;
+            this.lastMeshTaskError=error instanceof Error?error.message:String(error);
+          })
           .finally(() => this.pendingMeshes.delete(meshKey));
       }
     }
@@ -402,6 +411,8 @@ export class WebGPUGeodesicSurfaceSystem {
     return {
       ...page,
       rendererInitializationError: this.rendererInitializationError,
+      meshTaskErrors:this.meshTaskErrors,lastMeshTaskError:this.lastMeshTaskError,
+      topologyErrors:this.topologyErrors,lastTopologyError:this.lastTopologyError,
       cpuCacheBytes: this.manager.memoryBytes,
       cpuCacheBudgetBytes: this.manager.cpuBudgetBytes,
       cpuCachePages: this.manager.cacheSize,

@@ -297,7 +297,7 @@ export class WebGPUGeodesicSurfaceSystem {
         (sourceKeys.has(tile.id.key) ? 1_000_000 : 0) -
         tile.id.level * 100 +
         dot(tileCenter(tile), localCamera) / Math.max(1, Math.hypot(...localCamera)),
-        Math.min(1,this.uploadsRemainingThisFrame)
+        Math.max(1,Math.ceil(this.uploadsRemainingThisFrame/(remainingSurfaceBodies+1)))
       );
       this.uploadsRemainingThisFrame = Math.max(0, this.uploadsRemainingThisFrame - started);
     }

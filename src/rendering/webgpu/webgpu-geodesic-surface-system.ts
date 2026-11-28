@@ -15,6 +15,7 @@ export interface WebGPUGeodesicSurfaceSettings {
   readonly cpuBudgetBytes: number;
   readonly workerCount: number;
   readonly uploadsPerFrame: number;
+  readonly maxPages?: number;
 }
 interface BodyLike {
   readonly id: string;
@@ -44,7 +45,7 @@ interface PlanetTopology {
   lastSelectionErrorPx: number;
   transition: TopologyTransition | null;
 }
-const MAX_PAGE_LAYERS = 256;
+const MAX_PAGE_LAYERS = 512;
 const METERS_PER_AU = 149597870700;
 
 /** Leaves enough shared texture-array layers for every later visible solid body to keep its 20 root faces. */
@@ -98,7 +99,7 @@ export class WebGPUGeodesicSurfaceSystem {
 
   constructor(private readonly device: any, private readonly settings: WebGPUGeodesicSurfaceSettings, private readonly sampleCount: 1 | 4 = 1) {
     this.manager = new VirtualSurfaceManager({ cpuBudgetBytes: settings.cpuBudgetBytes, workerCount: settings.workerCount });
-    this.pages = new WebGPUSurfacePageCache(device, settings.pageResolution, 2, settings.gpuBudgetBytes, MAX_PAGE_LAYERS);
+    this.pages = new WebGPUSurfacePageCache(device, settings.pageResolution, 2, settings.gpuBudgetBytes, Math.min(MAX_PAGE_LAYERS, settings.maxPages ?? MAX_PAGE_LAYERS));
   }
 
   initializeStep(): void {

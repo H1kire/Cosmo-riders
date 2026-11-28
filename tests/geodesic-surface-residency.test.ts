@@ -12,6 +12,7 @@ test('solid body starts root-page warming immediately inside the residency range
   const state = manager.update('earth', SURFACE_RESIDENCY_RANGE_M - 1, 1000);
   assert.equal(state.phase, 'warming');
   assert.equal(state.shouldPrefetchRoots, true);
+  assert.equal(state.shouldDemoteGpuPages, false);
   assert.equal(state.warm, false);
 });
 
@@ -30,10 +31,13 @@ test('leaving the range keeps root pages warm for a fifteen-second grace period'
   const grace = manager.update('titan', SURFACE_RESIDENCY_RANGE_M + 1, 5001);
   assert.equal(grace.phase, 'grace');
   assert.equal(grace.shouldPrefetchRoots, true);
+  assert.equal(grace.shouldDemoteGpuPages, false);
   assert.equal(grace.graceRemainingMs, SURFACE_RESIDENCY_EXIT_GRACE_MS - 1);
   const expired = manager.update('titan', SURFACE_RESIDENCY_RANGE_M + 1, 5000 + SURFACE_RESIDENCY_EXIT_GRACE_MS + 1);
   assert.equal(expired.phase, 'out-of-range');
   assert.equal(expired.shouldPrefetchRoots, false);
+  assert.equal(expired.shouldDemoteGpuPages, true);
+  assert.equal(manager.update('titan', SURFACE_RESIDENCY_RANGE_M + 1, 5000 + SURFACE_RESIDENCY_EXIT_GRACE_MS + 2).shouldDemoteGpuPages, false);
 });
 
 test('returning during exit grace restarts the continuous warmup timer', () => {

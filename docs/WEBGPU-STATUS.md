@@ -40,7 +40,7 @@ The older WebGL2 geodesic and ring renderers, GLSL materials, and cube-map surfa
 - Surface streaming rotates its starting body every frame and divides the per-frame upload quota across the remaining visible bodies. Mesh generation has a separate bounded per-frame quota so it cannot occupy the entire Worker queue ahead of missing root pages.
 - High and Ultra presets can use up to two and three workers respectively, subject to the browser-reported logical-core count while leaving one logical core available to the UI. The bounded worker queue now holds up to 12 tasks.
 - Each eligible solid body prewarms one of its 20 root-face pages per frame at background priority. A historical prefetch-completion marker never substitutes for actual GPU/RAM residency: if a page is absent from GPU and RAM, it is requested again and restored from IndexedDB when available. Diagnostics expose prefetch progress and the browser-reported `hardwareConcurrency` value.
-- High and Ultra presets raise the upload budget to six and eight pages per frame respectively. CPU page-cache budgets are preset-based: Low 128 MiB, Medium 256 MiB, High 512 MiB and Ultra 1 GiB.
+- High and Ultra presets raise the upload budget to six and eight pages per frame respectively. CPU page-cache budgets are preset-based: Low 128 MiB, Medium 256 MiB, High 512 MiB and Ultra 8 GiB. The Ultra budget is a soft RAM ceiling and is not pre-allocated.
 - The post-processing sun coordinate now uses the same top-left UV origin as the fullscreen WebGPU shader. Bloom blur offsets are calculated from the actual internal scene target dimensions, including render-scale changes.
 
 These are implemented rendering systems and approximations; they are not claims of physically complete climate, radiative-transfer or shadow-map simulation.
@@ -95,7 +95,7 @@ The active WebGPU surface pipeline now has a three-tier CPU-side page lifecycle 
 
 The initial implementation is covered by unit tests for persistent restore, generation deduplication, 30-second warmup, 15-second exit grace and diagnostics. Browser-level IndexedDB quota behavior, actual GPU restore latency, and physical-browser camera-turn acceptance remain pending.
 
-Ultra CPU page cache is now 1 GiB (High 512 MiB, Medium 256 MiB, Low 128 MiB). Legacy localStorage values are migrated to the selected preset so an old 128 MiB override cannot silently cap Ultra.
+Ultra CPU page cache is now 8 GiB (High 512 MiB, Medium 256 MiB, Low 128 MiB). This is a soft ceiling: RAM is consumed only by actual restored/generated pages and is never pre-allocated. Legacy localStorage values are migrated to the selected preset so an old 128 MiB override cannot silently cap Ultra.
 
 Generated pages are temporarily protected in RAM until their IndexedDB write transaction completes. Only after the durable write succeeds or fails can the CPU LRU evict that page; failed writes are counted and surfaced instead of being reported as successful persistence.
 
@@ -111,3 +111,14 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 - Parent/source and target/depth passes use the same body morph value; LOD crossfade still uses its separate pixel-level alpha transition.
 - This change does not make the solid surface transparent and does not alter atmosphere/cloud transparency.
 - Runtime visual acceptance remains pending: rotate the camera around a close-up planet and watch the surface during tile uploads and LOD transitions.
+
+
+## Surface continuity and persistent storage budget — 2026-11-28
+
+- Geological height sampling is now LOD-independent. Previously the high-frequency micro-relief changed its FBM octave count according to `tile.level`; the same world-space point therefore received different heights in parent and child pages. That directly breaks the shared displacement surface at LOD boundaries and can expose the black scene background. All LODs now sample the same deterministic micro-relief field (three fixed octaves).
+- Solid generated albedo texels are explicitly tested to remain alpha 255; crossfade alpha remains a separate renderer transition value.
+- Ultra's RAM page-cache soft ceiling is 8 GiB. It is a maximum, not an up-front allocation; the cache still evicts unpinned pages when it reaches the configured budget.
+- IndexedDB has an independent 8 GiB application payload ceiling. Each stored record contains the five typed-array channels plus schema/key/timestamp/byte-length metadata. Startup scans existing records, removes malformed entries, and builds an in-memory byte/LRU index. Writes are serialized; least-recently-used records are evicted before a new page is committed if required.
+- Diagnostics distinguish browser-origin `usageBytes/quotaBytes` from the application's exact typed-array payload estimate `databasePayloadBytes`, the configured `databaseBudgetBytes`, and `databaseRecords`. Browser quota remains authoritative and can be lower than the app's 8 GiB ceiling.
+- IndexedDB stores generated CPU payloads, not GPU texture objects. GPU layers are recreated from the persisted typed arrays after restore.
+- Automated tests cover LOD-independent relief source invariants, opaque generated albedo, 8 GiB RAM/IndexedDB ceilings and LRU eviction planning. Physical browser visual acceptance is still required; this change is not claimed as visually verified on the user's GPU.

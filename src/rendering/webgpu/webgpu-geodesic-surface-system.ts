@@ -93,6 +93,8 @@ export class WebGPUGeodesicSurfaceSystem {
   private lastMeshTaskError:string|null=null;
   private topologyErrors=0;
   private lastTopologyError:string|null=null;
+  private frameErrors=0;
+  private lastFrameError:string|null=null;
 
   constructor(private readonly device: any, private readonly settings: WebGPUGeodesicSurfaceSettings, private readonly sampleCount: 1 | 4 = 1) {
     this.manager = new VirtualSurfaceManager({ cpuBudgetBytes: settings.cpuBudgetBytes, workerCount: settings.workerCount });
@@ -100,16 +102,27 @@ export class WebGPUGeodesicSurfaceSystem {
   }
 
   initializeStep(): void {
-    if (this.disposed) return;
-    if (!this.pages.ready) this.pages.initializeStep();
-    if (this.pages.ready && !this.renderer && !this.rendererPromise && !this.rendererInitializationError) {
-      this.rendererPromise = WebGPUGeodesicSurfaceRenderer.create(this.device, this.pages, this.sampleCount)
-        .then(renderer => { if (this.disposed) renderer.dispose(); else this.renderer = renderer; })
-        .catch(error => {
-          this.rendererInitializationError = error instanceof Error ? error.message : String(error);
-          this.rendererPromise = null;
-        });
+    if (this.disposed || this.rendererInitializationError) return;
+    try {
+      if (!this.pages.ready) this.pages.initializeStep();
+      if (this.pages.ready && !this.renderer && !this.rendererPromise) {
+        this.rendererPromise = WebGPUGeodesicSurfaceRenderer.create(this.device, this.pages, this.sampleCount)
+          .then(renderer => { if (this.disposed) renderer.dispose(); else this.renderer = renderer; })
+          .catch(error => {
+            this.rendererInitializationError = error instanceof Error ? error.message : String(error);
+            this.rendererPromise = null;
+          });
+      }
+    } catch (error) {
+      // GPU allocation/format failures must not abort the whole scene render loop.
+      this.rendererInitializationError = error instanceof Error ? error.message : String(error);
+      this.rendererPromise = null;
     }
+  }
+
+  recordFrameError(error: unknown): void {
+    this.frameErrors++;
+    this.lastFrameError=error instanceof Error?error.message:String(error);
   }
 
   beginFrame(): void {
@@ -417,6 +430,7 @@ export class WebGPUGeodesicSurfaceSystem {
       rendererInitializationError: this.rendererInitializationError,
       meshTaskErrors:this.meshTaskErrors,lastMeshTaskError:this.lastMeshTaskError,
       topologyErrors:this.topologyErrors,lastTopologyError:this.lastTopologyError,
+      frameErrors:this.frameErrors,lastFrameError:this.lastFrameError,
       cpuCacheBytes: this.manager.memoryBytes,
       cpuCacheBudgetBytes: this.manager.cpuBudgetBytes,
       cpuCachePages: this.manager.cacheSize,

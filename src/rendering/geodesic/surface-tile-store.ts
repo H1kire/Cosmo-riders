@@ -9,6 +9,10 @@ export interface SurfaceTileStore {
     readonly hits: number;
     readonly writes: number;
     readonly errors: number;
+    readonly lastError: string | null;
+    readonly usageBytes: number;
+    readonly quotaBytes: number;
+    readonly persistentStorageGranted: boolean | null;
   };
 }
 
@@ -28,13 +32,20 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
   private hitsValue = 0;
   private writesValue = 0;
   private errorsValue = 0;
+  private lastErrorValue: string | null = null;
+  private usageBytesValue = 0;
+  private quotaBytesValue = 0;
+  private persistentStorageGrantedValue: boolean | null = null;
+  private persistenceRequest: Promise<void> | null = null;
 
   get available(): boolean {
     return typeof indexedDB !== 'undefined';
   }
 
   get diagnostics() {
-    return { reads: this.readsValue, hits: this.hitsValue, writes: this.writesValue, errors: this.errorsValue };
+    return { reads: this.readsValue, hits: this.hitsValue, writes: this.writesValue, errors: this.errorsValue,
+      lastError: this.lastErrorValue, usageBytes: this.usageBytesValue, quotaBytes: this.quotaBytesValue,
+      persistentStorageGranted: this.persistentStorageGrantedValue };
   }
 
   async get(key: string): Promise<SurfaceTileData | null> {
@@ -46,9 +57,10 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
       if (!record || record.schema !== RECORD_SCHEMA || record.key !== key || !isValidTile(record.tile, key)) return null;
       this.hitsValue++;
       return record.tile;
-    } catch {
+    } catch (error) {
       this.errorsValue++;
-      return null;
+      this.lastErrorValue = error instanceof Error ? error.message : String(error);
+      throw error;
     }
   }
 
@@ -60,8 +72,11 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
       transaction.objectStore(STORE_NAME).put({ schema: RECORD_SCHEMA, key: tile.key, savedAt: Date.now(), tile } satisfies StoredTile);
       await this.transactionDone(transaction);
       this.writesValue++;
+      this.lastErrorValue = null;
+      void this.refreshStorageEstimate();
     } catch (error) {
       this.errorsValue++;
+      this.lastErrorValue = error instanceof Error ? error.message : String(error);
       throw error;
     }
   }
@@ -74,7 +89,13 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'key' });
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => { db.close(); this.database = null; };
+        resolve(db);
+        this.requestPersistentStorage();
+        void this.refreshStorageEstimate();
+      };
       request.onerror = () => reject(request.error ?? new Error('IndexedDB surface-page database could not be opened.'));
       request.onblocked = () => reject(new Error('IndexedDB surface-page database upgrade is blocked.'));
     }).catch(error => {
@@ -82,6 +103,31 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
       throw error;
     });
     return this.database;
+  }
+
+  private requestPersistentStorage(): void {
+    if (this.persistenceRequest) return;
+    this.persistenceRequest = (async () => {
+      try {
+        const storage = (navigator as any).storage;
+        if (typeof storage?.persist === 'function') {
+          this.persistentStorageGrantedValue = Boolean(await storage.persist());
+        }
+        await this.refreshStorageEstimate();
+      } catch (error) {
+        this.lastErrorValue = error instanceof Error ? error.message : String(error);
+      }
+    })();
+  }
+
+  private async refreshStorageEstimate(): Promise<void> {
+    try {
+      const estimate = await (navigator as any).storage?.estimate?.();
+      if (Number.isFinite(estimate?.usage)) this.usageBytesValue = estimate.usage;
+      if (Number.isFinite(estimate?.quota)) this.quotaBytesValue = estimate.quota;
+    } catch {
+      // Storage estimates are advisory and are not required for page persistence.
+    }
   }
 
   private request<T>(request: IDBRequest<T>): Promise<T> {

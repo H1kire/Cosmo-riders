@@ -49,7 +49,11 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
   }
 
   async get(key: string): Promise<SurfaceTileData | null> {
-    if (!this.available) return null;
+    if (!this.available) {
+      this.errorsValue++;
+      this.lastErrorValue = 'IndexedDB is unavailable in this browser context.';
+      throw new Error(this.lastErrorValue);
+    }
     this.readsValue++;
     try {
       const db = await this.open();
@@ -65,7 +69,16 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
   }
 
   async put(tile: SurfaceTileData): Promise<void> {
-    if (!this.available || !isValidTile(tile, tile.key)) return;
+    if (!this.available) {
+      this.errorsValue++;
+      this.lastErrorValue = 'IndexedDB is unavailable in this browser context.';
+      throw new Error(this.lastErrorValue);
+    }
+    if (!isValidTile(tile, tile.key)) {
+      this.errorsValue++;
+      this.lastErrorValue = 'Refusing to persist a malformed generated surface page.';
+      throw new Error(this.lastErrorValue);
+    }
     try {
       const db = await this.open();
       const transaction = db.transaction(STORE_NAME, 'readwrite');

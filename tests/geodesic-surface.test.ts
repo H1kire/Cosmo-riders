@@ -233,3 +233,32 @@ test('all twenty base-face page borders sample identical world directions across
   }
  }
 });
+
+test('generated height and albedo channels agree on every shared base-face border',()=>{
+ const resolution=16,gutter=2,tiles=baseGeoTiles();
+ const generated=tiles.map(tile=>generateSurfaceTile({
+  planetId:'earth',seed:profile.seed,tile:tile.id,resolution,gutter,profile
+ }));
+ const width=resolution+gutter*2;
+ const pixel=(edge:number,index:number)=>{
+  if(edge===0)return[(gutter+index),gutter];
+  if(edge===1)return[gutter+resolution-1,gutter+index];
+  return[gutter,gutter+resolution-1-index];
+ };
+ for(const adjacency of ICOSAHEDRON_ADJACENCY){
+  for(let edge=0;edge<3;edge++){
+   const link=adjacency.edges[edge];
+   if(adjacency.face>link.face)continue;
+   for(let index=0;index<resolution;index++){
+    const otherIndex=link.reversed?resolution-1-index:index;
+    const [ax,ay]=pixel(edge,index),[bx,by]=pixel(link.edge,otherIndex);
+    const a=generated[adjacency.face],b=generated[link.face];
+    const ai=ay*width+ax,bi=by*width+bx;
+    assert.ok(Math.abs(a.height[ai]-b.height[bi])<1e-4,'shared edge height must be continuous');
+    for(let channel=0;channel<3;channel++){
+     assert.equal(a.albedo[ai*4+channel],b.albedo[bi*4+channel],'shared edge albedo must be identical');
+    }
+   }
+  }
+ }
+});

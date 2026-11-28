@@ -84,7 +84,7 @@ test('geodesic renderer initialization errors are retained and do not trigger a 
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('private rendererInitializationError: string | null = null;'));
-  assert.ok(source.includes('!this.rendererInitializationError'));
+  assert.ok(source.includes('this.disposed || this.rendererInitializationError'));
   assert.ok(source.includes('this.rendererInitializationError = error instanceof Error ? error.message : String(error);'));
   assert.ok(source.includes('rendererInitializationError: this.rendererInitializationError'));
 });
@@ -229,4 +229,17 @@ test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are 
   assert.ok(source.includes('if (surfaceDrawn) continue;'));
   assert.ok(source.includes('metrics.surfaceFallbackBodies++;'));
   assert.ok(source.includes('pass.setPipeline(this.pipeline);'));
+});
+
+test('geodesic GPU initialization and body draw failures are retained without stopping the scene', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const [system,backend] = await Promise.all([
+    readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8')
+  ]);
+  assert.ok(system.includes('GPU allocation/format failures must not abort the whole scene render loop.'));
+  assert.ok(system.includes('recordFrameError(error: unknown): void'));
+  assert.ok(system.includes('frameErrors:this.frameErrors,lastFrameError:this.lastFrameError'));
+  assert.ok(backend.includes('this.geodesicSystem?.recordFrameError(error)'));
+  assert.ok(backend.includes('surfaceDrawn=false;'));
 });

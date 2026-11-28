@@ -1049,7 +1049,7 @@ export class WebGPUBackend {
       atmosphereBodyCount:frame.bodies.filter(b=>Boolean(b.atmosphere)).length,
       cloudBodyCount:frame.bodies.filter(b=>Boolean(b.clouds?.length)).length,
       cloudLayerCount:frame.bodies.reduce((n,b)=>n+(b.clouds?.length??0),0),
-      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,geodesicDrawCalls:0,visibleGeodesicTiles:0,surfaceUploadsPerFrame:0,backendEncodeMs:0
+      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,geodesicDrawCalls:0,visibleGeodesicTiles:0,surfaceFallbackBodies:0,surfaceUploadsPerFrame:0,backendEncodeMs:0
     };
     const encoder = this.device.createCommandEncoder();
     const colorAttachment: any = {
@@ -1102,16 +1102,18 @@ export class WebGPUBackend {
         body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
       if (usesGeodesicSurface) {
         remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1);
-        this.geodesicSystem?.drawBody(
+        const surfaceDrawn = this.geodesicSystem?.drawBody(
           pass, body, body.surfaceProfile!, frame.viewProjection, frame.cameraPosition,
           frame.sunPosition, frame.cameraForward ?? [0, 0, -1],
           frame.verticalFovRadians ?? Math.PI / 3,
           width, height,
           body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, frame.sunRadius ?? 0, body.shadowsEnabled !== false,
           frame.geodesicTargetErrorPx, remainingSurfaceBodies
-        );
-        // Тверда планета не переходить на спрощену сферу, поки геодезичні сторінки завантажуються.
-        continue;
+        ) ?? false;
+        if (surfaceDrawn) continue;
+        // Та сама WebGPU-сцена малює тимчасову базову сферу, доки геодезичні
+        // сторінки/меші не готові. Планета не зникає через затримку Worker або GPU upload.
+        metrics.surfaceFallbackBodies++;
       }
       pass.setPipeline(this.pipeline);
       const resources = this.resourcesFor(body.id);

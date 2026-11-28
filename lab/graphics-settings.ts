@@ -12,7 +12,7 @@ const atmosphereSamples=$<HTMLSelectElement>('gfx-atmosphere-samples');
 const cloudDetail=$<HTMLSelectElement>('gfx-cloud-detail');
 const uploadsPerFrame=$<HTMLSelectElement>('gfx-uploads-per-frame');
 const STORAGE_KEY='cosmo-riders.graphics.v1';
-function load():GraphicsSettings{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const saved=JSON.parse(raw) as Partial<GraphicsSettings>;const base=createGraphicsSettings(saved.preset??'high');return{...base,...saved,geodesic:{...base.geodesic,...(saved.geodesic??{})}};}}catch{}return createGraphicsSettings('high');}
+function load():GraphicsSettings{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const saved=JSON.parse(raw) as Partial<GraphicsSettings>;const preset=saved.preset??'high';const base=createGraphicsSettings(preset);return{...base,...saved,preset,geodesic:{...base.geodesic,...(saved.geodesic??{}),cpuBudgetBytes:base.geodesic.cpuBudgetBytes}};}}catch{}return createGraphicsSettings('high');}
 let settings=load();
 function sync(){if(preset)preset.value=settings.preset;if(backend){backend.value='webgpu';backend.disabled=true;}for(const [key,input]of Object.entries(controls))if(input)input.checked=Boolean(settings[key as keyof GraphicsSettings]);if(renderScale)renderScale.value=String(settings.renderScale);if(msaaSamples)msaaSamples.value=String(settings.msaaSamples>=4?4:1);if(atmosphereSamples)atmosphereSamples.value=String(settings.atmosphereSamples);if(cloudDetail)cloudDetail.value=String(settings.cloudDetail);if(uploadsPerFrame)uploadsPerFrame.value=String(settings.geodesic.uploadsPerFrame);}
 function publish(){localStorage.setItem(STORAGE_KEY,JSON.stringify(settings));window.dispatchEvent(new CustomEvent<GraphicsSettings>('graphics-settings-change',{detail:{...settings}}));if(status)status.textContent='Профиль применён: масштаб сцены, качество атмосферы и облаков, лимит загрузки геодезических страниц и постобработка переданы активному WebGPU renderer.';}
@@ -60,6 +60,11 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'GPU cache activity: '+value.cacheHitCount+' hits / '+value.cacheMissCount+' misses · '+value.evictionCount+' LRU evictions · uploads '+value.uploadCount+' · errors '+value.uploadFailureCount,
   'GPU cache high-water: '+value.highWaterResidentPages+'/'+value.capacity+' страниц',
   'CPU cache: '+bytes(value.cpuCacheBytes)+' / '+bytes(value.cpuCacheBudgetBytes)+' · '+value.cpuCachePages+' страниц',
+  'Residency: '+(value.persistenceAvailable?'IndexedDB доступен':'IndexedDB недоступен')+' · RAM hits '+(value.cpuCacheHits??0)+' · IndexedDB hits '+(value.persistentCacheHits??0),
+  'Persistence: writes '+(value.persistentWrites??0)+' · pending '+(value.persistencePendingWrites??0)+' · errors '+(value.persistentErrors??0),
+  'IndexedDB: reads '+(value.persistenceStore?.reads??0)+' · hits '+(value.persistenceStore?.hits??0)+' · writes '+(value.persistenceStore?.writes??0)+' · errors '+(value.persistenceStore?.errors??0),
+  'Storage: '+bytes(value.persistenceStore?.usageBytes)+' / '+bytes(value.persistenceStore?.quotaBytes)+' · persistent '+(value.persistenceStore?.persistentStorageGranted===true?'granted':value.persistenceStore?.persistentStorageGranted===false?'denied':'unknown')+(value.persistenceStore?.lastError?' · '+value.persistenceStore.lastError:''),
+  'Residency bodies: '+(value.residency?.warmingBodies??0)+' warming · '+(value.residency?.residentBodies??0)+' resident · '+(value.residency?.graceBodies??0)+' grace · '+(value.residency?.outOfRangeBodies??0)+' out of range',
   'Страницы: создано '+value.generatedPages+' · visible '+value.visiblePages+' · queued '+value.queuedPages+' · generating '+value.generatingPages+' · failed '+value.failedPages,
   'Worker: '+value.workerActive+'/'+value.workerCount+' активно · очередь '+value.workerQueued+' · перезапуски '+(value.workerRestarts??0),
   'Подготовка нового renderer: '+(value.pendingRendererState??'—'),

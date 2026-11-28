@@ -7,7 +7,7 @@ import { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
 import { WebGPUSurfaceRuntime } from './webgpu-surface-runtime.ts';
 import { WebGPUGeodesicSurfaceRenderer } from './webgpu-geodesic-surface-renderer.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
-import { GeodesicSurfaceResidencyManager, SURFACE_RESIDENCY_RANGE_M } from '../geodesic/geodesic-surface-residency-manager.ts';
+import { GeodesicSurfaceResidencyManager, isSurfaceDetailInRange } from '../geodesic/geodesic-surface-residency-manager.ts';
 
 export interface WebGPUGeodesicSurfaceSettings {
   readonly pageResolution: number;
@@ -187,7 +187,7 @@ export class WebGPUGeodesicSurfaceSystem {
     // Beyond the Saturn–Titan apocentre range, render the lightweight native
     // WebGPU body sphere only. Keep cached surface data during the 15 s grace
     // period, then demote its GPU pages; never generate distant visible LOD.
-    if (cameraDistance > SURFACE_RESIDENCY_RANGE_M) {
+    if (!isSurfaceDetailInRange(cameraDistance)) {
       if (existingRuntime) {
         existingRuntime.setVisibleTiles([]);
         if (residency.shouldPrefetchRoots) existingRuntime.prefetchRootTiles(1);

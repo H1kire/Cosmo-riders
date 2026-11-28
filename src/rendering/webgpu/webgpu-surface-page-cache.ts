@@ -196,6 +196,17 @@ export class WebGPUSurfacePageCache {
     return layer;
   }
 
+  /** Releases a non-visible GPU layer while preserving its CPU/IndexedDB page payload. */
+  evict(key: string): boolean {
+    const layer = this.pages.get(key);
+    if (layer === undefined || this.isPinned(key)) return false;
+    this.pages.delete(key);
+    this.slots[layer].key = null;
+    this.slots[layer].used = 0;
+    this.evictionCountValue++;
+    return true;
+  }
+
   pin(key: string): boolean {
     if (!this.pages.has(key)) return false;
     this.pins.set(key, (this.pins.get(key) ?? 0) + 1);

@@ -135,7 +135,8 @@ test('active WebGPU backend culls bodies, atmosphere/cloud shells and ring geome
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const visibleBodies = orderedBodies.filter(body =>'));
   assert.ok(source.includes('isRenderSphereVisible(body.position, modelRadius(body.model), frame)'));
-  assert.ok(source.includes('let remainingSurfaceBodies = visibleBodies.filter(body =>'));
+  assert.ok(source.includes('const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!==\'gas-giant\'&&body.surfaceProfile.kind!==\'ice-giant\'));'));
+  assert.ok(source.includes('let remainingSurfaceBodies = surfaceBodies.length;'));
   assert.ok(source.includes('frame.geodesicTargetErrorPx, remainingSurfaceBodies'));
  assert.ok(source.includes('bodyRadius * shellScale, frame'));
  assert.ok(source.includes('isRenderSphereVisible(ringCenter, modelRadius(ringDraw.model), frame)'));

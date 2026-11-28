@@ -13,6 +13,18 @@ import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
  * body transforms are supplied by Solar3DView so physics remains single-source.
  * It intentionally does not wrap or call WebGL.
  */
+/** Computes a shared VT allocation that can hold all visible solid-body root faces plus a bounded LOD reserve. */
+export function resolveSurfacePageAllocation(pageResolution:number,solidBodyCount:number,maxArrayLayers:number,minimumBudgetBytes=0){
+ const resolution=Number.isFinite(pageResolution)?Math.max(8,Math.floor(pageResolution)):128;
+ const bodies=Number.isFinite(solidBodyCount)?Math.max(0,Math.floor(solidBodyCount)):0;
+ const layers=Number.isFinite(maxArrayLayers)?Math.max(1,Math.min(512,Math.floor(maxArrayLayers))):256;
+ const pageSize=resolution+4;
+ const detailReserve=Math.min(128,Math.max(32,bodies*4));
+ const maxPages=Math.min(layers,Math.max(20,bodies*20+detailReserve));
+ const gpuBudgetBytes=Math.max(Number.isFinite(minimumBudgetBytes)?Math.max(0,minimumBudgetBytes):0,pageSize*pageSize*14*maxPages);
+ return{maxPages,gpuBudgetBytes,requiredRootPages:bodies*20,pageBytes:pageSize*pageSize*14};
+}
+
 /** Підсумовує обмежене ковзне вікно часу кадру. */
 export function summarizeFrameTimes(samples: readonly number[]) {
   const valid=samples.filter(value=>Number.isFinite(value)&&value>=0).slice().sort((a,b)=>a-b);
@@ -1043,15 +1055,16 @@ export class WebGPUBackend {
     if (requestedMsaa !== this.msaaSamples) { void this.reconfigureMsaa(requestedMsaa); return; }
 
     const solidSurfaceBodyCount=frame.bodies.filter(body=>body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant').length;
-    const maxArrayLayers=Math.min(512,Math.max(1,Math.floor(Number(this.device.limits?.maxTextureArrayLayers??256))));
-    const pageSize=(frame.geodesicSettings?.pageResolution??128)+4;
-    const pagesForRootCoverage=solidSurfaceBodyCount*20;
-    const pagesForDetail=Math.min(128,Math.max(32,solidSurfaceBodyCount*4));
-    const requestedSurfacePages=Math.min(maxArrayLayers,Math.max(20,pagesForRootCoverage+pagesForDetail));
+    const pageAllocation=resolveSurfacePageAllocation(
+      frame.geodesicSettings?.pageResolution??128,
+      solidSurfaceBodyCount,
+      Number(this.device.limits?.maxTextureArrayLayers??256),
+      frame.geodesicSettings?.gpuBudgetBytes??0
+    );
     const surfaceSettings=frame.geodesicSettings?{
       ...frame.geodesicSettings,
-      maxPages:requestedSurfacePages,
-      gpuBudgetBytes:Math.max(frame.geodesicSettings.gpuBudgetBytes,pageSize*pageSize*14*requestedSurfacePages)
+      maxPages:pageAllocation.maxPages,
+      gpuBudgetBytes:pageAllocation.gpuBudgetBytes
     }:undefined;
     if (surfaceSettings && solidSurfaceBodyCount>0) {
       const settingsKey = JSON.stringify(surfaceSettings);

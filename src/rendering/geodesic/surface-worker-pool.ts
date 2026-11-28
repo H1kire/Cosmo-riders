@@ -19,9 +19,10 @@ export class SurfaceTileWorkerPool {
  private slots:WorkerSlot[]=[];private queue:Task[]=[];private pending=new Map<string,Task>();private ids=new Map<number,Task>();
  private sequence=0;private workerSequence=0;private disposed=false;private startupError:Error|null=null;private restartCountValue=0;private readonly maxWorkerRestarts=3;
  private workerStartupErrorsValue=0;private workerRuntimeErrorsValue=0;private workerTaskErrorsValue=0;private cancelledTasksValue=0;private disposedTasksValue=0;
- readonly concurrency:number;readonly maxPendingTasks:number;private readonly workerFactory:()=>Worker;private readonly hasWorkerFactory:boolean;
+ readonly concurrency:number;readonly maxPendingTasks:number;readonly hardwareConcurrency:number;private readonly workerFactory:()=>Worker;private readonly hasWorkerFactory:boolean;
  constructor(options:{concurrency?:number;maxPendingTasks?:number;workerFactory?:()=>Worker}={}){
   const cores=typeof navigator!=='undefined'&&Number.isFinite(navigator.hardwareConcurrency)?navigator.hardwareConcurrency:4;
+  this.hardwareConcurrency=Math.max(1,Math.floor(cores));
   const requested=Math.max(1,Math.floor(options.concurrency??1));
   // Keep one logical core available for the browser/UI while allowing the remaining cores to build pages in parallel.
   this.concurrency=Math.max(1,Math.min(3,Math.max(1,cores-1),requested));

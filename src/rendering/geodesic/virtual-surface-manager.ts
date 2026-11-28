@@ -72,12 +72,13 @@ export class VirtualSurfaceManager {
    this.persistentWritesValue++;
   }).catch(()=>{
    this.persistentErrorsValue++;
-  }).finally(()=>{
-   this.pendingPersistKeys.delete(key);
-   if(this.pendingWrites.get(key)===write)this.pendingWrites.delete(key);
-   this.trimCpuCache();
   });
   this.pendingWrites.set(key,write);
+  void write.then(()=>{
+   this.pendingPersistKeys.delete(key);
+   this.pendingWrites.delete(key);
+   this.trimCpuCache();
+  });
  }
 
  requestMesh(tile:import('./icosphere.ts').GeoTile,resolution:number,radiusM:number,priority=0,signal?:AbortSignal,coarseEdgeMask=0):Promise<import('./tile-mesh.ts').GeodesicTileMesh>{

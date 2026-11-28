@@ -212,6 +212,7 @@ test('WebGPU requests an expanded texture-array layer limit when the adapter sup
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const requestedArrayLayers=Math.min(1024,adapterArrayLayers)'));
+ assert.ok(source.includes('const MAX_PAGE_LAYERS = 1024'));
  assert.ok(source.includes('const requiredLimits=requestedArrayLayers>256?{maxTextureArrayLayers:requestedArrayLayers}:undefined;'));
  assert.ok(source.includes('Number(this.device.limits?.maxTextureArrayLayers??256)'));
 });

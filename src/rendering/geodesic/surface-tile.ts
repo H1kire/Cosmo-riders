@@ -20,16 +20,18 @@ export interface SurfaceTileData {
 const clamp=(x:number,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const signedSqrt=(x:number)=>Math.sign(x)*Math.sqrt(Math.abs(x));
 
-/** Відображає квадратну сторінку на трикутник без обрізання великої частини текстури. */
+/** Відображає квадратну сторінку на трикутник із лінійною параметризацією всіх трьох ребер.
+ * Три ребра трикутника відповідають нижньому, лівому та правому ребрам сторінки.
+ * Це гарантує однакові координати семплювання на спільному ребрі сусідніх геодезичних граней.
+ */
 export function squareToTriangleBarycentric(x:number,y:number):readonly [number,number]{
- const q=signedSqrt(x);
- return [q*(1-y),q*y];
+ return [x*(1-y),y];
 }
 
 /** Обернене відображення барицентричної точки всередині трикутника у UV сторінки. */
 export function triangleToSquareUv(u:number,v:number):readonly [number,number]{
- const q=u+v;
- return [q*q,q>1e-12?v/q:.5];
+ const remaining=1-v;
+ return [Math.abs(remaining)>1e-12?u/remaining:.5,v];
 }
 
 /** Сэмпл сторінки розміщується в тих самих вузлах, які vertex shader використовує для displacement. */

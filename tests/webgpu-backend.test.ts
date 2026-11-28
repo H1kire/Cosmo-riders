@@ -203,11 +203,15 @@ test('shared geodesic page allocation reserves root faces for every solid body b
  const capped=resolveSurfacePageAllocation(160,30,512,48*1024*1024);
  assert.equal(capped.maxPages,512);
  assert.ok(capped.gpuBudgetBytes>=capped.pageBytes*512);
+ const expanded=resolveSurfacePageAllocation(160,45,1024,48*1024*1024);
+ assert.equal(expanded.requiredRootPages,900);
+ assert.equal(expanded.maxPages,1024);
+ assert.ok(expanded.gpuBudgetBytes>=expanded.pageBytes*1024);
 });
 test('WebGPU requests an expanded texture-array layer limit when the adapter supports it',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
- assert.ok(source.includes('const requestedArrayLayers=Math.min(512,adapterArrayLayers)'));
+ assert.ok(source.includes('const requestedArrayLayers=Math.min(1024,adapterArrayLayers)'));
  assert.ok(source.includes('const requiredLimits=requestedArrayLayers>256?{maxTextureArrayLayers:requestedArrayLayers}:undefined;'));
  assert.ok(source.includes('Number(this.device.limits?.maxTextureArrayLayers??256)'));
 });

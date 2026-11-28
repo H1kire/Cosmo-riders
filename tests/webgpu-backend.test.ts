@@ -209,7 +209,7 @@ test('WebGPU requests an expanded texture-array layer limit when the adapter sup
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const requestedArrayLayers=Math.min(512,adapterArrayLayers)'));
  assert.ok(source.includes('requiredLimits={maxTextureArrayLayers:requestedArrayLayers}'));
- assert.ok(source.includes('maxArrayLayers:'));
+ assert.ok(source.includes('const maxArrayLayers=Math.min(512,Math.max(1,Math.floor(Number(this.device.limits?.maxTextureArrayLayers??256))))'));
 });
 test('surface upload scheduling rotates visible bodies and scales per-body quota fairly',async()=>{
  const {readFile}=await import('node:fs/promises');

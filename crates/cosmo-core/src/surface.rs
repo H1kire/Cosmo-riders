@@ -39,7 +39,7 @@ fn plates(seed:u32,p:&SurfaceProfile)->Vec<Plate>{
  for i in 0..count{let y=1.0-2.0*(i as f64+0.5)/count as f64;let angle=i as f64*2.399963229728653+hash(i as i32,3,7,seed)*0.7;let r=(1.0-y*y).sqrt();
  out.push(Plate{direction:Vec3::new(angle.cos()*r,y,angle.sin()*r),elevation:(hash(i as i32,19,13,seed)-0.5)*0.12});}out
 }
-fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate],lod_level:u32)->Sample{
+fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
  for plate in plate_set{let q=1.0-d.dot(plate.direction);if q<nearest{second=nearest;nearest=q;first=Some(*plate);}else if q<second{second=q;}}
@@ -51,8 +51,8 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate],lod_level:u32)->Sample{
  let frost=clamp(smooth(0.68,0.96,latitude)*(p.ice_fraction*(0.28+0.72*cold_retention)+p.water_fraction*0.06*cold_retention+p.volatile_fraction*0.04*volatile_retention),0.0,1.0);
  let atmospheric_weathering=clamp((1.0+p.pressure_pa.max(0.0)).log10()/7.0,0.0,1.0);
  let detail=fbm(d.scale(47.0),seed.wrapping_add(97),3);
- // Мікродеталі додаються поступово з підвищенням геодезичного рівня деталізації.
- let micro=fbm(d.scale(24.0),seed.wrapping_add(401),lod_level.saturating_add(1).clamp(1,6));
+ // One world-space relief field at every LOD; varying octaves per tile creates parent/child edge cracks.
+ let micro=fbm(d.scale(24.0),seed.wrapping_add(401),3);
  let mut height:f64;let mut color:[f64;3];let mut rough:f64;let mut material:u8;
  if p.kind=="oceanic"||p.water_fraction>0.45{
   let continental=smooth(-0.08,0.13,macro_n-0.48+plate.elevation+tectonic*0.09);let trench=boundary*boundary*p.tectonic_activity*0.11;let mountains=boundary.powf(0.7)*p.tectonic_activity*0.16;
@@ -127,8 +127,8 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
  let rough=match p.body_id.as_str(){"saturn"=>0.76,"jupiter"=>0.72,"uranus"=>0.7,_=>0.68};
  Sample{color,height:0.0,rough,material:10}
 }
-fn sample(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate],lod_level:u32)->Sample{
- if p.kind=="gas-giant"||p.kind=="ice-giant"{atmosphere(d,p)}else{geology(d,p,plate_set,lod_level)}
+fn sample(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
+ if p.kind=="gas-giant"||p.kind=="ice-giant"{atmosphere(d,p)}else{geology(d,p,plate_set)}
 }
 fn set_u8(dst:&mut Vec<u8>,values:&[f64]){for v in values{dst.push((clamp(*v,0.0,1.0)*255.0).round() as u8);}}
 pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProfile)->Result<TileOutput,String>{
@@ -151,7 +151,7 @@ pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProf
   let px=col as f64/(resolution as f64-1.0);let py=row as f64/(resolution as f64-1.0);
   // Shared geodesic edges use linear, orientation-independent sample spacing.
   let u=px*(1.0-py);let v=py;
-  let d=barycentric_direction(tile.triangle,u,v)?;let s=sample(d,p,&plate_set,tile.level);
+  let d=barycentric_direction(tile.triangle,u,v)?;let s=sample(d,p,&plate_set);
   let height_m=height_fraction(s.height)*p.mean_radius_m;
   let radius_scale=1.0+height_m/p.mean_radius_m;
   directions.push(d);

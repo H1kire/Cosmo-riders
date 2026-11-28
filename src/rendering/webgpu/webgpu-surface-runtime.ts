@@ -30,6 +30,7 @@ export class WebGPUSurfaceRuntime {
   private readonly meshInFlight = new Map<string, Promise<GeodesicTileMesh>>();
   private readonly rootPrefetchInFlight = new Set<string>();
   private rootPrefetchCursor = 0;
+  private rootCpuResidencyPinned = false;
   private readonly rootPrefetchCompletedKeys = new Set<string>();
   private readonly meshes = new Map<string, GeodesicTileMesh>();
   private retainedMeshKeys: Set<string> | null = null;
@@ -225,6 +226,17 @@ export class WebGPUSurfaceRuntime {
   getPageLayer(tileKey: string): number | undefined {
     const tile = this.visible.get(tileKey);
     return tile ? this.pages.getLayer(this.pageKeyFor(tile)) : undefined;
+  }
+
+  /** Pins or releases the body's twenty canonical root pages in the CPU warm cache. */
+  setRootCpuResidencyPinned(pinned: boolean): void {
+    if (this.disposed || this.rootCpuResidencyPinned === pinned) return;
+    this.rootCpuResidencyPinned = pinned;
+    for (const tile of baseGeoTiles()) {
+      const key = this.pageKeyFor(tile);
+      if (pinned) this.manager.pinCpu(key);
+      else this.manager.unpinCpu(key);
+    }
   }
 
   /** Demotes all currently known, non-pinned pages from GPU while retaining RAM/IndexedDB payloads. */

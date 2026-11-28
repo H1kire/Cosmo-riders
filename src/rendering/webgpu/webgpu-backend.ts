@@ -1148,11 +1148,41 @@ export class WebGPUBackend {
     for (const body of visibleBodies) {
       const usesGeodesicSurface = Boolean(body.surfaceProfile &&
         body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
+      const drawBodySphere = (modelOverride: ArrayLike<number>) => {
+        pass.setPipeline(this.pipeline);
+        const resources = this.resourcesFor(body.id);
+        const mesh = this.meshResources.get(Math.max(0, Math.min(3, Math.floor(body.lod)))) ?? this.meshResources.get(2)!;
+        pass.setVertexBuffer(0, mesh.positions); pass.setVertexBuffer(1, mesh.normals); pass.setIndexBuffer(mesh.indices, 'uint16');
+        matrix.set(Array.from(modelOverride).slice(0, 16), 0);
+        matrix.set(Array.from(frame.viewProjection).slice(0, 16), 16);
+        matrix.set([body.color[0], body.color[1], body.color[2], 1], 32);
+        const dx = frame.sunPosition[0] - body.position[0];
+        const dy = frame.sunPosition[1] - body.position[1];
+        const dz = frame.sunPosition[2] - body.position[2];
+        const length = Math.hypot(dx, dy, dz) || 1;
+        matrix.set([dx / length, dy / length, dz / length, body.star ? 1 : 0], 36);
+        matrix.set([body.kind, body.seed, body.waterFraction, body.iceFraction], 40);
+        matrix.set(body.gasGiant ? [body.gasGiant.type, body.gasGiant.bandStrength, body.gasGiant.stormStrength, body.gasGiant.jetCount] : [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], 44);
+        matrix.set([Number(frame.cameraPosition[0]), Number(frame.cameraPosition[1]), Number(frame.cameraPosition[2]), frame.timeSeconds], 48);
+        const sunDistanceAU = Math.hypot(
+          frame.sunPosition[0] - body.position[0],
+          frame.sunPosition[1] - body.position[1],
+          frame.sunPosition[2] - body.position[2]
+        );
+        const solarIrradiance = solarIrradianceForDisplay(sunDistanceAU);
+        matrix.set([solarIrradiance, 1, frame.sunRadius ?? 0, body.detail ?? 1], 52);
+        matrix.set([frame.sunPosition[0], frame.sunPosition[1], frame.sunPosition[2], body.shadowsEnabled === false ? 0 : 1], 56);
+        matrix.set(body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, 60);
+        matrix.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [0, 0, 0, 0], 92);
+        this.device.queue.writeBuffer(resources.uniform, 0, matrix);
+        pass.setBindGroup(0, resources.bindGroup);
+        pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
+        metrics.drawCalls++;metrics.submittedVertices+=mesh.indexCount;metrics.triangles+=Math.floor(mesh.indexCount/3);
+      };
       if (usesGeodesicSurface) {
-        remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1);
-        let surfaceDrawn=false;
+        let surfaceDrawn = false;
         try {
-          surfaceDrawn=this.geodesicSystem?.drawBody(
+          surfaceDrawn = this.geodesicSystem?.drawBody(
             pass, body, body.surfaceProfile!, frame.viewProjection, frame.cameraPosition,
             frame.sunPosition, frame.cameraForward ?? [0, 0, -1],
             frame.verticalFovRadians ?? Math.PI / 3,
@@ -1160,44 +1190,23 @@ export class WebGPUBackend {
             body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, frame.sunRadius ?? 0, body.shadowsEnabled !== false,
             frame.geodesicTargetErrorPx, remainingSurfaceBodies
           ) ?? false;
-        } catch(error) {
+        } catch (error) {
           this.geodesicSystem?.recordFrameError(error);
-          surfaceDrawn=false;
+          surfaceDrawn = false;
         }
-        if (surfaceDrawn) continue;
-        // Та сама WebGPU-сцена малює тимчасову базову сферу, доки геодезичні
-        // сторінки/меші не готові. Планета не зникає через затримку Worker або GPU upload.
+        if (surfaceDrawn) {
+          // A shallow inner shell is a coverage safety net: geodesic terrain (whose
+          // configured relief is limited to <=0.3% of radius) writes nearer depth.
+          // The shell only passes depth where a surface patch leaves a real hole.
+          const coverageModel = Float32Array.from(Array.from(body.model).slice(0, 16));
+          for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) coverageModel[index] *= 0.99;
+          drawBodySphere(coverageModel);
+          continue;
+        }
+        // Same WebGPU scene sphere remains visible until geodesic pages/meshes are ready.
         metrics.surfaceFallbackBodies++;
       }
-      pass.setPipeline(this.pipeline);
-      const resources = this.resourcesFor(body.id);
-      const mesh = this.meshResources.get(Math.max(0, Math.min(3, Math.floor(body.lod)))) ?? this.meshResources.get(2)!;
-      pass.setVertexBuffer(0, mesh.positions); pass.setVertexBuffer(1, mesh.normals); pass.setIndexBuffer(mesh.indices, 'uint16');
-      matrix.set(Array.from(body.model).slice(0, 16), 0);
-      matrix.set(Array.from(frame.viewProjection).slice(0, 16), 16);
-      matrix.set([body.color[0], body.color[1], body.color[2], 1], 32);
-      const dx = frame.sunPosition[0] - body.position[0];
-      const dy = frame.sunPosition[1] - body.position[1];
-      const dz = frame.sunPosition[2] - body.position[2];
-      const length = Math.hypot(dx, dy, dz) || 1;
-      matrix.set([dx / length, dy / length, dz / length, body.star ? 1 : 0], 36);
-      matrix.set([body.kind, body.seed, body.waterFraction, body.iceFraction], 40);
-      matrix.set(body.gasGiant ? [body.gasGiant.type, body.gasGiant.bandStrength, body.gasGiant.stormStrength, body.gasGiant.jetCount] : [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], 44);
-      matrix.set([Number(frame.cameraPosition[0]), Number(frame.cameraPosition[1]), Number(frame.cameraPosition[2]), frame.timeSeconds], 48);
-      const sunDistanceAU = Math.hypot(
-        frame.sunPosition[0] - body.position[0],
-        frame.sunPosition[1] - body.position[1],
-        frame.sunPosition[2] - body.position[2]
-      );
-      const solarIrradiance = solarIrradianceForDisplay(sunDistanceAU);
-      matrix.set([solarIrradiance, 1, frame.sunRadius ?? 0, body.detail ?? 1], 52);
-      matrix.set([frame.sunPosition[0], frame.sunPosition[1], frame.sunPosition[2], body.shadowsEnabled === false ? 0 : 1], 56);
-      matrix.set(body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, 60);
-      matrix.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [0, 0, 0, 0], 92);
-      this.device.queue.writeBuffer(resources.uniform, 0, matrix);
-      pass.setBindGroup(0, resources.bindGroup);
-      pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
-      metrics.drawCalls++;metrics.submittedVertices+=mesh.indexCount;metrics.triangles+=Math.floor(mesh.indexCount/3);
+      drawBodySphere(body.model);
     }
     this.geodesicSystem?.endFrame();
     const geoStats=this.geodesicSystem?.getFrameDiagnostics();

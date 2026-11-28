@@ -190,6 +190,8 @@ export class WebGPUGeodesicSurfaceSystem {
       this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20
     );
     if (availablePageBudget < 20) return false;
+    // Keep all twenty root faces warm in the CPU cache while the visible LOD is refined.
+    runtime.prefetchRootTiles(1);
     const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
     const selectionTime = clockNow();
     const previousCamera = topology.lastSelectionCamera;
@@ -453,6 +455,8 @@ export class WebGPUGeodesicSurfaceSystem {
       workerRestarts: this.manager.workerRestarts,
       meshGenerationMs: this.manager.lastMeshGenerationMs,
       surfaceGenerationMs: this.manager.lastSurfaceGenerationMs,
+      rootPrefetchPending: runtimes.reduce((sum,runtime)=>sum+runtime.rootPrefetchPending,0),
+      rootPrefetchCompleted: runtimes.reduce((sum,runtime)=>sum+runtime.rootPrefetchCompleted,0),
       firstWorkerFailure: this.manager.startupFailure
     };
   }

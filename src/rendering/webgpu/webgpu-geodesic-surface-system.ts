@@ -75,7 +75,8 @@ export class WebGPUGeodesicSurfaceSystem {
   private readonly active = new Set<string>();
   private readonly desiredMeshes = new Map<string, Set<string>>();
   private readonly pendingMeshes = new Set<string>();
-  private readonly meshMorphStartedAt = new Map<string, number>();
+  /** Shared relief-morph clock prevents cracks between tiles uploaded in different frames. */
+  private readonly bodyMorphStartedAt = new Map<string, number>();
   private readonly meshLastUsedAt = new Map<string, number>();
   private renderer: WebGPUGeodesicSurfaceRenderer | null = null;
   private rendererPromise: Promise<void> | null = null;
@@ -201,6 +202,9 @@ export class WebGPUGeodesicSurfaceSystem {
     }
 
     const runtime = existingRuntime ?? this.runtimeFor(body.id, profile);
+    const bodyMorphStart = this.bodyMorphStartedAt.get(body.id) ?? clockNow();
+    this.bodyMorphStartedAt.set(body.id, bodyMorphStart);
+    const bodyMorph = Math.min(1, Math.max(0, (clockNow() - bodyMorphStart) / 280));
     const topology = this.topologyFor(body.id);
     this.active.add(body.id);
     // Спільний GPU page cache обслуговує всі планети: бюджет цього тіла
@@ -351,7 +355,6 @@ export class WebGPUGeodesicSurfaceSystem {
           .then(mesh => {
             if (!this.disposed && this.desiredMeshes.get(body.id)?.has(meshKey)) {
             renderer.uploadMesh(mesh, meshKey);
-            this.meshMorphStartedAt.set(meshKey, clockNow());
           }
           })
           .catch(error => {
@@ -370,11 +373,12 @@ export class WebGPUGeodesicSurfaceSystem {
       if (!sourceReady) return false;
 
       // Батьківська сітка спершу повністю заповнює кадр і записує коректну глибину.
-      this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { transitionRole: 'source' });
+      this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph, transitionRole: 'source' });
       if (!targetReady) {
         // Поки дочірні меші готуються, батьківське покриття також має записати depth,
         // інакше наступні оболонки та тіла можуть помилково малюватися крізь планету.
         this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
+          morph: bodyMorph,
           transitionRole: 'depth'
         });
         return true;
@@ -386,12 +390,14 @@ export class WebGPUGeodesicSurfaceSystem {
       // Фрагментний alpha blending виконує попіксельне змішування кольорів дочірніх і батьківських сторінок.
       this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
         transitionAlpha: blend,
+        morph: bodyMorph,
         transitionRole: 'blend',
         forceMorph: true
       });
       // Фіксуємо глибину дочірньої геометрії лише після її кольорового змішування.
       this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
         transitionAlpha: 1,
+        morph: bodyMorph,
         transitionRole: 'depth',
         forceMorph: true
       });
@@ -405,7 +411,7 @@ export class WebGPUGeodesicSurfaceSystem {
     }
     this.desiredMeshes.set(body.id, new Set(targetItems.map(item => item.key)));
     if (!targetReady) return false;
-    this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition);
+    this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph });
     return true;
   }
 
@@ -431,7 +437,6 @@ export class WebGPUGeodesicSurfaceSystem {
       const lastUsed = this.meshLastUsedAt.get(key) ?? 0;
       if (lastUsed > staleBefore && evicted >= overBudget) continue;
       this.renderer.releaseMesh(key);
-      this.meshMorphStartedAt.delete(key);
       this.meshLastUsedAt.delete(key);
       evicted++;
     }
@@ -502,7 +507,7 @@ export class WebGPUGeodesicSurfaceSystem {
     radiusM: number,
     lightDirection: readonly [number, number, number],
     cameraPosition: ArrayLike<number>,
-    options: { readonly transitionAlpha?: number; readonly forceMorph?: boolean; readonly transitionRole?: 'source' | 'blend' | 'depth' } = {}
+    options: { readonly transitionAlpha?: number; readonly forceMorph?: boolean; readonly morph?: number; readonly transitionRole?: 'source' | 'blend' | 'depth' } = {}
   ): void {
     for (const item of items) {
       if (item.layer === undefined) continue;
@@ -515,7 +520,8 @@ export class WebGPUGeodesicSurfaceSystem {
         shadowOccluders: this.frameShadowOccluders,
         shadowsEnabled: this.frameShadowsEnabled,
         pageResolution: this.settings.pageResolution, gutter: 2,
-        morph: options.forceMorph ? 1 : Math.min(1, Math.max(0, (clockNow() - (this.meshMorphStartedAt.get(item.key) ?? clockNow())) / 280)),
+        // All tiles on a body share one displacement phase, even when uploads finish asynchronously.
+        morph: options.forceMorph ? 1 : Math.max(0, Math.min(1, options.morph ?? 1)),
         transitionAlpha: options.transitionAlpha,
         transitionRole: options.transitionRole
       });
@@ -575,7 +581,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.pages.dispose();
     this.pendingMeshes.clear();
     this.desiredMeshes.clear();
-    this.meshMorphStartedAt.clear();
+    this.bodyMorphStartedAt.clear();
     this.meshLastUsedAt.clear();
   }
 }

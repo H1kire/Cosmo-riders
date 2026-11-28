@@ -45,7 +45,7 @@ interface PlanetTopology {
   lastSelectionErrorPx: number;
   transition: TopologyTransition | null;
 }
-const MAX_PAGE_LAYERS = 512;
+const MAX_PAGE_LAYERS = 1024;
 const METERS_PER_AU = 149597870700;
 
 /** Leaves enough shared texture-array layers for every later visible solid body to keep its 20 root faces. */

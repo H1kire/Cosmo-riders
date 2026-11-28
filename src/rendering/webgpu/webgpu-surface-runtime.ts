@@ -77,7 +77,7 @@ export class WebGPUSurfaceRuntime {
   get residentPages(): number { return this.pages.residentPages; }
   get residentMeshes(): number { return this.meshes.size; }
   get pendingMeshes(): number { return this.meshInFlight.size; }
-  get rootPrefetchPending(): number { return this.rootPrefetchPending.size; }
+  get rootPrefetchPending(): number { return this.rootPrefetchInFlight.size; }
   get rootPrefetchCompleted(): number { return this.rootPrefetchCompletedKeys.size; }
   get uploadErrors(): number { return this.uploadTaskErrors; }
   get lastUploadError(): string | null { return this.lastUploadTaskError; }

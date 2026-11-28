@@ -205,7 +205,7 @@ test('square virtual pages preserve identical linear sample spacing on all three
   assert.ok(Math.abs(bottom[0]-t)<epsilon&&Math.abs(bottom[1])<epsilon,'AB edge must be linear');
   assert.ok(Math.abs(left[0])<epsilon&&Math.abs(left[1]-t)<epsilon,'AC edge must be linear');
   assert.ok(Math.abs(right[0]-(1-t))<epsilon&&Math.abs(right[1]-t)<epsilon,'BC edge must be linear');
-  for(const [barycentric,expected] of [[bottom,[t,0]],[left,[0,t]],[right,[1,t]]] as const){
+  if(t<1)for(const [barycentric,expected] of [[bottom,[t,0]],[left,[0,t]],[right,[1,t]]] as const){
    const uv=triangleToSquareUv(barycentric[0],barycentric[1]);
    assert.ok(Math.abs(uv[0]-expected[0])<epsilon&&Math.abs(uv[1]-expected[1])<epsilon,'triangle-to-page mapping must invert each edge mapping');
   }

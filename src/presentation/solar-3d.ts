@@ -253,7 +253,7 @@ export class Solar3DView{
     allocatedBytes:0,residentBytes:0,residentPages:0,pinnedPages:0,unpinnedResidentPages:0,freePages:0,
     allocatedTextureArrays:0,ready:false,uploadCount:0,uploadFailureCount:0,evictionCount:0,
     cacheHitCount:0,cacheMissCount:0,highWaterResidentPages:0,cpuCacheBytes:0,cpuCacheBudgetBytes:this.graphics?.geodesic?.cpuBudgetBytes??0,
-    cpuCachePages:0,generatedPages:0,cpuCacheHits:0,persistentCacheHits:0,persistentWrites:0,persistentErrors:0,persistenceAvailable:false,persistenceStore:{reads:0,hits:0,writes:0,errors:0},visiblePages:0,queuedPages:0,generatingPages:0,failedPages:0,
+    cpuCachePages:0,generatedPages:0,cpuCacheHits:0,persistentCacheHits:0,persistentWrites:0,persistentErrors:0,persistenceAvailable:false,persistenceStore:{reads:0,hits:0,writes:0,errors:0},residency:{trackedBodies:0,warmingBodies:0,residentBodies:0,graceBodies:0,outOfRangeBodies:0},visiblePages:0,queuedPages:0,generatingPages:0,failedPages:0,
     workerCount:0,workerActive:0,workerQueued:0,workerStartupErrors:0,workerRuntimeErrors:0,workerTaskErrors:0,
     cancelledTasks:0,disposedTasks:0,firstWorkerFailure:null
    }),

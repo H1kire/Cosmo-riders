@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ICOSAHEDRON_FACES,barycentricDirection,baseGeoTiles,childrenOf,resolveGeoTile,tileId } from '../src/rendering/geodesic/icosphere.ts';
+import { ICOSAHEDRON_FACES,ICOSAHEDRON_ADJACENCY,barycentricDirection,baseGeoTiles,childrenOf,resolveGeoTile,tileId } from '../src/rendering/geodesic/icosphere.ts';
 import { generateSurfaceTile,surfacePageSampleDirection,surfaceTileKey,squareToTriangleBarycentric,triangleToSquareUv } from '../src/rendering/geodesic/surface-tile.ts';
 import { createGeologicalProfile } from '../src/rendering/geodesic/surface-profile.ts';
 import { createSolarSystemWorld } from '../src/physics/solar-system.ts';
@@ -208,6 +208,28 @@ test('square virtual pages preserve identical linear sample spacing on all three
   if(t<1)for(const [barycentric,expected] of [[bottom,[t,0]],[left,[0,t]],[right,[1,t]]] as const){
    const uv=triangleToSquareUv(barycentric[0],barycentric[1]);
    assert.ok(Math.abs(uv[0]-expected[0])<epsilon&&Math.abs(uv[1]-expected[1])<epsilon,'triangle-to-page mapping must invert each edge mapping');
+  }
+ }
+});
+
+test('all twenty base-face page borders sample identical world directions across shared edges',()=>{
+ const resolution=33,faces=baseGeoTiles();
+ const sample=(face:number,edge:number,index:number)=>{
+  const tile=faces[face];
+  if(edge===0)return surfacePageSampleDirection(tile,index,0,resolution);
+  if(edge===1)return surfacePageSampleDirection(tile,resolution-1,index,resolution);
+  return surfacePageSampleDirection(tile,0,resolution-1-index,resolution);
+ };
+ for(const adjacency of ICOSAHEDRON_ADJACENCY){
+  for(const link of adjacency.edges){
+   if(adjacency.face>link.face)continue;
+   for(let index=0;index<resolution;index++){
+    const neighborIndex=link.reversed?resolution-1-index:index;
+    const a=sample(adjacency.face,adjacency.edges.indexOf(link),index);
+    const b=sample(link.face,link.edge,neighborIndex);
+    assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<1e-12,
+      'shared page edge directions must match exactly');
+   }
   }
  }
 });

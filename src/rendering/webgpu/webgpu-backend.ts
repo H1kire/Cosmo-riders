@@ -1102,14 +1102,20 @@ export class WebGPUBackend {
         body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
       if (usesGeodesicSurface) {
         remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1);
-        const surfaceDrawn = this.geodesicSystem?.drawBody(
-          pass, body, body.surfaceProfile!, frame.viewProjection, frame.cameraPosition,
-          frame.sunPosition, frame.cameraForward ?? [0, 0, -1],
-          frame.verticalFovRadians ?? Math.PI / 3,
-          width, height,
-          body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, frame.sunRadius ?? 0, body.shadowsEnabled !== false,
-          frame.geodesicTargetErrorPx, remainingSurfaceBodies
-        ) ?? false;
+        let surfaceDrawn=false;
+        try {
+          surfaceDrawn=this.geodesicSystem?.drawBody(
+            pass, body, body.surfaceProfile!, frame.viewProjection, frame.cameraPosition,
+            frame.sunPosition, frame.cameraForward ?? [0, 0, -1],
+            frame.verticalFovRadians ?? Math.PI / 3,
+            width, height,
+            body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, frame.sunRadius ?? 0, body.shadowsEnabled !== false,
+            frame.geodesicTargetErrorPx, remainingSurfaceBodies
+          ) ?? false;
+        } catch(error) {
+          this.geodesicSystem?.recordFrameError(error);
+          surfaceDrawn=false;
+        }
         if (surfaceDrawn) continue;
         // Та сама WebGPU-сцена малює тимчасову базову сферу, доки геодезичні
         // сторінки/меші не готові. Планета не зникає через затримку Worker або GPU upload.

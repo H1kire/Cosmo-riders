@@ -28,9 +28,10 @@ export interface SurfaceResidencySnapshot {
 }
 
 /**
- * Tracks which solid bodies should keep their twenty root pages warm.
- * Visible pages remain renderable at every distance; this policy only controls
- * background root-page prefetch and warm residency promotion.
+ * Tracks the physical range for geodesic surface detail and the longer-lived
+ * CPU residency of each body's twenty canonical root pages. The renderer uses
+ * SURFACE_RESIDENCY_RANGE_M as the hard detail cutoff; this manager supplies
+ * warmup and exit-grace timing for page retention and GPU demotion.
  */
 export class GeodesicSurfaceResidencyManager {
   private readonly bodies = new Map<string, BodyResidencyState>();

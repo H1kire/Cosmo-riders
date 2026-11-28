@@ -116,8 +116,16 @@ export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOp
  const visit=(tile:GeoTile)=>{
   stats.tested++;
   const geometry=tileGeometry(tile),center=geometry.center,angularRadius=geometry.angularRadius,visibility=isVisible(tile,camera,radius,center,angularRadius);
-  if(visibility==='frustum'){stats.culledFrustum++;return;}
-  if(visibility==='horizon'){stats.culledHorizon++;return;}
+  if(visibility==='frustum'){
+   // Keep a coarse leaf for this region instead of removing its surface coverage.
+   // It remains a valid fallback when the camera later rotates toward this face.
+   stats.culledFrustum++;selected.push(tile);stats.leaves++;stats.maxLevel=Math.max(stats.maxLevel,tile.id.level);return;
+  }
+  if(visibility==='horizon'){
+   // Horizon culling limits refinement, not planetary coverage. Back-side tiles
+   // stay in the complete icosphere leaf cover and are naturally depth-occluded.
+   stats.culledHorizon++;selected.push(tile);stats.leaves++;stats.maxLevel=Math.max(stats.maxLevel,tile.id.level);return;
+  }
   const surfaceDistance=Math.max(1,Math.hypot(camera.positionM[0]-center[0]*radius,camera.positionM[1]-center[1]*radius,camera.positionM[2]-center[2]*radius));
   const sagitta=radius*geometry.sagittaFactor;
   const errorPx=sagitta*focalPixels/surfaceDistance;

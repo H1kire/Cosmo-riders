@@ -95,8 +95,15 @@ export function bodyModelMatrix(body,radius,p,timeSeconds,state,parentState,rota
 }
 function scaleModelMatrix(model,factor){return [model[0]*factor,model[1]*factor,model[2]*factor,0,model[4]*factor,model[5]*factor,model[6]*factor,0,model[8]*factor,model[9]*factor,model[10]*factor,0,model[12],model[13],model[14],1];}
 function loadGraphicsSettings():GraphicsSettings{
- try{const saved=JSON.parse(localStorage.getItem('cosmo-riders.graphics.v1')??'null') as Partial<GraphicsSettings>|null;const preset=saved&&['low','medium','high','ultra'].includes(saved.preset??'')?saved.preset!:'high';const base=createGraphicsSettings(preset);return saved?{...base,...saved,preset,geodesic:{...base.geodesic,...(saved.geodesic??{})}}:base;}
- catch{return createGraphicsSettings('high');}
+ try{
+  const saved=JSON.parse(localStorage.getItem('cosmo-riders.graphics.v1')??'null') as Partial<GraphicsSettings>|null;
+  const preset=saved&&['low','medium','high','ultra'].includes(saved.preset??'')?saved.preset!:'high';
+  const base=createGraphicsSettings(preset);
+  // Migrate the old 128/256 MiB page-cache override. Cache capacity follows the
+  // selected quality preset; stale localStorage values must not silently cap Ultra.
+  const geodesic={...base.geodesic,...(saved?.geodesic??{}),cpuBudgetBytes:base.geodesic.cpuBudgetBytes};
+  return saved?{...base,...saved,preset,geodesic}: {...base,geodesic};
+ }catch{return createGraphicsSettings('high');}
 }
 /** Обчислює ближню та дальню площини так, щоб близький рельєф не відсікався near plane. */
 export function calculateCameraClipPlanes(cameraRadiusAU:number,focusRadiusAU:number):readonly [number,number]{

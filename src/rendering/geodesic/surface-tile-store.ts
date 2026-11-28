@@ -196,7 +196,10 @@ export class IndexedDbSurfaceTileStore implements SurfaceTileStore {
       };
       request.onsuccess = () => {
         const db = request.result;
-        db.onversionchange = () => { db.close(); this.database = null; };
+        db.onversionchange = () => {
+          db.close(); this.database = null; this.indexReady = null;
+          this.recordIndex.clear(); this.databasePayloadBytesValue = 0;
+        };
         resolve(db);
         this.requestPersistentStorage();
         void this.ensureIndexLoaded(db).catch(error => { this.lastErrorValue = error instanceof Error ? error.message : String(error); });

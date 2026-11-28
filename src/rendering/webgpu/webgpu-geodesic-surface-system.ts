@@ -373,12 +373,13 @@ export class WebGPUGeodesicSurfaceSystem {
       if (!sourceReady) return false;
 
       // Батьківська сітка спершу повністю заповнює кадр і записує коректну глибину.
-      this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph, transitionRole: 'source' });
+      this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph, forceMorph: true, transitionRole: 'source' });
       if (!targetReady) {
         // Поки дочірні меші готуються, батьківське покриття також має записати depth,
         // інакше наступні оболонки та тіла можуть помилково малюватися крізь планету.
         this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
           morph: bodyMorph,
+          forceMorph: true,
           transitionRole: 'depth'
         });
         return true;

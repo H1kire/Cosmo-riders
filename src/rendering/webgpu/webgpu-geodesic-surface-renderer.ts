@@ -250,15 +250,24 @@ struct VOut {
   let resolution = max(u.pageInfo.x, 1.0);
   let pageSize = max(u.pageInfo.y, 1.0);
   let gutter = floor(max(pageSize - resolution, 0.0) * 0.5);
-  let core = floor(input.uv * max(resolution - 1.0, 0.0)) + vec2<f32>(gutter);
+  // Keep the page coordinate continuous. Nearest-texel height loads made adjacent
+  // geodesic patches choose different edge samples when page and mesh resolutions differ.
+  let pageCoord = input.uv * max(resolution - 1.0, 0.0) + vec2<f32>(gutter);
   let pageSizeI = i32(pageSize);
-  let heightCoord = clamp(vec2<i32>(core), vec2<i32>(0), vec2<i32>(pageSizeI) - vec2<i32>(1));
-  let heightM = textureLoad(heightTex, heightCoord, layer, 0).r;
+  let sampleCoord = clamp(pageCoord, vec2<f32>(0.0), vec2<f32>(pageSize - 1.0));
+  let p0 = vec2<i32>(floor(sampleCoord));
+  let p1 = min(p0 + vec2<i32>(1), vec2<i32>(pageSizeI - 1));
+  let blend = fract(sampleCoord);
+  let h00 = textureLoad(heightTex, p0, layer, 0).r;
+  let h10 = textureLoad(heightTex, vec2<i32>(p1.x, p0.y), layer, 0).r;
+  let h01 = textureLoad(heightTex, vec2<i32>(p0.x, p1.y), layer, 0).r;
+  let h11 = textureLoad(heightTex, p1, layer, 0).r;
+  let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);
   let radiusRatio = 1.0 + (heightM * u.params.z * u.params.w) / max(u.params.x, 1.0);
   let local = input.direction * radiusRatio;
   let world = u.model * vec4<f32>(local, 1.0);
   out.clip = u.vp * world;
-  out.uv = (core + vec2<f32>(0.5)) / pageSize;
+  out.uv = (pageCoord + vec2<f32>(0.5)) / pageSize;
   out.worldNormal = normalize((u.model * vec4<f32>(input.normal, 0.0)).xyz);
   out.worldPosition = world.xyz;
   out.layer = layer;

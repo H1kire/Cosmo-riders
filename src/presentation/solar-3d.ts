@@ -414,12 +414,16 @@ export class Solar3DView{
   const cache=this.webgpuBackend?.surfaceCacheDiagnostics;
   const rendererError=cache?.rendererInitializationError??null;
   const workerErrors=(cache?.workerStartupErrors??0)+(cache?.workerRuntimeErrors??0)+(cache?.workerTaskErrors??0);
+  const pipelineErrors=(cache?.uploadTaskErrors??0)+(cache?.meshTaskErrors??0)+(cache?.topologyErrors??0)+(cache?.frameErrors??0);
+  const fallbackReason=rendererError??cache?.lastFrameError??cache?.lastTopologyError??cache?.lastMeshTaskError??cache?.lastUploadTaskError??this.webgpuBackend?.error??cache?.firstWorkerFailure??null;
   return{
    state:'webgpu',ready:this.webgpuBackend?.state==='ready'&&Boolean(cache?.ready),failed:this.webgpuBackend?.state==='failed'||Boolean(rendererError),
    loaded:cache?.generatedPages??0,visible:cache?.visiblePages??0,gpuResident:cache?.residentPages??0,
    workers:cache?.workerActive??0,queued:cache?.queuedPages??0,cpuBytes:cache?.cpuCacheBytes??0,pinned:cache?.pinnedPages??0,
-   errors:(cache?.failedPages??0)+(cache?.uploadFailureCount??0)+workerErrors+(rendererError?1:0),
-   fallbackReason:rendererError??this.webgpuBackend?.error??cache?.firstWorkerFailure??null
+   fallbackBodies:this.webgpuBackend?.performanceDiagnostics?.surfaceFallbackBodies??0,
+   visibleGeodesicTiles:this.webgpuBackend?.performanceDiagnostics?.visibleGeodesicTiles??0,
+   errors:(cache?.failedPages??0)+(cache?.uploadFailureCount??0)+workerErrors+pipelineErrors+(rendererError?1:0),
+   fallbackReason
   };
  }
  setStellarSource(id:string,positionSI:[number,number,number],options:{intensity?:number;color?:[number,number,number]}={}){

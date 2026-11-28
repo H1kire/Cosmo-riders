@@ -31,7 +31,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
  const perf=(value.performance??{}) as Record<string,any>;
  const persistenceStore=(value.persistenceStore??{}) as Record<string,any>;
  const residency=(value.residency??{}) as Record<string,any>;
- const bytes=(amount:unknown)=>typeof amount==='number'?(amount/1048576).toFixed(2)+' MiB':'—';
+ const bytes=(amount:unknown)=>typeof amount==='number'?(amount>=1024*1024*1024?(amount/(1024*1024*1024)).toFixed(2)+' GiB':(amount/1048576).toFixed(2)+' MiB'):'—';
  const lines=[
   'ПРОИЗВОДИТЕЛЬНОСТЬ — окно '+(perf.sampleCount??0)+' кадров',
   'FPS: '+(perf.fps??0).toFixed(1)+' · CPU frame: '+(perf.cpuFrameMs??0).toFixed(2)+' ms',

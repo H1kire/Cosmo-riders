@@ -226,10 +226,13 @@ test('parent LOD coverage writes depth while child meshes are still loading', as
 test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are ready', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('let surfaceDrawn=false;'));
-  assert.ok(source.includes('surfaceDrawn=this.geodesicSystem?.drawBody('));
-  assert.ok(source.includes('if (surfaceDrawn) continue;'));
+  assert.ok(source.includes('let surfaceDrawn = false;'));
+  assert.ok(source.includes('surfaceDrawn = this.geodesicSystem?.drawBody('));
+  assert.ok(source.includes('if (surfaceDrawn) {'));
+  assert.ok(source.includes('drawBodySphere(coverageModel);'));
+  assert.ok(source.includes('coverageModel[index] *= 0.99'));
   assert.ok(source.includes('metrics.surfaceFallbackBodies++;'));
+  assert.ok(source.includes('drawBodySphere(body.model);'));
   assert.ok(source.includes('pass.setPipeline(this.pipeline);'));
 });
 
@@ -243,7 +246,7 @@ test('geodesic GPU initialization and body draw failures are retained without st
   assert.ok(system.includes('recordFrameError(error: unknown): void'));
   assert.ok(system.includes('frameErrors:this.frameErrors,lastFrameError:this.lastFrameError'));
   assert.ok(backend.includes('this.geodesicSystem?.recordFrameError(error)'));
-  assert.ok(backend.includes('surfaceDrawn=false;'));
+  assert.ok(backend.includes('surfaceDrawn = false;'));
 });
 
 test('planet diagnostics report bootstrap bodies and every surface-pipeline failure class', async () => {

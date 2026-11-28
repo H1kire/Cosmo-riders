@@ -17,6 +17,7 @@ The older WebGL2 geodesic and ring renderers, GLSL materials, and cube-map surfa
 - Native adapter/device initialization, WGSL compilation checks, canvas configuration, device-loss reporting and recovery handling.
 - Live simulation body transforms, camera-relative render coordinates, orbit paths and simulation-driven rotation.
 - Geodesic solid-body surfaces based on 20 icosahedron root faces, screen-space Quadtree LOD, 2:1 balancing, edge stitching and bounded mesh/page caches.
+- The Quadtree selector preserves a complete 20-face icosphere leaf cover: frustum- or horizon-culled regions stop refining but retain coarse fallback leaves. Hidden faces therefore keep textured surface coverage while detailed front-facing regions refine; GPU depth occlusion hides the far hemisphere naturally.
 - Five procedural geological channels: albedo, normal, physical height in metres, roughness and material ID.
 - Worker-based surface and mesh generation, progressive GPU page initialization/uploads, shared cache budgeting and visible-page prioritization.
 - Parent/child LOD transitions with fragment-level color blending, parent coverage while child resources load, and a separate final depth pass.

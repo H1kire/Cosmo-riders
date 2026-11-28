@@ -690,10 +690,12 @@ export class WebGPUBackend {
       if(requiredLimits)deviceDescriptor.requiredLimits=requiredLimits;
       try { generationDevice=await this.adapter.requestDevice(Object.keys(deviceDescriptor).length?deviceDescriptor:undefined); }
       catch(error) {
-        if(timestampFeature&&requiredLimits)generationDevice=await this.adapter.requestDevice({requiredLimits});
-        else if(timestampFeature)generationDevice=await this.adapter.requestDevice();
-        else if(requiredLimits)throw error;
-        else throw error;
+        // An adapter may advertise a higher limit but reject the requested device descriptor.
+        // Keep WebGPU available with its default limits rather than failing the complete renderer.
+        if(timestampFeature){
+          try { generationDevice=await this.adapter.requestDevice({requiredFeatures:['timestamp-query']}); }
+          catch { generationDevice=await this.adapter.requestDevice(); }
+        }else generationDevice=await this.adapter.requestDevice();
       }
       if (this.disposed || generation !== this.lifecycleGeneration) { generationDevice?.destroy?.(); throw new DOMException('WebGPU initialization was superseded.','AbortError'); }
       this.device=generationDevice;

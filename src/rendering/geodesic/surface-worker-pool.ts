@@ -23,9 +23,9 @@ export class SurfaceTileWorkerPool {
  constructor(options:{concurrency?:number;maxPendingTasks?:number;workerFactory?:()=>Worker}={}){
   const cores=typeof navigator!=='undefined'&&Number.isFinite(navigator.hardwareConcurrency)?navigator.hardwareConcurrency:4;
   const requested=Math.max(1,Math.floor(options.concurrency??1));
-  // One CPU worker is the hard ceiling: leave remaining logical capacity to Edge and rendering.
-  this.concurrency=Math.max(1,Math.min(2,Math.max(1,cores-2),requested));
-  this.maxPendingTasks=Math.max(this.concurrency,Math.min(8,Math.floor(options.maxPendingTasks??this.concurrency*4)));
+  // Keep one logical core available for the browser/UI while allowing the remaining cores to build pages in parallel.
+  this.concurrency=Math.max(1,Math.min(3,Math.max(1,cores-1),requested));
+  this.maxPendingTasks=Math.max(this.concurrency,Math.min(12,Math.floor(options.maxPendingTasks??this.concurrency*4)));
   this.hasWorkerFactory=Boolean(options.workerFactory);
   this.workerFactory=options.workerFactory??(()=>new Worker(new URL('./surface-tile-worker.ts',import.meta.url),{type:'module'}));
   this.start();

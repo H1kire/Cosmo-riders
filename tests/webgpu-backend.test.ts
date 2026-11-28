@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSphereGeometry } from '../src/rendering/webgpu/webgpu-backend.ts';
+import { createSphereGeometry, resolveSurfacePageAllocation } from '../src/rendering/webgpu/webgpu-backend.ts';
 import { resolveMsaaSamples, resolveRenderScale, resolveUploadsPerFrame, createGraphicsSettings } from '../src/rendering/quality/quality-settings.ts';
 import { summarizeFrameTimes } from '../src/rendering/webgpu/webgpu-backend.ts';
 
@@ -193,4 +193,31 @@ test('resized WebGPU render targets retire only after submitted queue work compl
   assert.ok(configure.includes('this.retireTextures([this.msaaColorTexture])'));
   assert.ok(targets.includes('this.retireTextures([this.sceneTexture,this.brightTexture,this.pingTexture,this.pongTexture])'));
   assert.ok(!targets.includes('texture?.destroy?.()'));
+});
+
+test('shared geodesic page allocation reserves root faces for every solid body before LOD detail',()=>{
+ const allocation=resolveSurfacePageAllocation(128,20,512,32*1024*1024);
+ assert.equal(allocation.requiredRootPages,400);
+ assert.equal(allocation.maxPages,480);
+ assert.equal(allocation.gpuBudgetBytes,allocation.pageBytes*480);
+ const capped=resolveSurfacePageAllocation(160,30,512,48*1024*1024);
+ assert.equal(capped.maxPages,512);
+ assert.ok(capped.gpuBudgetBytes>=capped.pageBytes*512);
+});
+test('WebGPU requests an expanded texture-array layer limit when the adapter supports it',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('const requestedArrayLayers=Math.min(512,adapterArrayLayers)'));
+ assert.ok(source.includes('requiredLimits={maxTextureArrayLayers:requestedArrayLayers}'));
+ assert.ok(source.includes('maxArrayLayers:'));
+});
+test('surface upload scheduling rotates visible bodies and scales per-body quota fairly',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [backend,system]=await Promise.all([
+  readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(backend.includes('this.surfaceSchedulingCursor%surfaceBodies.length'));
+ assert.ok(backend.includes('this.surfaceSchedulingCursor=(offset+1)%surfaceBodies.length'));
+ assert.ok(system.includes('Math.ceil(this.uploadsRemainingThisFrame/(remainingSurfaceBodies+1))'));
 });

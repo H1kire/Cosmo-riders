@@ -184,8 +184,11 @@ export class WebGPUSurfaceRuntime {
       this.rootPrefetchCursor = (this.rootPrefetchCursor + 1) % roots.length;
       checked++;
       const pageKey = this.pageKeyFor(tile);
-      if (this.rootPrefetchCompletedKeys.has(pageKey) || this.pages.getLayer(pageKey) !== undefined ||
-          this.manager.getCached(pageKey) || this.rootPrefetchInFlight.has(pageKey)) continue;
+      // A completed page may have left RAM after LRU pressure. Do not treat the
+      // historical completion marker as residency: manager.request() can restore it
+      // from IndexedDB instead of regenerating it.
+      if (this.pages.getLayer(pageKey) !== undefined || this.manager.getCached(pageKey) ||
+          this.rootPrefetchInFlight.has(pageKey)) continue;
       if (this.manager.pendingCount >= this.manager.workerPool.maxPendingTasks) break;
       this.rootPrefetchInFlight.add(pageKey);
       void this.manager.request(this.requestFor(tile), -100)

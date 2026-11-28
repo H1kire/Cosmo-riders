@@ -88,6 +88,7 @@ export class WebGPUGeodesicSurfaceSystem {
   private frameTriangles=0;
   private frameSubmittedVertices=0;
   private uploadsRemainingThisFrame=0;
+  private meshRequestsRemainingThisFrame=0;
   private readonly frameVisibleTiles=new Set<string>();
   private frameReservedPageCount=0;
   private meshTaskErrors=0;
@@ -130,7 +131,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.active.clear();this.desiredMeshes.clear();
     // Знімаємо попередньокадрові pin-и до пріоритетного repin видимих тіл у порядку projected size.
     for (const runtime of this.runtimes.values()) runtime.setVisibleTiles([]);
-    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.frameVisibleTiles.clear();this.frameReservedPageCount=0;
+    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(2,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameReservedPageCount=0;
   }
 
   drawBody(
@@ -296,7 +297,7 @@ export class WebGPUGeodesicSurfaceSystem {
         (sourceKeys.has(tile.id.key) ? 1_000_000 : 0) -
         tile.id.level * 100 +
         dot(tileCenter(tile), localCamera) / Math.max(1, Math.hypot(...localCamera)),
-        this.uploadsRemainingThisFrame
+        Math.min(1,this.uploadsRemainingThisFrame)
       );
       this.uploadsRemainingThisFrame = Math.max(0, this.uploadsRemainingThisFrame - started);
     }
@@ -315,8 +316,9 @@ export class WebGPUGeodesicSurfaceSystem {
       const tile = state.tile;
       const meshKey = body.id + '|' + tile.id.key + '|s' + state.stitchMask;
       desired.add(meshKey);
-      if (!renderer.hasMesh(meshKey) && !this.pendingMeshes.has(meshKey) &&
+      if (this.meshRequestsRemainingThisFrame>0 && !renderer.hasMesh(meshKey) && !this.pendingMeshes.has(meshKey) &&
           this.manager.pendingCount < this.manager.workerPool.maxPendingTasks) {
+        this.meshRequestsRemainingThisFrame--;
         this.pendingMeshes.add(meshKey);
         void runtime.requestTileMesh(
           tile, profile.meanRadiusM, this.settings.meshResolution, state.stitchMask,

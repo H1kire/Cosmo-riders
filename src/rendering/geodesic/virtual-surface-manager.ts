@@ -16,6 +16,7 @@ export class VirtualSurfaceManager {
  private readonly statuses=new Map<string,SurfaceTileStatus>();
  private readonly tileRequests=new Map<string,Promise<SurfaceTileData>>();
  private readonly pendingPersistKeys=new Set<string>();
+ private readonly pinnedCpuKeys=new Set<string>();
  private readonly pendingWrites=new Map<string,Promise<void>>();
  readonly store:SurfaceTileStore;
  private clock=0; private bytes=0;
@@ -53,7 +54,7 @@ export class VirtualSurfaceManager {
   while(this.bytes>this.cpuBudgetBytes&&this.cpu.size){
    let oldestKey:string|undefined,oldest=Infinity;
    for(const [key,value] of this.cpu){
-    if(this.pendingPersistKeys.has(key))continue;
+    if(this.pendingPersistKeys.has(key)||this.pinnedCpuKeys.has(key))continue;
     if(value.used<oldest){oldest=value.used;oldestKey=key;}
    }
    // A page whose IndexedDB transaction is still pending is temporarily pinned
@@ -126,16 +127,19 @@ export class VirtualSurfaceManager {
  markUploadPending(key:string):void{const state=this.status(key);if(state.state==='CPU Ready')state.state='Upload Pending';}
  markGpuReady(key:string):void{const state=this.status(key);if(state.state==='Upload Pending'||state.state==='CPU Ready')state.state='GPU Ready';}
  markVisible(key:string,visible:boolean):void{const state=this.status(key);if(visible){state.state='Visible';}else if(state.state==='Visible')state.state=this.cpu.has(key)?'GPU Ready':'Evicted';}
+ pinCpu(key:string):void{this.pinnedCpuKeys.add(key);const entry=this.cpu.get(key);if(entry)entry.used=++this.clock;}
+ unpinCpu(key:string):void{this.pinnedCpuKeys.delete(key);this.trimCpuCache();}
  getCached(key:string):SurfaceTileData|undefined{const entry=this.cpu.get(key);if(entry)entry.used=++this.clock;return entry?.tile;}
- evict(key:string):void{const entry=this.cpu.get(key);if(entry&&!this.pendingPersistKeys.has(key)){this.bytes-=entry.bytes;this.cpu.delete(key);}const state=this.statuses.get(key);if(state&&state.state!=='Visible')state.state='Evicted';}
+ evict(key:string):void{const entry=this.cpu.get(key);if(entry&&!this.pendingPersistKeys.has(key)&&!this.pinnedCpuKeys.has(key)){this.bytes-=entry.bytes;this.cpu.delete(key);}const state=this.statuses.get(key);if(state&&state.state!=='Visible')state.state='Evicted';}
  async flushPersistence():Promise<void>{await Promise.allSettled([...this.pendingWrites.values()]);}
- dispose():void{if(this.disposed)return;this.disposed=true;this.abortController.abort();if(this.ownsPool)this.pool.dispose();this.cpu.clear();this.statuses.clear();this.tileRequests.clear();this.bytes=0;}
+ dispose():void{if(this.disposed)return;this.disposed=true;this.abortController.abort();if(this.ownsPool)this.pool.dispose();this.cpu.clear();this.statuses.clear();this.tileRequests.clear();this.pinnedCpuKeys.clear();this.bytes=0;}
  releasePoolOwnership():void{this.ownsPool=false;}
  get workerPool():SurfaceTileWorkerPool{return this.pool;}
  get memoryBytes():number{return this.bytes;}
  get lastMeshGenerationMs():number{return this.lastMeshGenerationMsValue;}
  get lastSurfaceGenerationMs():number{return this.lastSurfaceGenerationMsValue;}
  get cacheSize():number{return this.cpu.size;}
+ get cpuPinnedPages():number{return this.pinnedCpuKeys.size;}
  get queuedCount():number{return this.pool.queuedCount;}
  get pendingCount():number{return this.pool.pendingCount;}
  get workerStartupErrors():number{return this.pool.workerStartupErrors;}
@@ -156,7 +160,7 @@ export class VirtualSurfaceManager {
  get residencyDiagnostics(){return{
   cpuHits:this.cpuHitsValue,persistentHits:this.persistentHitsValue,generatedPages:this.generatedPagesValue,
   persistentWrites:this.persistentWritesValue,persistentErrors:this.persistentErrorsValue,
-  persistencePendingWrites:this.pendingWrites.size,persistenceAvailable:this.store.available,store:this.store.diagnostics
+  persistencePendingWrites:this.pendingWrites.size,cpuPinnedPages:this.pinnedCpuKeys.size,persistenceAvailable:this.store.available,store:this.store.diagnostics
  };}
  get workerCount():number{return this.pool.workerCount;}
  get workerHardwareConcurrency():number{return this.pool.hardwareConcurrency;}

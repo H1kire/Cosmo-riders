@@ -419,7 +419,10 @@ export class Solar3DView{
   return{
    state:'webgpu',ready:this.webgpuBackend?.state==='ready'&&Boolean(cache?.ready),failed:this.webgpuBackend?.state==='failed'||Boolean(rendererError),
    loaded:cache?.generatedPages??0,visible:cache?.visiblePages??0,gpuResident:cache?.residentPages??0,
-   workers:cache?.workerActive??0,queued:cache?.queuedPages??0,cpuBytes:cache?.cpuCacheBytes??0,pinned:cache?.pinnedPages??0,
+   pageCapacity:cache?.capacity??0,pageSize:cache?.pageSize??0,gpuAllocatedBytes:cache?.allocatedBytes??0,gpuResidentBytes:cache?.residentBytes??0,
+   pageEvictions:cache?.evictionCount??0,cacheMisses:cache?.cacheMissCount??0,
+   workers:cache?.workerActive??0,workerCount:cache?.workerCount??0,queued:cache?.queuedPages??0,cpuBytes:cache?.cpuCacheBytes??0,pinned:cache?.pinnedPages??0,
+   meshErrors:cache?.meshTaskErrors??0,uploadErrors:cache?.uploadTaskErrors??0,topologyErrors:cache?.topologyErrors??0,frameErrors:cache?.frameErrors??0,
    fallbackBodies:this.webgpuBackend?.performanceDiagnostics?.surfaceFallbackBodies??0,
    visibleGeodesicTiles:this.webgpuBackend?.performanceDiagnostics?.visibleGeodesicTiles??0,
    errors:(cache?.failedPages??0)+(cache?.uploadFailureCount??0)+workerErrors+pipelineErrors+(rendererError?1:0),

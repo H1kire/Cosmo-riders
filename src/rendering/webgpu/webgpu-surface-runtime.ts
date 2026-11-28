@@ -30,7 +30,7 @@ export class WebGPUSurfaceRuntime {
   private readonly meshInFlight = new Map<string, Promise<GeodesicTileMesh>>();
   private readonly rootPrefetchPending = new Set<string>();
   private rootPrefetchCursor = 0;
-  private rootPrefetchCompletedValue = 0;
+  private readonly rootPrefetchCompletedKeys = new Set<string>();
   private readonly meshes = new Map<string, GeodesicTileMesh>();
   private retainedMeshKeys: Set<string> | null = null;
   private disposed = false;
@@ -78,7 +78,7 @@ export class WebGPUSurfaceRuntime {
   get residentMeshes(): number { return this.meshes.size; }
   get pendingMeshes(): number { return this.meshInFlight.size; }
   get rootPrefetchPending(): number { return this.rootPrefetchPending.size; }
-  get rootPrefetchCompleted(): number { return this.rootPrefetchCompletedValue; }
+  get rootPrefetchCompleted(): number { return this.rootPrefetchCompletedKeys.size; }
   get uploadErrors(): number { return this.uploadTaskErrors; }
   get lastUploadError(): string | null { return this.lastUploadTaskError; }
 
@@ -184,12 +184,12 @@ export class WebGPUSurfaceRuntime {
       this.rootPrefetchCursor = (this.rootPrefetchCursor + 1) % roots.length;
       checked++;
       const pageKey = this.pageKeyFor(tile);
-      if (this.pages.getLayer(pageKey) !== undefined || this.manager.getCached(pageKey) ||
-          this.rootPrefetchPending.has(pageKey)) continue;
+      if (this.rootPrefetchCompletedKeys.has(pageKey) || this.pages.getLayer(pageKey) !== undefined ||
+          this.manager.getCached(pageKey) || this.rootPrefetchPending.has(pageKey)) continue;
       if (this.manager.pendingCount >= this.manager.workerPool.maxPendingTasks) break;
       this.rootPrefetchPending.add(pageKey);
       void this.manager.request(this.requestFor(tile), -100)
-        .then(() => { this.rootPrefetchCompletedValue++; })
+        .then(() => { this.rootPrefetchCompletedKeys.add(pageKey); })
         .catch(() => { /* A full queue or transient worker failure is retried on a later frame. */ })
         .finally(() => this.rootPrefetchPending.delete(pageKey));
       started++;
@@ -256,6 +256,7 @@ export class WebGPUSurfaceRuntime {
     this.inFlight.clear();
     this.meshInFlight.clear();
     this.rootPrefetchPending.clear();
+    this.rootPrefetchCompletedKeys.clear();
     this.pageKeyCache.clear();
     this.meshes.clear();
   }

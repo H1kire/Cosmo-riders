@@ -86,12 +86,18 @@ The active WebGPU surface pipeline now has a three-tier CPU-side page lifecycle 
 - `surfaceTileKey()` remains the canonical deterministic identity and includes body/planet ID, generation seed, complete geological profile including algorithm version, geodesic face/path/LOD, resolution and gutter.
 - `VirtualSurfaceManager` checks RAM first, then IndexedDB, and only calls the worker pool when neither tier contains the requested page.
 - Concurrent requests for the same page share one in-flight manager operation, avoiding duplicate database reads and duplicate generation.
-- Newly generated page payloads are persisted asynchronously as typed-array data. A restored page is uploaded into a fresh WebGPU array layer; GPUTexture objects themselves are never persisted.
+- Newly generated page payloads are persisted asynchronously as typed-array data; the RAM copy is protected until the IndexedDB transaction completes. A restored page is uploaded into a fresh WebGPU array layer; GPUTexture objects themselves are never persisted.
 - IndexedDB failures, unavailable storage, invalid records and quota errors degrade to the existing RAM/worker path without breaking rendering.
 - Diagnostics now separate RAM hits, persistent hits, newly generated pages, persistent writes/errors, IndexedDB availability and explicit GPU demotions.
 - Root-page prefetch is gated by camera-to-body distance using a 1.26-million-kilometre range. Eligible bodies start warming immediately, become continuously resident after 30 seconds, and retain a 15-second exit grace period. After grace expires, non-pinned GPU pages known to that body's runtime are explicitly demoted; visible/pinned LOD pages remain drawable. This gate affects background root prefetch only; visible LOD requests remain available outside the range.
 - A root page previously generated but later evicted from RAM is no longer permanently skipped by the historical prefetch-completed marker; it can be restored from IndexedDB.
 
 The initial implementation is covered by unit tests for persistent restore, generation deduplication, 30-second warmup, 15-second exit grace and diagnostics. Browser-level IndexedDB quota behavior, actual GPU restore latency, and physical-browser camera-turn acceptance remain pending.
+
+Ultra CPU page cache is now 1 GiB (High 512 MiB, Medium 256 MiB, Low 128 MiB). Legacy localStorage values are migrated to the selected preset so an old 128 MiB override cannot silently cap Ultra.
+
+Generated pages are temporarily protected in RAM until their IndexedDB write transaction completes. Only after the durable write succeeds or fails can the CPU LRU evict that page; failed writes are counted and surfaced instead of being reported as successful persistence.
+
+IndexedDB requests persistent origin storage when supported and reports storage usage/quota, grant status, pending writes and the last persistence error. IndexedDB unavailability and malformed records are explicit persistence errors.
 
 The worker pool remains unchanged in this phase. The planned increase to three workers is intentionally deferred until the residency pipeline has been verified.

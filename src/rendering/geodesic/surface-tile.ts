@@ -18,7 +18,6 @@ export interface SurfaceTileData {
  readonly roughness:Uint8Array; readonly materialId:Uint8Array; readonly generationMs:number;
 }
 const clamp=(x:number,a=0,b=1)=>Math.max(a,Math.min(b,x));
-const signedSqrt=(x:number)=>Math.sign(x)*Math.sqrt(Math.abs(x));
 
 /** Відображає квадратну сторінку на трикутник із лінійною параметризацією всіх трьох ребер.
  * Три ребра трикутника відповідають нижньому, лівому та правому ребрам сторінки.

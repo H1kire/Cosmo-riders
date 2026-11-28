@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VirtualSurfaceManager } from '../src/rendering/geodesic/virtual-surface-manager.ts';
-import { generateSurfaceTile, type SurfaceTileData, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
+import { generateSurfaceTile, surfaceTileKey, type SurfaceTileData, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
 import { tileId } from '../src/rendering/geodesic/icosphere.ts';
 import { createGeologicalProfile } from '../src/rendering/geodesic/surface-profile.ts';
 import type { SurfaceTileStore } from '../src/rendering/geodesic/surface-tile-store.ts';
@@ -118,4 +118,21 @@ test('a generated page stays in RAM until its IndexedDB write finishes', async (
 test('Ultra quality preset allocates a one GiB CPU surface cache even after legacy settings migration', () => {
   assert.equal(createGraphicsSettings('ultra').geodesic.cpuBudgetBytes, 1024 * 1024 * 1024);
   assert.equal(createGraphicsSettings('high').geodesic.cpuBudgetBytes, 512 * 1024 * 1024);
+});
+
+
+test('warm root pages remain pinned in RAM until the body leaves its residency zone', async () => {
+  const store = new MemoryStore(), pool = new FakePool();
+  const manager = new VirtualSurfaceManager({ cpuBudgetBytes: 1, pool: pool as never, store });
+  const key = surfaceTileKey(request);
+  manager.pinCpu(key);
+  const page = await manager.request(request);
+  await manager.flushPersistence();
+  assert.equal(manager.memoryBytes > 1, true);
+  assert.equal(manager.cpuPinnedPages, 1);
+  assert.equal(manager.getCached(key)?.key, page.key);
+  manager.unpinCpu(key);
+  assert.equal(manager.memoryBytes, 0);
+  assert.equal(manager.cpuPinnedPages, 0);
+  manager.dispose();
 });

@@ -264,9 +264,9 @@ test('surface pipeline shares worker capacity without allowing mesh jobs to star
   readFile(new URL('../src/rendering/geodesic/surface-worker-pool.ts',import.meta.url),'utf8'),
   readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
  ]);
- assert.ok(pool.includes('Math.min(2,Math.max(1,cores-2),requested)'));
- assert.ok(pool.includes('Math.min(8,Math.floor(options.maxPendingTasks??this.concurrency*4))'));
- assert.ok(system.includes('this.meshRequestsRemainingThisFrame=Math.min(2,this.manager.workerPool.maxPendingTasks)'));
+ assert.ok(pool.includes('Math.min(3,Math.max(1,cores-1),requested)'));
+ assert.ok(pool.includes('Math.min(12,Math.floor(options.maxPendingTasks??this.concurrency*4))'));
+ assert.ok(system.includes('this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks)'));
  assert.ok(system.includes('this.meshRequestsRemainingThisFrame>0'));
 });
 test('star glare and lens flare use the same top-left UV origin as the post-process shader',async()=>{

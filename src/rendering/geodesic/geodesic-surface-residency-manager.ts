@@ -8,6 +8,7 @@ interface BodyResidencyState {
   enteredAt: number | null;
   lastInRangeAt: number;
   wasInRange: boolean;
+  wasDemoted: boolean;
   phase: SurfaceResidencyPhase;
 }
 
@@ -16,6 +17,7 @@ export interface SurfaceResidencySnapshot {
   readonly distanceM: number;
   readonly phase: SurfaceResidencyPhase;
   readonly shouldPrefetchRoots: boolean;
+  readonly shouldDemoteGpuPages: boolean;
   readonly warm: boolean;
   readonly graceRemainingMs: number;
 }
@@ -33,30 +35,34 @@ export class GeodesicSurfaceResidencyManager {
     const distance = Number.isFinite(distanceM) ? Math.max(0, distanceM) : Number.POSITIVE_INFINITY;
     let state = this.bodies.get(bodyId);
     if (!state) {
-      state = { enteredAt: null, lastInRangeAt: Number.NEGATIVE_INFINITY, wasInRange: false, phase: 'out-of-range' };
+      state = { enteredAt: null, lastInRangeAt: Number.NEGATIVE_INFINITY, wasInRange: false, wasDemoted: false, phase: 'out-of-range' };
       this.bodies.set(bodyId, state);
     }
 
     if (distance <= SURFACE_RESIDENCY_RANGE_M) {
       if (!state.wasInRange) state.enteredAt = now;
       state.wasInRange = true;
+      state.wasDemoted = false;
       state.lastInRangeAt = now;
       const warm = state.enteredAt !== null && now - state.enteredAt >= SURFACE_RESIDENCY_WARMUP_MS;
       state.phase = warm ? 'resident' : 'warming';
       return {
         bodyId, distanceM: distance, phase: state.phase,
-        shouldPrefetchRoots: true, warm, graceRemainingMs: 0
+        shouldPrefetchRoots: true, shouldDemoteGpuPages: false, warm, graceRemainingMs: 0
       };
     }
 
     state.wasInRange = false;
     const elapsed = now - state.lastInRangeAt;
     const graceRemainingMs = Math.max(0, SURFACE_RESIDENCY_EXIT_GRACE_MS - elapsed);
-    const inGrace = Number.isFinite(state.lastInRangeAt) && graceRemainingMs > 0;
+    const hadResidency = Number.isFinite(state.lastInRangeAt);
+    const inGrace = hadResidency && graceRemainingMs > 0;
+    const shouldDemoteGpuPages = hadResidency && !inGrace && !state.wasDemoted;
+    if (shouldDemoteGpuPages) state.wasDemoted = true;
     state.phase = inGrace ? 'grace' : 'out-of-range';
     return {
       bodyId, distanceM: distance, phase: state.phase,
-      shouldPrefetchRoots: inGrace, warm: false, graceRemainingMs
+      shouldPrefetchRoots: inGrace, shouldDemoteGpuPages, warm: false, graceRemainingMs
     };
   }
 

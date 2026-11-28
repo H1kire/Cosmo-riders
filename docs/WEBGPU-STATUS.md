@@ -102,3 +102,12 @@ Generated pages are temporarily protected in RAM until their IndexedDB write tra
 IndexedDB requests persistent origin storage when supported and reports storage usage/quota, grant status, pending writes and the last persistence error. IndexedDB unavailability and malformed records are explicit persistence errors.
 
 The worker pool remains unchanged in this phase. The planned increase to three workers is intentionally deferred until the residency pipeline has been verified.
+
+
+## Planet surface seam prevention — synchronized displacement
+
+- Relief displacement now uses one 280 ms morph clock per planetary body instead of starting an independent morph timer for every GPU mesh upload.
+- Asynchronous tile uploads can no longer leave neighbouring patches at different displacement phases. This removes a source of temporary geometric cracks that appeared as background/space showing through the textured surface while the camera moved or LOD pages arrived.
+- Parent/source and target/depth passes use the same body morph value; LOD crossfade still uses its separate pixel-level alpha transition.
+- This change does not make the solid surface transparent and does not alter atmosphere/cloud transparency.
+- Runtime visual acceptance remains pending: rotate the camera around a close-up planet and watch the surface during tile uploads and LOD transitions.

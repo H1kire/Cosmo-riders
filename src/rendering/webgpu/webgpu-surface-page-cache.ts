@@ -18,6 +18,7 @@ export class WebGPUSurfacePageCache {
   private uploadCountValue = 0;
   private uploadFailureCountValue = 0;
   private evictionCountValue = 0;
+  private demotionCountValue = 0;
   private cacheHitCountValue = 0;
   private cacheMissCountValue = 0;
   private highWaterResidentPagesValue = 0;
@@ -60,6 +61,7 @@ export class WebGPUSurfacePageCache {
   get uploadCount(): number { return this.uploadCountValue; }
   get uploadFailureCount(): number { return this.uploadFailureCountValue; }
   get evictionCount(): number { return this.evictionCountValue; }
+  get demotionCount(): number { return this.demotionCountValue; }
   get cacheHitCount(): number { return this.cacheHitCountValue; }
   get cacheMissCount(): number { return this.cacheMissCountValue; }
   get highWaterResidentPages(): number { return this.highWaterResidentPagesValue; }
@@ -72,7 +74,7 @@ export class WebGPUSurfacePageCache {
       unpinnedResidentPages: this.unpinnedResidentPages, freePages: this.freePages,
       allocatedTextureArrays: this.allocatedTextureCount, ready: this.ready,
       uploadCount: this.uploadCount, uploadFailureCount: this.uploadFailureCount,
-      evictionCount: this.evictionCount, cacheHitCount: this.cacheHitCount,
+      evictionCount: this.evictionCount, demotionCount: this.demotionCount, cacheHitCount: this.cacheHitCount,
       cacheMissCount: this.cacheMissCount, highWaterResidentPages: this.highWaterResidentPages
     };
   }
@@ -204,6 +206,7 @@ export class WebGPUSurfacePageCache {
     this.slots[layer].key = null;
     this.slots[layer].used = 0;
     this.evictionCountValue++;
+    this.demotionCountValue++;
     return true;
   }
 

@@ -195,7 +195,11 @@ export class WebGPUGeodesicSurfaceSystem {
     // Root-page prefetch is limited to the Saturn–Titan apocentre residency zone.
     // Visible LOD requests still work outside this zone; only background warming is gated.
     const residency = this.residency.update(body.id, Math.hypot(...localCamera));
-    if (residency.shouldDemoteGpuPages) runtime.demoteGpuPages();
+    if (residency.warm) runtime.setRootCpuResidencyPinned(true);
+    if (residency.shouldDemoteGpuPages) {
+      runtime.setRootCpuResidencyPinned(false);
+      runtime.demoteGpuPages();
+    }
     if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
     const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
     const selectionTime = clockNow();
@@ -450,6 +454,7 @@ export class WebGPUGeodesicSurfaceSystem {
       persistentWrites: this.manager.persistentWrites,
       persistentErrors: this.manager.persistentErrors,
       persistencePendingWrites: this.manager.persistencePendingWrites,
+      cpuPinnedPages: this.manager.cpuPinnedPages,
       persistenceAvailable: this.manager.persistenceAvailable,
       persistenceStore: this.manager.store.diagnostics,
       residency: this.residency.diagnostics,

@@ -565,7 +565,7 @@ test('orbit rendering uses smooth visibility, adaptive tessellation and WebGPU-m
   assert.ok(source.includes('orbitSegmentCounts'));
   assert.ok(source.includes('orbitVisibilityStates'));
   assert.ok(source.includes('projected<.02:projected>.08'));
-  assert.ok(source.includes('this.webgpuOrbits.push({id:body.id,points:path'));
+  assert.ok(source.includes('this.webgpuOrbits.push({id:body.id,points:ribbon'));
   assert.ok(backend.includes('resources.points !== orbit.points'));
   assert.ok(backend.includes('this.orbitResources.set(orbit.id, resources)'));
   assert.ok(backend.includes('pass.draw(resources.count)'));

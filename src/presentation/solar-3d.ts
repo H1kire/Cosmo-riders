@@ -474,7 +474,7 @@ export class Solar3DView{
   const visibility=Math.max(0,Math.min(1,(projected-.035)/.36)),smoothVisibility=visibility*visibility*(3-2*visibility);
   opacity*=smoothVisibility;if(opacity<=0.001)return;
   const elements=body.orbitalElements;
-  const targetSegments=Math.ceil(Math.max(256,Math.min(2048,256+projected*1.1+elements.eccentricity*640))/32)*32;
+  const targetSegments=Math.ceil(Math.max(256,Math.min(1024,256+projected*1.1+elements.eccentricity*640))/32)*32;
   let segments=this.orbitSegmentCounts.get(body.id)??256;
   if(targetSegments>segments*1.2||targetSegments<segments*.55){segments=targetSegments;this.orbitSegmentCounts.set(body.id,segments);}
   if(typeof world.ensureOrbitPath==='function')void world.ensureOrbitPath(body.id,segments).catch(error=>{this.orbitPathErrors??=new Map();this.orbitPathErrors.set(body.id,error instanceof Error?error.message:String(error));});

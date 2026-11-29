@@ -8,7 +8,7 @@ pub struct SurfaceProfile{
  pub body_id:String,pub seed:u64,pub kind:String,pub mass_kg:f64,pub mean_radius_m:f64,pub gravity_m_s2:f64,
  pub temperature_k:f64,pub pressure_pa:f64,pub water_fraction:f64,pub ice_fraction:f64,pub iron_fraction:f64,
  pub silicate_fraction:f64,pub volatile_fraction:f64,pub sulfur_fraction:f64,pub tectonic_activity:f64,
- pub volcanic_activity:f64,pub erosion:f64,pub age:f64,
+ pub volcanic_activity:f64,pub erosion:f64,pub age:f64,#[serde(default)] pub life_enabled:bool,
 }
 #[derive(Clone,Copy)]
 struct Plate{direction:Vec3,elevation:f64}
@@ -113,6 +113,11 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   else if p.iron_fraction>0.35 && fbm(d.scale(25.0),seed.wrapping_add(1931),3)>0.72 { material=14; }
   else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && fbm(d.scale(14.0),seed.wrapping_add(1949),3)>0.66 { material=15; }
   else if terrain_mask>0.78 { material=16; }
+  if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 {
+   let vegetation=fbm(d.scale(5.5),seed.wrapping_add(1973),4);
+   let forest_mask=smooth(0.54,0.72,vegetation)*smooth(0.2,0.65,p.water_fraction);
+   if forest_mask>0.35 { color=[color[0]*(1.0-forest_mask)+0.035*forest_mask,color[1]*(1.0-forest_mask)+0.22*forest_mask,color[2]*(1.0-forest_mask)+0.055*forest_mask]; material=17; rough=clamp(rough*(1.0-forest_mask*0.25)+forest_mask*0.88,0.0,1.0); }
+  }
  }
  color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}
@@ -262,7 +267,7 @@ pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProf
 #[cfg(test)]
 mod tests {
  use super::*;
- fn earth()->SurfaceProfile{SurfaceProfile{body_id:"earth".into(),seed:123456,kind:"oceanic".into(),mass_kg:5.9722e24,mean_radius_m:6_371_000.0,gravity_m_s2:9.81,temperature_k:288.0,pressure_pa:101325.0,water_fraction:0.71,ice_fraction:0.025,iron_fraction:0.32,silicate_fraction:0.62,volatile_fraction:0.03,sulfur_fraction:0.01,tectonic_activity:0.8,volcanic_activity:0.32,erosion:0.78,age:0.18}}
+ fn earth()->SurfaceProfile{SurfaceProfile{body_id:"earth".into(),seed:123456,kind:"oceanic".into(),mass_kg:5.9722e24,mean_radius_m:6_371_000.0,gravity_m_s2:9.81,temperature_k:288.0,pressure_pa:101325.0,water_fraction:0.71,ice_fraction:0.025,iron_fraction:0.32,silicate_fraction:0.62,volatile_fraction:0.03,sulfur_fraction:0.01,tectonic_activity:0.8,volcanic_activity:0.32,erosion:0.78,age:0.18,life_enabled:false}}
  #[test]
  fn generated_channels_have_expected_sizes_and_are_deterministic(){
   let p=earth();let a=generate_tile(0,"",8,2,&p).unwrap();let b=generate_tile(0,"",8,2,&p).unwrap();let count=12*12;
@@ -291,7 +296,7 @@ mod tests {
   let a=generate_tile(4,"",32,2,&volcanic).unwrap();
   let b=generate_tile(4,"",32,2,&volcanic).unwrap();
   assert_eq!(a.albedo,b.albedo);assert_eq!(a.material,b.material);assert_eq!(a.height,b.height);
-  assert!(a.material.iter().all(|id|*id<=16));
+  assert!(a.material.iter().all(|id|*id<=17));
   assert!(a.albedo.iter().all(|channel|*channel<=255));
   assert!(a.roughness.iter().all(|value|*value<=255));
  }

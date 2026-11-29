@@ -171,3 +171,12 @@ Solid-body surface rendering now draws a continuous base-colour sphere before su
 Heliocentric labels and planetary orbit opacity now use a quintic fade from 0.15 AU to full visibility at 0.2 AU. Satellite visibility thresholds are unchanged. Focused camera far clipping retains a 40 AU minimum scene range so Neptune's orbit and the primary star are not cut off; the unfocused map retains 100 AU. The focused near plane is allowed to move farther from the camera while remaining inside the camera-to-surface clearance, improving depth precision.
 
 Visual confirmation still requires a browser/GPU run on the target machine; CI verifies code, tests, build, and deployment but cannot confirm the rendered surface appearance.
+
+
+## User-verified rendering baseline — 2026-11-29
+
+The project owner tested the current `test` branch in the browser and confirmed that the planet surface textures now remain continuous while moving the camera: the previous black/transparent-looking surface gaps are no longer visible. Treat the current base-sphere-underlay + geodesic-page rendering order, the smooth un-displaced coverage underlay, and the related surface coverage/depth behavior as a **known-good baseline**. Do not modify, reorder, remove, or refactor these texture/surface-coverage paths while repairing unrelated rendering features. Any future surface change must be isolated, justified by a reproducible surface defect, and checked against this baseline.
+
+The same user test reports that heliocentric orbit lines and body labels are currently not working as intended after the recent visibility/frustum changes. This is a separate regression to investigate. Repair orbit paths and label visibility independently; preserve the verified surface-rendering baseline. The star must remain visible at all camera distances, planetary orbit visibility should fade from 0.15 AU to fully visible at 0.2 AU, and satellite-specific behavior must remain distinct from parent-planet behavior.
+
+This status is based on user visual verification; CI does not validate the rendered appearance.

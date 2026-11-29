@@ -1253,7 +1253,19 @@ export class WebGPUBackend {
     }
     this.geodesicSystem?.endFrame();
     const geoStats=this.geodesicSystem?.getFrameDiagnostics();
-    if(geoStats){metrics.drawCalls+=geoStats.geodesicDrawCalls;metrics.geodesicDrawCalls=geoStats.geodesicDrawCalls;metrics.visibleGeodesicTiles=geoStats.visibleGeodesicTiles;metrics.submittedVertices+=geoStats.geodesicSubmittedVertices;metrics.triangles+=geoStats.geodesicTriangles;}
+    if(geoStats){
+      metrics.drawCalls+=geoStats.geodesicDrawCalls;metrics.geodesicDrawCalls=geoStats.geodesicDrawCalls;
+      metrics.visibleGeodesicTiles=geoStats.visibleGeodesicTiles;metrics.submittedVertices+=geoStats.geodesicSubmittedVertices;
+      metrics.triangles+=geoStats.geodesicTriangles;
+      metrics.surfaceBodiesAttempted=geoStats.surfaceBodiesAttempted??0;
+      metrics.surfaceBodiesOutOfRange=geoStats.surfaceBodiesOutOfRange??0;
+      metrics.surfaceBodiesBudgetBlocked=geoStats.surfaceBodiesBudgetBlocked??0;
+      metrics.surfaceBodiesWaitingSource=geoStats.surfaceBodiesWaitingSource??0;
+      metrics.surfaceBodiesWaitingTarget=geoStats.surfaceBodiesWaitingTarget??0;
+      metrics.surfaceBodiesWaitingRenderer=geoStats.surfaceBodiesWaitingRenderer??0;
+      metrics.surfaceMissingPageTiles=geoStats.surfaceMissingPageTiles??0;
+      metrics.surfaceMissingMeshTiles=geoStats.surfaceMissingMeshTiles??0;
+    }
     pass.setPipeline(this.effectPipeline);
     for (const body of frame.bodies) {
       if (!body.atmosphere && !body.clouds?.length) continue;

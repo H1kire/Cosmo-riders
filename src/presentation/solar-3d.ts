@@ -96,7 +96,9 @@ export function bodyModelMatrix(body,radius,p,timeSeconds,state,parentState,rota
 function scaleModelMatrix(model,factor){return [model[0]*factor,model[1]*factor,model[2]*factor,0,model[4]*factor,model[5]*factor,model[6]*factor,0,model[8]*factor,model[9]*factor,model[10]*factor,0,model[12],model[13],model[14],1];}
 function loadGraphicsSettings():GraphicsSettings{
  try{
-  const saved=JSON.parse(localStorage.getItem('cosmo-riders.graphics.v1')??'null') as Partial<GraphicsSettings>|null;
+  const current=localStorage.getItem('cosmo-riders.graphics.v2');
+  const legacy=current?null:localStorage.getItem('cosmo-riders.graphics.v1');
+  const saved=JSON.parse(current??legacy??'null') as Partial<GraphicsSettings>|null;
   const preset=saved&&['low','medium','high','ultra'].includes(saved.preset??'')?saved.preset!:'high';
   const base=createGraphicsSettings(preset);
   // Migrate the old 128/256 MiB page-cache override. Cache capacity follows the
@@ -104,7 +106,7 @@ function loadGraphicsSettings():GraphicsSettings{
   // Worker count is a runtime policy, not a user cache setting. Ignore stale
   // values persisted by older builds (which commonly pinned the pool to one worker).
   const geodesic={...base.geodesic,...(saved?.geodesic??{}),workerCount:base.geodesic.workerCount,cpuBudgetBytes:base.geodesic.cpuBudgetBytes};
-  return saved?{...base,...saved,preset,geodesic}: {...base,geodesic};
+  return saved?{...base,...saved,adaptiveQuality:current?Boolean(saved.adaptiveQuality):false,preset,geodesic}: {...base,geodesic};
  }catch{return createGraphicsSettings('high');}
 }
 /** Обчислює ближню та дальню площини так, щоб близький рельєф не відсікався near plane. */

@@ -10,7 +10,8 @@ const FACES:[[usize;3];20]=[
 [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
 [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
 fn normalize(v:Vec3)->Result<Vec3,String>{v.normalized()}
-// Keep subdivision midpoints in the affine face plane; barycentric_direction normalizes only sampled directions.\nfn midpoint(a:Vec3,b:Vec3)->Result<Vec3,String>{Ok(a.add(b).scale(0.5))}
+// Keep subdivision midpoints in the affine face plane; barycentric_direction normalizes only sampled directions.
+fn midpoint(a:Vec3,b:Vec3)->Result<Vec3,String>{Ok(a.add(b).scale(0.5))}
 fn vertices()->Result<[Vec3;12],String>{
  let raw=[(-1.0,PHI,0.0),(1.0,PHI,0.0),(-1.0,-PHI,0.0),(1.0,-PHI,0.0),(0.0,-1.0,PHI),(0.0,1.0,PHI),(0.0,-1.0,-PHI),(0.0,1.0,-PHI),(PHI,0.0,-1.0),(PHI,0.0,1.0),(-PHI,0.0,-1.0),(-PHI,0.0,1.0)];
  let mut out=[Vec3::new(0.0,0.0,0.0);12];for(i,(x,y,z))in raw.iter().enumerate(){out[i]=normalize(Vec3::new(*x,*y,*z))?;}Ok(out)

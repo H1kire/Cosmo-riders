@@ -29,23 +29,16 @@ test('geodesic LOD keeps coarse coverage for all twenty icosahedron faces', () =
   }
 });
 
-test('geodesic LOD retains a bounded amount of previously refined detail on the far side', () => {
+test('geodesic LOD preserves one complete full-sphere cover on every camera side', () => {
   const radius=6_371_000,roots=baseGeoTiles();
-  const frontRoot=roots.reduce((best,tile)=>{
-   const z=(tile.triangle.a[2]+tile.triangle.b[2]+tile.triangle.c[2])/3;
-   const bestZ=(best.triangle.a[2]+best.triangle.b[2]+best.triangle.c[2])/3;
-   return z>bestZ?tile:best;
-  },roots[0]);
-  const selection=selectGeodesicLod({
-   positionM:[0,0,-radius*3],forward:[0,0,1],
-   verticalFovRadians:Math.PI/3,viewportWidthPx:1600,viewportHeightPx:900
-  },{
-   planetRadiusM:radius,targetErrorPx:1000,maxDepth:10,maxTiles:256,
-   previousSplitKeys:new Set([frontRoot.id.key])
-  });
-  const retained=selection.tiles.filter(tile=>tile.id.face===frontRoot.id.face);
-  assert.equal(retained.length,4,'the old split must remain as four child faces after the camera turns away');
-  assert.ok(retained.every(tile=>tile.id.level===1));
-  assert.ok(selection.tiles.length<=256,'retained back-side detail must respect the global page budget');
-  assert.equal(new Set(selection.tiles.map(tile=>tile.id.face)).size,20);
+  const frontRoot=roots[0];
+  const camera={verticalFovRadians:Math.PI/3,viewportWidthPx:1600,viewportHeightPx:900};
+  const options={planetRadiusM:radius,targetErrorPx:2,maxDepth:10,maxTiles:256,previousSplitKeys:new Set([frontRoot.id.key])};
+  const nearSide=selectGeodesicLod({...camera,positionM:[0,0,radius*3],forward:[0,0,-1]},options);
+  const farSide=selectGeodesicLod({...camera,positionM:[0,0,-radius*3],forward:[0,0,1]},options);
+  const keys=(tiles:typeof nearSide.tiles)=>tiles.map(tile=>tile.id.key).sort();
+  assert.deepEqual(keys(farSide.tiles),keys(nearSide.tiles),'camera side must not alter the planetary tile cover');
+  assert.equal(new Set(nearSide.tiles.map(tile=>tile.id.face)).size,20);
+  assert.ok(nearSide.tiles.length<=256,'the fixed cover must respect the page budget');
+  assert.equal(nearSide.stats.culledHorizon,0);
 });

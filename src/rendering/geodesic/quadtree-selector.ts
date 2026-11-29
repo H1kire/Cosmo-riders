@@ -117,15 +117,18 @@ export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOp
  const visit=(tile:GeoTile)=>{
   stats.tested++;
   const geometry=tileGeometry(tile),center=geometry.center,angularRadius=geometry.angularRadius,visibility=isVisible(tile,camera,radius,center,angularRadius);
-  if(visibility==='frustum'){
-   // Keep a coarse leaf for this region instead of removing its surface coverage.
-   // It remains a valid fallback when the camera later rotates toward this face.
-   stats.culledFrustum++;selected.push(tile);stats.leaves++;stats.maxLevel=Math.max(stats.maxLevel,tile.id.level);return;
-  }
-  if(visibility==='horizon'){
-   // Horizon culling limits refinement, not planetary coverage. Back-side tiles
-   // stay in the complete icosphere leaf cover and are naturally depth-occluded.
-   stats.culledHorizon++;selected.push(tile);stats.leaves++;stats.maxLevel=Math.max(stats.maxLevel,tile.id.level);return;
+  if(visibility!=='visible'){
+   // Keep recently refined off-screen regions at their previous LOD instead of
+   // collapsing the whole back side to twenty root faces whenever the camera turns.
+   // Retention is capped to half the leaf budget so the newly visible hemisphere
+   // always keeps room to refine independently.
+   const previouslyRefined=options.previousSplitKeys?.has(tile.id.key)??false;
+   const retentionLimit=Math.max(20,Math.floor(maxTiles*.5));
+   if(previouslyRefined&&tile.id.level<maxDepth&&leafBudget+3<=retentionLimit){
+    stats.split++;leafBudget+=3;for(const child of childrenOf(tile))visit(child);return;
+   }
+   if(visibility==='frustum')stats.culledFrustum++;else stats.culledHorizon++;
+   selected.push(tile);stats.leaves++;stats.maxLevel=Math.max(stats.maxLevel,tile.id.level);return;
   }
   const surfaceDistance=Math.max(1,Math.hypot(camera.positionM[0]-center[0]*radius,camera.positionM[1]-center[1]*radius,camera.positionM[2]-center[2]*radius));
   const sagitta=radius*geometry.sagittaFactor;

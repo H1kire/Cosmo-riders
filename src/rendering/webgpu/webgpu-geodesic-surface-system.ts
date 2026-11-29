@@ -37,7 +37,6 @@ interface PlanetTopology {
   lastStats: GeodesicLodStats | null;
   lastSelection: { readonly tiles: readonly GeoTile[]; readonly stats: GeodesicLodStats } | null;
   lastSelectionCamera: Vec3 | null;
-  lastSelectionForward: Vec3 | null;
   lastSelectionAt: number;
   lastSelectionFov: number;
   lastSelectionWidth: number;
@@ -266,16 +265,14 @@ export class WebGPUGeodesicSurfaceSystem {
     const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
     const selectionTime = clockNow();
     const previousCamera = topology.lastSelectionCamera;
-    const previousForward = topology.lastSelectionForward;
     const movementLimit = Math.max(profile.meanRadiusM * 0.0015, cameraDistance * 0.00025);
     const moved = !previousCamera || Math.hypot(
       localCamera[0] - previousCamera[0],
       localCamera[1] - previousCamera[1],
       localCamera[2] - previousCamera[2]
     ) > movementLimit;
-    const rotated = !previousForward || dot(localForward, previousForward) < 0.99998;
     const selectionStale = selectionTime - topology.lastSelectionAt >= 120;
-    const selectionChanged = moved || rotated || selectionStale ||
+    const selectionChanged = moved || selectionStale ||
       topology.lastSelectionFov !== verticalFovRadians ||
       topology.lastSelectionWidth !== viewportWidthPx ||
       topology.lastSelectionHeight !== viewportHeightPx ||
@@ -298,7 +295,6 @@ export class WebGPUGeodesicSurfaceSystem {
       });
       topology.lastSelection = selection;
       topology.lastSelectionCamera = [...localCamera];
-      topology.lastSelectionForward = [...localForward];
       topology.lastSelectionAt = selectionTime;
       topology.lastSelectionFov = verticalFovRadians;
       topology.lastSelectionWidth = viewportWidthPx;
@@ -621,7 +617,6 @@ export class WebGPUGeodesicSurfaceSystem {
         lastStats: null,
         lastSelection: null,
         lastSelectionCamera: null,
-        lastSelectionForward: null,
         lastSelectionAt: 0,
         lastSelectionFov: 0,
         lastSelectionWidth: 0,

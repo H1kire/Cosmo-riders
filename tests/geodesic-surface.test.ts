@@ -114,7 +114,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,6);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,7);
 });
 
 
@@ -297,7 +297,7 @@ test('parent and child height pages stay close at stitched shared-edge vertices'
 test('geodesic profiles version the expanded generator and keep vegetation opt-in',()=>{
  const barren=createGeologicalProfile(earth as never);
  const living=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:true}} as never);
- assert.equal(barren.algorithmVersion,6);
+ assert.equal(barren.algorithmVersion,7);
  assert.equal(barren.lifeEnabled,false);
  assert.equal(living.lifeEnabled,true);
 });

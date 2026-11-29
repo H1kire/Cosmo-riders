@@ -40,7 +40,7 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.doesNotMatch(solar, /GeodesicPlanetRenderer/);
   assert.doesNotMatch(solar, /g\.drawElements|g\.useProgram/);
   assert.match(solar, /webgpuBodies\.push\(\{id:body\.id,model/);
-  assert.match(solar, /webgpuOrbits\.push\(\{id:body\.id,points:path/);
+  assert.match(solar, /webgpuOrbits\.push\(\{id:body\.id,points:ribbon/);
   assert.match(solar, /webgpuBackend\.render\(\{viewProjection:vp,bodies:webgpuBodies,orbits:this\.webgpuOrbits/);
   assert.match(backend, /requestAdapter/);
   assert.match(backend, /requestDevice/);

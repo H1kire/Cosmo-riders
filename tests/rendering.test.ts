@@ -143,7 +143,7 @@ test('solar lighting system preserves the primary star and supports additional p
  assert.equal(lighting.getSources().length,2);
 });
 
-import { selectMeshLod, planetaryOrbitOpacity, planetaryLabelOpacity, projectedOrbitRadius } from '../src/rendering/quality/render-lod.ts';
+import { selectMeshLod, planetaryOrbitOpacity, planetaryLabelOpacity, projectedOrbitRadius, heliocentricVisibility, satelliteDetailVisibility, buildOrbitRibbon } from '../src/rendering/quality/render-lod.ts';
 
 test('screen-space mesh LOD increases detail only when projected size requires it',()=>{
  assert.equal(selectMeshLod(8,3),0);
@@ -277,4 +277,17 @@ test('orbit path resampling interpolates source vertices instead of duplicating 
  assert.ok(source.includes('sourcePosition=i*sourceSegments/segments'));
  assert.ok(source.includes('source[a]+(source[b]-source[a])*blend'));
  assert.ok(!source.includes('Math.round(i*sourceSegments/segments)'));
+});
+
+
+test('heliocentric labels and orbits fade in at the 0.2 AU system-map threshold',()=>{
+ assert.equal(heliocentricVisibility(0.15),0);assert.ok(heliocentricVisibility(0.18)>0&&heliocentricVisibility(0.18)<1);
+ assert.equal(heliocentricVisibility(0.2),1);assert.equal(heliocentricVisibility(0.25),1);
+});
+test('satellite detail fades in at 0.004 AU',()=>{
+ assert.equal(satelliteDetailVisibility(0.003),0);assert.ok(satelliteDetailVisibility(0.0036)>0&&satelliteDetailVisibility(0.0036)<1);assert.equal(satelliteDetailVisibility(0.004),1);
+});
+test('orbit ribbon expands a closed centreline into finite triangle geometry',()=>{
+ const circle=new Float32Array(27);for(let i=0;i<9;i++){const a=i/8*Math.PI*2;circle[i*3]=Math.cos(a)*0.01;circle[i*3+1]=Math.sin(a)*0.01;}
+ const ribbon=buildOrbitRibbon(circle,[0,0,0],[0,0,0.1],1080,1.7);assert.equal(ribbon.length,8*6*3);assert.ok(ribbon.every(Number.isFinite));
 });

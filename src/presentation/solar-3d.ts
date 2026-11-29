@@ -4,7 +4,7 @@ import { AtmosphereSystem } from '../rendering/atmosphere/atmosphere-system.ts';
 import { CloudSystem, type CloudLayer } from '../rendering/atmosphere/cloud-system.ts';
 import { createGraphicsSettings, type GraphicsSettings } from '../rendering/quality/quality-settings.ts';
 import { AdaptiveQuality } from '../rendering/quality/adaptive-quality.ts';
-import { selectMeshLod, planetaryOrbitOpacity, planetaryLabelOpacity, projectedOrbitRadius } from '../rendering/quality/render-lod.ts';
+import { selectMeshLod, planetaryOrbitOpacity, planetaryLabelOpacity, projectedOrbitRadius, heliocentricVisibility, satelliteDetailVisibility, buildOrbitRibbon } from '../rendering/quality/render-lod.ts';
 import { calculateEclipse } from '../rendering/lighting/eclipse-system.ts';
 import { createGeologicalProfile, surfaceSeedForId } from '../rendering/geodesic/surface-profile.ts';
 import { WebGPUBackend, summarizeFrameTimes, type WebGPUBodyDraw } from '../rendering/webgpu/webgpu-backend.ts';
@@ -463,36 +463,35 @@ export class Solar3DView{
   if(!body.parentId||!body.orbitalElements)return;
   const parent=world.bodies.get(body.parentId),parentState=states.get(body.parentId);if(!parent||!parentState)return;
   const parentPosition=mapper(parent,parentState.position),parentDistance=Math.hypot(parentPosition[0]-eye[0],parentPosition[1]-eye[1],parentPosition[2]-eye[2]);
-  opacity*=planetaryOrbitOpacity(bodyDistance,body.meanRadiusM/AU);
+  const heliocentric=body.parentId==='sun',focusedPlanetMoon=this.focusId===body.parentId,focusedSatellite=this.focusId===body.id&&!heliocentric;
+  if(heliocentric){opacity*=heliocentricVisibility(bodyDistance);opacity*=planetaryOrbitOpacity(bodyDistance,body.meanRadiusM/AU);}
+  else if(!focusedPlanetMoon&&!focusedSatellite)return;
+  else if(focusedSatellite)opacity*=satelliteDetailVisibility(bodyDistance);
   const projected=projectedOrbitRadius(body.orbitalElements.semiMajorAxisM/AU,viewportHeight,parentDistance);
   let orbitVisible=this.orbitVisibilityStates.get(body.id)??projected>.08;
   if(orbitVisible?projected<.02:projected>.08)orbitVisible=!orbitVisible;
   this.orbitVisibilityStates.set(body.id,orbitVisible);if(!orbitVisible)return;
-  const visibility=Math.max(0,Math.min(1,(projected-.035)/.36));
-  const smoothVisibility=visibility*visibility*(3-2*visibility);
+  const visibility=Math.max(0,Math.min(1,(projected-.035)/.36)),smoothVisibility=visibility*visibility*(3-2*visibility);
   opacity*=smoothVisibility;if(opacity<=0.001)return;
   const elements=body.orbitalElements;
-  const targetSegments=Math.ceil(Math.max(128,Math.min(1024,128+projected*.8+elements.eccentricity*320))/32)*32;
-  let segments=this.orbitSegmentCounts.get(body.id)??128;
+  const targetSegments=Math.ceil(Math.max(256,Math.min(2048,256+projected*1.1+elements.eccentricity*640))/32)*32;
+  let segments=this.orbitSegmentCounts.get(body.id)??256;
   if(targetSegments>segments*1.2||targetSegments<segments*.55){segments=targetSegments;this.orbitSegmentCounts.set(body.id,segments);}
   if(typeof world.ensureOrbitPath==='function')void world.ensureOrbitPath(body.id,segments).catch(error=>{this.orbitPathErrors??=new Map();this.orbitPathErrors.set(body.id,error instanceof Error?error.message:String(error));});
-  const source=world.orbitPaths?.get(body.id);
-  if(!source||source.length<6)return;
-  let path=this.orbitCache.get(body.id);
-  const sourceChanged=this.orbitSourceRefs.get(body.id)!==source;
+  const source=world.orbitPaths?.get(body.id);if(!source||source.length<6)return;
+  let path=this.orbitCache.get(body.id);const sourceChanged=this.orbitSourceRefs.get(body.id)!==source;
   if(!path||path.length!==(segments+1)*3||sourceChanged){
    const sourceSegments=source.length/3-1;path=new Float32Array((segments+1)*3);
    for(let i=0;i<=segments;i++){
     const sourcePosition=i*sourceSegments/segments,lower=Math.floor(sourcePosition),upper=Math.min(sourceSegments,lower+1),blend=sourcePosition-lower;
     const a=lower*3,b=upper*3,o=i*3;
-    path[o]=(source[a]+(source[b]-source[a])*blend)/AU;
-    path[o+1]=(source[a+2]+(source[b+2]-source[a+2])*blend)/AU;
-    path[o+2]=(source[a+1]+(source[b+1]-source[a+1])*blend)/AU;
+    path[o]=(source[a]+(source[b]-source[a])*blend)/AU;path[o+1]=(source[a+2]+(source[b+2]-source[a+2])*blend)/AU;path[o+2]=(source[a+1]+(source[b+1]-source[a+1])*blend)/AU;
    }
    this.orbitCache.set(body.id,path);this.orbitSourceRefs.set(body.id,source);
   }
-  const model=[1,0,0,0,0,1,0,0,0,0,1,0,(parentState.position.x-renderOrigin.x)/AU,(parentState.position.z-renderOrigin.z)/AU,(parentState.position.y-renderOrigin.y)/AU,1];
-  this.webgpuOrbits.push({id:body.id,points:path,model,color:body.id==='earth'?[.32,.58,.9]:[.18,.28,.42],opacity:.62*opacity});
+  const parentRenderPosition=[(parentState.position.x-renderOrigin.x)/AU,(parentState.position.z-renderOrigin.z)/AU,(parentState.position.y-renderOrigin.y)/AU] as const;
+  const ribbon=buildOrbitRibbon(path,parentRenderPosition,eye,viewportHeight,1.7),identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+  this.webgpuOrbits.push({id:body.id,points:ribbon,model:identity,color:body.id==='earth'?[.32,.58,.9]:[.18,.28,.42],opacity:.68*opacity});
  }
  render(world,states,timeSeconds,vesselState=null){
   const frameStarted=performance.now();
@@ -583,11 +582,16 @@ export class Solar3DView{
    if(screen&&screen.z>=0&&screen.z<=1&&screen.x>=-20&&screen.x<=w/dpr+20&&screen.y>=-20&&screen.y<=h/dpr+20)this.projected.push([body.id,{...screen,world:p,radius,projectedRadius:px,viewDistance,labelOpacity:planetaryLabelOpacity(viewDistance,radius)}]);
   }
   // Корабль временно исключён из сцены: активна только Солнечная система.
-  const labelCandidates=this.projected.filter(([id])=>Boolean(world.bodies.get(id))).sort((a,b)=>Number(Boolean(world.bodies.get(b[0])?.parentId===null))-Number(Boolean(world.bodies.get(a[0])?.parentId===null))+(b[1].projectedRadius??0)-(a[1].projectedRadius??0));
+  const labelCandidates=this.projected.filter(([id,p])=>{
+   const body=world.bodies.get(id);if(!body)return false;
+   if(body.parentId===null||body.parentId===undefined)return true;
+   if(body.parentId==='sun')return p.viewDistance>=0.16;
+   return this.focusId===body.parentId&&p.viewDistance>=0.0032;
+  }).sort((a,b)=>Number(Boolean(world.bodies.get(b[0])?.parentId===null))-Number(Boolean(world.bodies.get(a[0])?.parentId===null))+(b[1].projectedRadius??0)-(a[1].projectedRadius??0));
   const occupied=[] as {left:number;top:number;right:number;bottom:number}[];
   const offsets=[[12,-13],[12,5],[-12,-13],[-12,5],[0,-23],[0,15]];
   const visibleLabels=new Set<string>();
-  for(const [id,p] of labelCandidates){const body=world.bodies.get(id);if(!body)continue;let node=this.labelNodes.get(id);if(!node){node=document.createElement('span');node.className='body-label';this.labels.append(node);this.labelNodes.set(id,node);}node.textContent=body.name;const width=Math.max(34,body.name.length*6.4),height=14;let chosen=null;for(const [dx,dy] of offsets){const left=p.x+dx-(dx<0?width:0),top=p.y+dy,rect={left:left-4,top:top-3,right:left+width+4,bottom:top+height+3};if(rect.left<4||rect.top<4||rect.right>w/dpr-4||rect.bottom>h/dpr-4)continue;if(occupied.every(other=>rect.right<other.left||rect.left>other.right||rect.bottom<other.top||rect.top>other.bottom)){chosen=[left,top];occupied.push(rect);break;}}const labelOpacity=p.labelOpacity??1;if(chosen&&labelOpacity>0.005){node.hidden=false;node.style.opacity=String(labelOpacity);node.style.transform='translate3d('+Math.round(chosen[0])+'px,'+Math.round(chosen[1])+'px,0)';visibleLabels.add(id);}else node.hidden=true;}
+  for(const [id,p] of labelCandidates){const body=world.bodies.get(id);if(!body)continue;let node=this.labelNodes.get(id);if(!node){node=document.createElement('span');node.className='body-label';this.labels.append(node);this.labelNodes.set(id,node);}node.textContent=body.name;const width=Math.max(34,body.name.length*6.4),height=14;let chosen=null;for(const [dx,dy] of offsets){const left=p.x+dx-(dx<0?width:0),top=p.y+dy,rect={left:left-4,top:top-3,right:left+width+4,bottom:top+height+3};if(rect.left<4||rect.top<4||rect.right>w/dpr-4||rect.bottom>h/dpr-4)continue;if(occupied.every(other=>rect.right<other.left||rect.left>other.right||rect.bottom<other.top||rect.top>other.bottom)){chosen=[left,top];occupied.push(rect);break;}}const labelOpacity=body.parentId==='sun'?heliocentricVisibility(p.viewDistance):body.parentId?satelliteDetailVisibility(p.viewDistance):1;if(chosen&&labelOpacity>0.005){node.hidden=false;node.style.opacity=String(labelOpacity);node.style.transform='translate3d('+Math.round(chosen[0])+'px,'+Math.round(chosen[1])+'px,0)';visibleLabels.add(id);}else node.hidden=true;}
   for(const [id,node] of this.labelNodes)if(!visibleLabels.has(id))node.hidden=true;
   const sunScreen=this.project(vp,sunRenderPosition,w/dpr,h/dpr);
   let sunVisible=Boolean(sunScreen&&sunScreen.z>=0&&sunScreen.z<=1&&sunScreen.x>=0&&sunScreen.x<=w/dpr&&sunScreen.y>=0&&sunScreen.y<=h/dpr);

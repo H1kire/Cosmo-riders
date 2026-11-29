@@ -23,3 +23,36 @@ export function planetaryLabelOpacity(cameraDistance:number,bodyRadius:number):n
   if(!Number.isFinite(cameraDistance)||!Number.isFinite(bodyRadius)||bodyRadius<=0)return 1;
   return planetaryOrbitOpacity(cameraDistance,bodyRadius);
 }
+
+
+/** Smoothly introduces heliocentric labels and orbits at the system-map distance. */
+export function heliocentricVisibility(distanceAU: number): number {
+ if(!Number.isFinite(distanceAU))return 0;
+ const t=Math.max(0,Math.min(1,(distanceAU-0.16)/0.04));return t*t*(3-2*t);
+}
+/** Satellite detail becomes available at 0.004 AU from the satellite. */
+export function satelliteDetailVisibility(distanceAU: number): number {
+ if(!Number.isFinite(distanceAU))return 0;
+ const t=Math.max(0,Math.min(1,(distanceAU-0.0032)/0.0008));return t*t*(3-2*t);
+}
+/** Expands an orbit centreline into camera-facing triangles for stable MSAA lines. */
+export function buildOrbitRibbon(centerline:Float32Array,parentPosition:readonly [number,number,number],eye:readonly [number,number,number],viewportHeight:number,widthPixels=1.7):Float32Array {
+ const count=Math.floor(centerline.length/3);if(count<2||!Number.isFinite(viewportHeight)||viewportHeight<=0)return new Float32Array(0);
+ const centers=new Float64Array(count*3),sides=new Float64Array(count*3),halfWidths=new Float64Array(count);
+ for(let i=0;i<count;i++){centers[i*3]=parentPosition[0]+centerline[i*3];centers[i*3+1]=parentPosition[1]+centerline[i*3+1];centers[i*3+2]=parentPosition[2]+centerline[i*3+2];}
+ const norm=(v:readonly number[]):[number,number,number]=>{const n=Math.hypot(v[0],v[1],v[2]);return n>1e-15?[v[0]/n,v[1]/n,v[2]/n]:[1,0,0];};
+ let previousSide:[number,number,number]|null=null;
+ for(let i=0;i<count;i++){
+  const prev=(i-1+count)%count,next=(i+1)%count;
+  const tangent=norm([centers[next*3]-centers[prev*3],centers[next*3+1]-centers[prev*3+1],centers[next*3+2]-centers[prev*3+2]]);
+  const view=[eye[0]-centers[i*3],eye[1]-centers[i*3+1],eye[2]-centers[i*3+2]];
+  let side=norm([tangent[1]*view[2]-tangent[2]*view[1],tangent[2]*view[0]-tangent[0]*view[2],tangent[0]*view[1]-tangent[1]*view[0]]);
+  if(previousSide&&side[0]*previousSide[0]+side[1]*previousSide[1]+side[2]*previousSide[2]<0)side=[-side[0],-side[1],-side[2]];
+  previousSide=side;sides.set(side,i*3);
+  halfWidths[i]=Math.max(1e-9,Math.hypot(...view))*2*Math.tan(Math.PI/6)*(widthPixels*.5)/viewportHeight;
+ }
+ const out=new Float32Array((count-1)*18);let offset=0;
+ const write=(i:number,sign:number)=>{const w=halfWidths[i]*sign;out[offset++]=centers[i*3]+sides[i*3]*w;out[offset++]=centers[i*3+1]+sides[i*3+1]*w;out[offset++]=centers[i*3+2]+sides[i*3+2]*w;};
+ for(let i=0;i<count-1;i++){const j=i+1;write(i,1);write(i,-1);write(j,1);write(j,1);write(i,-1);write(j,-1);}
+ return out;
+}

@@ -4,9 +4,9 @@ import type { QualityLevel } from '../core/render-types.ts';
 // CPU budgets are soft ceilings: memory is used only for restored/generated pages, never pre-allocated.
 export interface GeodesicQualitySettings {pageResolution:number;meshResolution:number;gpuBudgetBytes:number;cpuBudgetBytes:number;workerCount:number;uploadsPerFrame:number;}
 export const GEODESIC_QUALITY_PRESETS:Readonly<Record<QualityLevel,GeodesicQualitySettings>>=Object.freeze({
- low:{pageResolution:64,meshResolution:32,gpuBudgetBytes:8*1024*1024,cpuBudgetBytes:128*1024*1024,workerCount:1,uploadsPerFrame:2},
- medium:{pageResolution:96,meshResolution:48,gpuBudgetBytes:16*1024*1024,cpuBudgetBytes:256*1024*1024,workerCount:1,uploadsPerFrame:3},
- high:{pageResolution:128,meshResolution:64,gpuBudgetBytes:32*1024*1024,cpuBudgetBytes:512*1024*1024,workerCount:2,uploadsPerFrame:6},
+ low:{pageResolution:64,meshResolution:32,gpuBudgetBytes:8*1024*1024,cpuBudgetBytes:128*1024*1024,workerCount:3,uploadsPerFrame:2},
+ medium:{pageResolution:96,meshResolution:48,gpuBudgetBytes:16*1024*1024,cpuBudgetBytes:256*1024*1024,workerCount:3,uploadsPerFrame:3},
+ high:{pageResolution:128,meshResolution:64,gpuBudgetBytes:32*1024*1024,cpuBudgetBytes:512*1024*1024,workerCount:3,uploadsPerFrame:6},
  ultra:{pageResolution:160,meshResolution:64,gpuBudgetBytes:48*1024*1024,cpuBudgetBytes:8*1024*1024*1024,workerCount:3,uploadsPerFrame:8}
 });
 export interface GraphicsSettings {

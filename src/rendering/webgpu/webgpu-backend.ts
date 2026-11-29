@@ -1051,6 +1051,9 @@ export class WebGPUBackend {
   private async reconfigureMsaa(requested: 1 | 4): Promise<void> {
     if (this.disposed || this.state !== 'ready') return;
     this.state = 'initializing';
+    // MSAA rebuilds pipelines and render targets, not procedural CPU surface data.
+    // Transfer the manager so adaptive-quality changes do not trigger full texture regeneration.
+    this.retainedSurfaceManager=this.geodesicSystem?.releaseManagerForRecovery()??this.retainedSurfaceManager;
     this.disposeGpuResources();
     this.msaaSamples = requested;
     try {
@@ -1075,6 +1078,7 @@ export class WebGPUBackend {
           this.error = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
         }
       } else this.error = message;
+      this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
       this.state = 'failed';
     }
   }

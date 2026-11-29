@@ -68,6 +68,7 @@ const clockNow = () => typeof performance !== 'undefined' ? performance.now() : 
 /** WebGPU geodesic renderer with screen-error Quadtree LOD, 2:1 balancing and edge stitching. */
 export class WebGPUGeodesicSurfaceSystem {
   private readonly manager: VirtualSurfaceManager;
+  private ownsManager = true;
   private readonly pages: WebGPUSurfacePageCache;
   private readonly residency = new GeodesicSurfaceResidencyManager();
   private readonly runtimes = new Map<string, WebGPUSurfaceRuntime>();
@@ -101,9 +102,23 @@ export class WebGPUGeodesicSurfaceSystem {
   private frameErrors=0;
   private lastFrameError:string|null=null;
 
-  constructor(private readonly device: any, private readonly settings: WebGPUGeodesicSurfaceSettings, private readonly sampleCount: 1 | 4 = 1) {
-    this.manager = new VirtualSurfaceManager({ cpuBudgetBytes: settings.cpuBudgetBytes, workerCount: settings.workerCount });
+  constructor(
+    private readonly device: any,
+    private readonly settings: WebGPUGeodesicSurfaceSettings,
+    private readonly sampleCount: 1 | 4 = 1,
+    sharedManager?: VirtualSurfaceManager
+  ) {
+    // The CPU manager and its IndexedDB-backed pages do not depend on a GPU device.
+    // A recovered backend can transfer the manager into the replacement surface system.
+    this.manager = sharedManager ?? new VirtualSurfaceManager({ cpuBudgetBytes: settings.cpuBudgetBytes, workerCount: settings.workerCount });
     this.pages = new WebGPUSurfacePageCache(device, settings.pageResolution, 2, settings.gpuBudgetBytes, Math.min(MAX_PAGE_LAYERS, settings.maxPages ?? MAX_PAGE_LAYERS));
+  }
+
+  /** Transfers the CPU cache/worker pool to a replacement system during WebGPU device recovery. */
+  releaseManagerForRecovery(): VirtualSurfaceManager {
+    if (this.disposed) throw new Error('Cannot transfer a disposed geodesic surface system.');
+    this.ownsManager = false;
+    return this.manager;
   }
 
   initializeStep(): void {
@@ -587,7 +602,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.residency.clear();
     this.renderer?.dispose();
     this.renderer = null;
-    this.manager.dispose();
+    if (this.ownsManager) this.manager.dispose();
     this.pages.dispose();
     this.pendingMeshes.clear();
     this.desiredMeshes.clear();

@@ -5,7 +5,7 @@ const preset=$<HTMLSelectElement>('graphics-preset');
 const backend=$<HTMLSelectElement>('graphics-backend');
 const status=$<HTMLElement>('graphics-status');
 const diagnostics=$<HTMLElement>('graphics-diagnostics');
-const copyDiagnostics=$<HTMLButtonElement>('graphics-copy-diagnostics');
+const copyDiagnostics=[$<HTMLButtonElement>('graphics-copy-diagnostics'),$<HTMLButtonElement>('graphics-copy-diagnostics-top')].filter((button):button is HTMLButtonElement=>button!==null);
 const copyStatus=$<HTMLElement>('graphics-copy-status');
 const controls:Record<string,HTMLInputElement|null>={adaptiveQuality:$<HTMLInputElement>('gfx-adaptive-quality'),shadows:$<HTMLInputElement>('gfx-shadows'),atmosphere:$<HTMLInputElement>('gfx-atmosphere'),clouds:$<HTMLInputElement>('gfx-clouds'),bloom:$<HTMLInputElement>('gfx-bloom'),glare:$<HTMLInputElement>('gfx-glare'),lensFlare:$<HTMLInputElement>('gfx-lens-flare'),hdr:$<HTMLInputElement>('gfx-hdr')};
 const renderScale=$<HTMLSelectElement>('gfx-render-scale');
@@ -13,8 +13,9 @@ const msaaSamples=$<HTMLSelectElement>('gfx-msaa-samples');
 const atmosphereSamples=$<HTMLSelectElement>('gfx-atmosphere-samples');
 const cloudDetail=$<HTMLSelectElement>('gfx-cloud-detail');
 const uploadsPerFrame=$<HTMLSelectElement>('gfx-uploads-per-frame');
-const STORAGE_KEY='cosmo-riders.graphics.v1';
-function load():GraphicsSettings{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const saved=JSON.parse(raw) as Partial<GraphicsSettings>;const preset=saved.preset??'high';const base=createGraphicsSettings(preset);return{...base,...saved,preset,geodesic:{...base.geodesic,...(saved.geodesic??{}),cpuBudgetBytes:base.geodesic.cpuBudgetBytes}};}}catch{}return createGraphicsSettings('high');}
+const STORAGE_KEY='cosmo-riders.graphics.v2';
+const LEGACY_STORAGE_KEY='cosmo-riders.graphics.v1';
+function load():GraphicsSettings{try{const current=localStorage.getItem(STORAGE_KEY),legacy=current?null:localStorage.getItem(LEGACY_STORAGE_KEY),raw=current??legacy;if(raw){const saved=JSON.parse(raw) as Partial<GraphicsSettings>;const preset=saved.preset??'high';const base=createGraphicsSettings(preset);return{...base,...saved,adaptiveQuality:current?Boolean(saved.adaptiveQuality):false,preset,geodesic:{...base.geodesic,...(saved.geodesic??{}),cpuBudgetBytes:base.geodesic.cpuBudgetBytes}};}}catch{}return createGraphicsSettings('high');}
 let settings=load();
 function sync(){if(preset)preset.value=settings.preset;if(backend){backend.value='webgpu';backend.disabled=true;}for(const [key,input]of Object.entries(controls))if(input)input.checked=Boolean(settings[key as keyof GraphicsSettings]);if(renderScale)renderScale.value=String(settings.renderScale);if(msaaSamples)msaaSamples.value=String(settings.msaaSamples>=4?4:1);if(atmosphereSamples)atmosphereSamples.value=String(settings.atmosphereSamples);if(cloudDetail)cloudDetail.value=String(settings.cloudDetail);if(uploadsPerFrame)uploadsPerFrame.value=String(settings.geodesic.uploadsPerFrame);}
 async function copyGraphicsDiagnostics(){
@@ -32,7 +33,7 @@ async function copyGraphicsDiagnostics(){
   if(copyStatus)copyStatus.textContent='Не удалось скопировать: разреши доступ к буферу обмена';
  }
 }
-copyDiagnostics?.addEventListener('click',()=>{void copyGraphicsDiagnostics();});
+for(const button of copyDiagnostics)button.addEventListener('click',()=>{void copyGraphicsDiagnostics();});
 function publish(){localStorage.setItem(STORAGE_KEY,JSON.stringify(settings));window.dispatchEvent(new CustomEvent<GraphicsSettings>('graphics-settings-change',{detail:{...settings}}));if(status)status.textContent='Профиль применён: масштаб сцены, качество атмосферы и облаков, лимит загрузки геодезических страниц и постобработка переданы активному WebGPU renderer.';}
 preset?.addEventListener('change',()=>{settings=createGraphicsSettings(preset.value as QualityLevel);sync();publish();});
 for(const [key,input]of Object.entries(controls))input?.addEventListener('change',()=>{(settings as unknown as Record<string,unknown>)[key]=input.checked;publish();});

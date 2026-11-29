@@ -19,7 +19,7 @@ const profile: SurfaceProfile = {
   bodyId: 'test-planet', seed: 1234, kind: 'rocky', massKg: 5.9e24, meanRadiusM: 6.3e6,
   gravityMS2: 9.8, temperatureK: 280, pressurePa: 100000, waterFraction: 0.2, iceFraction: 0.05,
   ironFraction: 0.3, silicateFraction: 0.6, volatileFraction: 0.03, sulfurFraction: 0.01,
-  tectonicActivity: 0.4, volcanicActivity: 0.2, erosion: 0.3, age: 0.5,
+  tectonicActivity: 0.4, volcanicActivity: 0.2, erosion: 0.3, age: 0.5, lifeEnabled: false,
   rotationPeriodSeconds: 86400, algorithmVersion: 2
 };
 function makeTile(request: SurfaceTileRequest): SurfaceTileData {
@@ -31,7 +31,7 @@ function makeTile(request: SurfaceTileRequest): SurfaceTileData {
       pressurePa: profile.pressurePa, waterFraction: profile.waterFraction, iceFraction: profile.iceFraction,
       ironFraction: profile.ironFraction, silicateFraction: profile.silicateFraction, volatileFraction: profile.volatileFraction,
       sulfurFraction: profile.sulfurFraction, tectonicActivity: profile.tectonicActivity, volcanicActivity: profile.volcanicActivity,
-      erosion: profile.erosion, age: profile.age, rotationPeriodSeconds: profile.rotationPeriodSeconds, algorithmVersion: profile.algorithmVersion
+      erosion: profile.erosion, age: profile.age, lifeEnabled: profile.lifeEnabled, rotationPeriodSeconds: profile.rotationPeriodSeconds, algorithmVersion: profile.algorithmVersion
     }, tile: { face: request.tile.face, path: request.tile.path, level: request.tile.level },
     resolution: request.resolution, gutter: request.gutter ?? 2 }),
     resolution: request.resolution, gutter: request.gutter!,

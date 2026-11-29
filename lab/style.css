@@ -107,3 +107,5 @@
 .engine-control input[type=number]{grid-column:2;width:76px;background:#0c1725;border:1px solid #31465e;border-radius:5px;color:#e4efff;padding:5px}
 .engine-button.active{border-color:#70b7ff;color:#d9edff;background:#17304a}
 .engine-button:disabled{opacity:.45;cursor:not-allowed}
+
+.topbar .diagnostics-copy{flex:0 0 auto;min-height:32px;padding:6px 10px;font-size:10px;white-space:nowrap}.topbar{gap:12px}

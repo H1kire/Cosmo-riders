@@ -301,3 +301,9 @@ test('geodesic profiles version the expanded generator and keep vegetation opt-i
  assert.equal(barren.lifeEnabled,false);
  assert.equal(living.lifeEnabled,true);
 });
+
+test('life biome metadata participates in geodesic surface page cache identity',()=>{
+ const request={planetId:'earth',seed:profile.seed,tile:tileId(0),resolution:32,gutter:1,profile};
+ const lifeProfile={...profile,lifeEnabled:true};
+ assert.notEqual(surfaceTileKey(request),surfaceTileKey({...request,profile:lifeProfile}));
+});

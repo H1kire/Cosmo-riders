@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stableSeed,fbm3,fbmPerlin3,ridged3,worley3,domainWarp3 } from '../src/rendering/procedural-surface/noise.ts';
-import { createSurfaceProfile,sampleSurface,generateSurfaceCubeMaps,surfaceResolutionForProjectedRadius,cubeFaceDirection,surfaceProfileKey } from '../src/rendering/procedural-surface/surface-generator.ts';
+import { createSurfaceProfile,sampleSurface,generateSurfaceCubeMaps,surfaceResolutionForProjectedRadius,resolveSurfaceMapResolution,MAX_SURFACE_MAP_RESOLUTION,cubeFaceDirection,surfaceProfileKey } from '../src/rendering/procedural-surface/surface-generator.ts';
 import { SurfaceMapCache } from '../src/rendering/procedural-surface/surface-map-cache.ts';
 import { CelestialBody } from '../src/physics/celestial-body.ts';
 
@@ -67,6 +67,14 @@ test('unknown worlds infer dense atmospheres and accept explicit composition ove
  assert.equal(titanLike.class,'dense-atmosphere');
  const seeded=createSurfaceProfile({...bodies.earth,surfaceSeed:12345});
  assert.equal(seeded.seed,12345);
+});
+test('procedural surface maps enforce a hard 2k resolution ceiling',()=>{
+ assert.equal(MAX_SURFACE_MAP_RESOLUTION,2048);
+ assert.equal(resolveSurfaceMapResolution(2048),2048);
+ assert.equal(resolveSurfaceMapResolution(4096),2048);
+ assert.equal(resolveSurfaceMapResolution(8192),2048);
+ assert.throws(()=>resolveSurfaceMapResolution(7),/at least 8/);
+ assert.throws(()=>resolveSurfaceMapResolution(1024.5),/integer/);
 });
 test('cube-sphere maps expose independent PBR channels and are deterministic',async()=>{
  const profile=createSurfaceProfile(bodies.earth),a=await generateSurfaceCubeMaps(profile,8),b=await generateSurfaceCubeMaps(profile,8);

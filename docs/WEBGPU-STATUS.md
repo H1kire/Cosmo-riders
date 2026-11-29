@@ -146,3 +146,6 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 - The inner coverage sphere no longer assumes a universal 0.99 radius scale or a universal 0.3% relief cap.
 - Its radius is derived from the exact per-body negative displacement envelope exported by the surface generator. This keeps the safety shell behind all generated valleys, including small irregular moons such as Phobos and Deimos.
 - The fallback remains a diagnostic safety net, not a substitute for fixing any topology or depth defect.
+
+
+- Added numerical page-sampling seam tests: all thirty icosahedron root edges are sampled from both faces, and a fine-child/coarse-parent boundary is compared at matching sample positions. This verifies the square-page ↔ triangular-face UV contract numerically, not only by testing a local UV round-trip.

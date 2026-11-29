@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { baseGeoTiles, buildTileDirections, childrenOf, resolveGeoTile, tileId, tileDirectionVertexCount, ICOSAHEDRON_ADJACENCY, ICOSAHEDRON_FACE_INDICES, type Vec3 } from '../src/rendering/geodesic/icosphere.ts';
-import { generateSurfaceTile, squareToTriangleBarycentric, triangleToSquareUv, surfaceTileKey, surfaceHeightEnvelope, type SurfaceProfile, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
+import { generateSurfaceTile, squareToTriangleBarycentric, triangleToSquareUv, surfacePageSampleDirection, surfaceTileKey, surfaceHeightEnvelope, type SurfaceProfile, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
 import { SurfaceTileWorkerPool } from '../src/rendering/geodesic/surface-worker-pool.ts';
 import { findTileNeighbors } from '../src/rendering/geodesic/tile-neighbors.ts';
 import { balanceGeodesicTiles } from '../src/rendering/geodesic/quadtree-balancer.ts';
@@ -792,4 +792,45 @@ test('surface generator exposes its true physical relief envelope for coverage o
  assert.deepEqual(earth,{minHeightM:-11000,maxHeightM:9000});
  const phobos=surfaceHeightEnvelope({...profile,bodyId:'phobos',meanRadiusM:11266});
  assert.deepEqual(phobos,{minHeightM:-5000,maxHeightM:5000});
+});
+
+
+test('surface page edge samples match across all icosahedron root-face seams',()=>{
+ const roots=baseGeoTiles(),links=findTileNeighbors(roots).links,resolution=33;
+ const edgeSample=(tile:typeof roots[number],edge:number,index:number)=>edge===0
+  ?surfacePageSampleDirection(tile,index,0,resolution)
+  :edge===1?surfacePageSampleDirection(tile,resolution-1,index,resolution)
+  :surfacePageSampleDirection(tile,0,resolution-1-index,resolution);
+ const distance=(a:Vec3,b:Vec3)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+ let checked=0;
+ for(const link of links){
+  if(link.tile.id.key>link.neighbor.id.key)continue;
+  for(let index=0;index<resolution;index++){
+   const otherIndex=link.tile.triangle[['a','b','c'][link.edge] as 'a'|'b'|'c']===link.neighbor.triangle[['a','b','c'][(link.neighborEdge+1)%3] as 'a'|'b'|'c']?resolution-1-index:index;
+   const a=edgeSample(link.tile,link.edge,index),b=edgeSample(link.neighbor,link.neighborEdge,otherIndex);
+   assert.ok(distance(a,b)<1e-6,'root seam '+link.tile.id.key+'/'+link.edge+' ↔ '+link.neighbor.id.key+'/'+link.neighborEdge+' at '+index);
+   checked++;
+  }
+ }
+ assert.equal(checked,30*resolution);
+});
+
+test('surface page samples remain identical where a fine child edge meets a coarse root edge',()=>{
+ const roots=baseGeoTiles(),root=roots[0],adjacent=roots[ICOSAHEDRON_ADJACENCY[0].edges[0].face],children=childrenOf(adjacent);
+ const link=findTileNeighbors([root,...children]).links.find(item=>item.tile.id.key===root.id.key)!;
+ const coarse=link.tile,fine=link.neighbor,resolution=33;
+ const edgeSample=(tile:typeof root,edge:number,index:number)=>edge===0
+  ?surfacePageSampleDirection(tile,index,0,resolution)
+  :edge===1?surfacePageSampleDirection(tile,resolution-1,index,resolution)
+  :surfacePageSampleDirection(tile,0,resolution-1-index,resolution);
+ const edgeEndpoints=(tile:typeof root,edge:number)=>[edgeSample(tile,edge,0),edgeSample(tile,edge,resolution-1)] as const;
+ const [coarseStart,coarseEnd]=edgeEndpoints(coarse,link.edge),[fineStart,fineEnd]=edgeEndpoints(fine,link.neighborEdge);
+ const angle=(a:Vec3,b:Vec3)=>Math.acos(Math.max(-1,Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2])));
+ const coarseLength=angle(coarseStart,coarseEnd),start=angle(coarseStart,fineStart)/coarseLength,end=angle(coarseStart,fineEnd)/coarseLength;
+ const reversed=Math.abs(start-end)>1e-8&&start>end;
+ for(let index=0;index<resolution;index+=2){
+  const fineDirection=edgeSample(fine,link.neighborEdge,index),coarseIndex=Math.round((reversed?end:start)* (resolution-1)+((reversed?start:end)-(reversed?end:start))*(index/(resolution-1))*(resolution-1));
+  const coarseDirection=edgeSample(coarse,link.edge,coarseIndex);
+  assert.ok(Math.hypot(fineDirection[0]-coarseDirection[0],fineDirection[1]-coarseDirection[1],fineDirection[2]-coarseDirection[2])<1e-6,'fine/coarse seam sample '+index);
+ }
 });

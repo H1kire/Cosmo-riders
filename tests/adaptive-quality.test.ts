@@ -16,8 +16,8 @@ test('adaptive quality steps down after sustained slow frames and recovers after
  assert.equal(level,'ultra');
 });
 
-test('all graphics presets enable optional adaptive quality by default',()=>{
- for(const preset of ['low','medium','high','ultra'] as const)assert.equal(createGraphicsSettings(preset).adaptiveQuality,true);
+test('all graphics presets keep adaptive quality disabled by default',()=>{
+ for(const preset of ['low','medium','high','ultra'] as const)assert.equal(createGraphicsSettings(preset).adaptiveQuality,false);
 });
 
 test('adaptive quality is wired into the active WebGPU LOD selector without cache recreation',async()=>{

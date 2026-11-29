@@ -54,6 +54,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let frost=clamp(smooth(0.68,0.96,latitude)*(p.ice_fraction*(0.28+0.72*cold_retention)+p.water_fraction*0.06*cold_retention+p.volatile_fraction*0.04*volatile_retention),0.0,1.0);
  let atmospheric_weathering=clamp((1.0+p.pressure_pa.max(0.0)).log10()/7.0,0.0,1.0);
  let detail=fbm(d.scale(47.0),seed.wrapping_add(97),3);
+ let material_province=fbm(d.scale(4.2),seed.wrapping_add(1981),4)*0.78+fbm(d.scale(8.4),seed.wrapping_add(1983),3)*0.22;
  // One world-space relief field at every LOD; varying octaves per tile creates parent/child edge cracks.
  let micro=fbm(d.scale(24.0),seed.wrapping_add(401),3);
  let mut height:f64;let mut color:[f64;3];let mut rough:f64;let mut material:u8;
@@ -113,14 +114,14 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain,
   // 17 vegetation (explicit life profile), 18 exposed magma, 19 cooled obsidian.
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
-  if p.sulfur_fraction>0.12 && fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)>0.62 { material=11; }
-  else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && fbm(d.scale(9.0),seed.wrapping_add(1913),3)>0.58 { material=12; }
-  else if p.ice_fraction>0.35 && p.temperature_k<180.0 && fbm(d.scale(22.0),seed.wrapping_add(1921),3)>0.68 { material=13; }
-  else if p.iron_fraction>0.35 && fbm(d.scale(25.0),seed.wrapping_add(1931),3)>0.72 { material=14; }
-  else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && fbm(d.scale(14.0),seed.wrapping_add(1949),3)>0.66 { material=15; }
+  if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }
+  else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && material_province*0.72+fbm(d.scale(9.0),seed.wrapping_add(1913),3)*0.28>0.58 { material=12; }
+  else if p.ice_fraction>0.35 && p.temperature_k<180.0 && material_province*0.72+fbm(d.scale(22.0),seed.wrapping_add(1921),3)*0.28>0.68 { material=13; }
+  else if p.iron_fraction>0.35 && material_province*0.72+fbm(d.scale(25.0),seed.wrapping_add(1931),3)*0.28>0.72 { material=14; }
+  else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && material_province*0.72+fbm(d.scale(14.0),seed.wrapping_add(1949),3)*0.28>0.66 { material=15; }
   else if terrain_mask>0.78 { material=16; }
-  else if p.volcanic_activity>0.75 && fbm(d.scale(if io_like_volcanism{6.0}else{11.0}),seed.wrapping_add(1951),4)>0.7 { material=18; }
-  else if p.volcanic_activity>0.4 && fbm(d.scale(if io_like_volcanism{8.0}else{16.0}),seed.wrapping_add(1963),4)>0.66 { material=19; }
+  else if p.volcanic_activity>0.75 && material_province*0.72+fbm(d.scale(if io_like_volcanism{6.0}else{11.0}),seed.wrapping_add(1951),4)*0.28>0.7 { material=18; }
+  else if p.volcanic_activity>0.4 && material_province*0.72+fbm(d.scale(if io_like_volcanism{8.0}else{16.0}),seed.wrapping_add(1963),4)*0.28>0.66 { material=19; }
   if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 {
    let vegetation=fbm(d.scale(5.5),seed.wrapping_add(1973),4);
    let forest_mask=smooth(0.54,0.72,vegetation)*smooth(0.2,0.65,p.water_fraction);

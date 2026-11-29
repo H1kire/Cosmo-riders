@@ -9,7 +9,7 @@ export interface SurfacePalette {
 }
 export interface SurfaceMaterialDefinition {
  readonly id:SurfaceMaterial; readonly label:string; readonly category:'mineral'|'volcanic'|'sand'|'ice'|'liquid'|'atmosphere'|'organic'|'exotic';
- readonly roughness:number; readonly emissive:boolean; readonly solid:boolean;
+ readonly roughness:number; readonly emissive:boolean; readonly solid:boolean; readonly requiresExtremeConditions?:boolean; readonly defaultEligible?:boolean;
 }
 const families:readonly SurfaceClass[]=['rocky','oceanic','desert','icy','volcanic','dense-atmosphere','gas-giant','ice-giant','airless-moon','icy-moon','volcanic-moon'];
 export const SURFACE_PALETTES:readonly SurfacePalette[]=[
@@ -54,6 +54,9 @@ export const SURFACE_MATERIALS:readonly SurfaceMaterialDefinition[]=[
  {id:'methane-ice',label:'Methane ice',category:'ice',roughness:.24,emissive:false,solid:true},
  {id:'ethane-ice',label:'Ethane ice',category:'ice',roughness:.25,emissive:false,solid:true},
  {id:'dry-ice',label:'Dry ice (solid CO2)',category:'ice',roughness:.34,emissive:false,solid:true},
+ {id:'liquid-hydrogen',label:'Liquid hydrogen (extreme-pressure/temperature preset only)',category:'liquid',roughness:.035,emissive:false,solid:false,requiresExtremeConditions:true,defaultEligible:false},
+ {id:'liquid-helium',label:'Liquid helium (extreme cryogenic preset only)',category:'liquid',roughness:.025,emissive:false,solid:false,requiresExtremeConditions:true,defaultEligible:false},
+ {id:'liquid-carbon-dioxide',label:'Liquid carbon dioxide (high-pressure preset)',category:'liquid',roughness:.11,emissive:false,solid:false,requiresExtremeConditions:true,defaultEligible:false},
  {id:'brine',label:'Saline liquid / brine',category:'liquid',roughness:.1,emissive:false,solid:false},
  {id:'ammonia-water',label:'Ammonia-water cryogenic liquid',category:'liquid',roughness:.12,emissive:false,solid:false},
  {id:'sulfur-melt',label:'Molten sulfur',category:'volcanic',roughness:.32,emissive:true,solid:false},
@@ -84,3 +87,26 @@ export function applySurfacePalette(color:readonly [number,number,number],profil
  }) as [number,number,number];
 }
 function clamp(v:number,min=0,max=1):number{return Math.max(min,Math.min(max,v));}
+
+export interface AtmosphericComponentDefinition {
+ readonly id:string; readonly formula:string; readonly role:'bulk-gas'|'greenhouse'|'cloud-precursor'|'photochemical-haze'|'trace-gas';
+ readonly mayCondense:boolean; readonly visualNote:string;
+}
+/** Atmospheric composition metadata; these entries are not direct pigment colours. */
+export const ATMOSPHERIC_COMPONENTS:readonly AtmosphericComponentDefinition[]=[
+ {id:'hydrogen',formula:'H2',role:'bulk-gas',mayCondense:true,visualNote:'Nearly colourless gas; affects opacity and thermodynamics, not a blue pigment.'},
+ {id:'helium',formula:'He',role:'bulk-gas',mayCondense:false,visualNote:'Nearly colourless gas; contributes to bulk composition and pressure.'},
+ {id:'nitrogen',formula:'N2',role:'bulk-gas',mayCondense:true,visualNote:'Nearly colourless gas; nitrogen ice/frost may form under cold conditions.'},
+ {id:'oxygen',formula:'O2',role:'trace-gas',mayCondense:true,visualNote:'Gas absorption depends on wavelength and pressure.'},
+ {id:'carbon-dioxide',formula:'CO2',role:'greenhouse',mayCondense:true,visualNote:'Colourless gas; solid dry ice and cloud particles have separate phase appearance.'},
+ {id:'carbon-monoxide',formula:'CO',role:'trace-gas',mayCondense:true,visualNote:'Colourless gas; can contribute to cold volatile condensates.'},
+ {id:'methane',formula:'CH4',role:'greenhouse',mayCondense:true,visualNote:'Colourless gas; absorption bands and methane ice/clouds can influence blue/cyan appearance.'},
+ {id:'ethane',formula:'C2H6',role:'cloud-precursor',mayCondense:true,visualNote:'Colourless gas; liquid/ice hydrocarbon reservoirs depend on temperature and pressure.'},
+ {id:'ammonia',formula:'NH3',role:'cloud-precursor',mayCondense:true,visualNote:'Colourless gas; ammonia ice/cloud decks can contribute pale cream tones.'},
+ {id:'water-vapour',formula:'H2O',role:'cloud-precursor',mayCondense:true,visualNote:'Cloud condensate appearance depends on particle size, phase and illumination.'},
+ {id:'hydrogen-sulfide',formula:'H2S',role:'trace-gas',mayCondense:true,visualNote:'Atmospheric chemistry and condensates may affect cloud colour.'},
+ {id:'sulfur-dioxide',formula:'SO2',role:'cloud-precursor',mayCondense:true,visualNote:'Can form sulfur-dioxide frost and aerosol/cloud layers.'},
+ {id:'phosphine',formula:'PH3',role:'trace-gas',mayCondense:true,visualNote:'Trace absorber; not a direct surface colour.'},
+ {id:'acetylene',formula:'C2H2',role:'photochemical-haze',mayCondense:true,visualNote:'Photochemical chemistry can contribute to upper-atmosphere haze.'},
+ {id:'tholins',formula:'complex organics',role:'photochemical-haze',mayCondense:true,visualNote:'Complex aerosol particles can create orange, red-brown or dark haze.'}
+];

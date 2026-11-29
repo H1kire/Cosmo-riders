@@ -157,3 +157,8 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 - Quadtree subdivision now stores arithmetic midpoints in the root face's affine barycentric plane. Unit-sphere normalization occurs only when a direction is sampled for mesh/page generation.
 - Culling bounds, tile centers and neighbor-edge calculations explicitly normalize the affine vertices before angular operations.
 - Rust/WASM and TypeScript geometry must use the same midpoint convention. Automated tests compare parent edge samples against every second child edge sample for all three edge orientations.
+
+
+## Geometry mapping cache invalidation — 2026-11-29
+
+- Bumped the procedural surface algorithm identity from version 3 to version 4. The affine quadtree midpoint convention changes the world-direction sampled by existing child tile keys, so prior IndexedDB payloads must not be reused with the new geometry.

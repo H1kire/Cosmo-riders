@@ -94,12 +94,6 @@ export function isTilePotentiallyVisibleFromHorizon(center:Vec3,angularRadius:nu
  const horizonCosine=radiusM/distance;
  return upperBound+1e-12>=horizonCosine;
 }
-function isVisible(_tile:GeoTile,_camera:GeodesicLodCamera,_radius:number,_center:Vec3,_angularRadius:number):'visible'{
- // Keep a complete globe cover. Horizon/frustum visibility is a rasterization concern,
- // never a reason to remove or replace a surface tile in the planetary topology.
- return'visible';
-}
-
 /** Selects a complete icosphere leaf cover: screen-error refinement is stable while the camera rotates. */
 export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOptions):GeodesicLodSelection{
  const radius=options.planetRadiusM,target=Math.max(.1,options.targetErrorPx??2),maxDepth=Math.max(0,Math.min(20,Math.trunc(options.maxDepth??12)));

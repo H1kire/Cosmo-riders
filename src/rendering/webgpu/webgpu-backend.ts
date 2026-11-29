@@ -1157,7 +1157,7 @@ export class WebGPUBackend {
     for (const body of visibleBodies) {
       const usesGeodesicSurface = Boolean(body.surfaceProfile &&
         body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
-      const drawBodySphere = (modelOverride: ArrayLike<number>) => {
+      const drawBodySphere = (modelOverride: ArrayLike<number>, disableProceduralRelief = false) => {
         pass.setPipeline(this.pipeline);
         const resources = this.resourcesFor(body.id);
         const mesh = this.meshResources.get(Math.max(0, Math.min(3, Math.floor(body.lod)))) ?? this.meshResources.get(2)!;
@@ -1169,7 +1169,9 @@ export class WebGPUBackend {
         const dy = frame.sunPosition[1] - body.position[1];
         const dz = frame.sunPosition[2] - body.position[2];
         const length = Math.hypot(dx, dy, dz) || 1;
-        matrix.set([dx / length, dy / length, dz / length, body.star ? 1 : 0], 36);
+        // A base coverage sphere must be perfectly smooth: it sits below every
+        // allowed generated height and must never occlude a negative terrain valley.
+        matrix.set([dx / length, dy / length, dz / length, disableProceduralRelief ? -1 : body.star ? 1 : 0], 36);
         matrix.set([body.kind, body.seed, body.waterFraction, body.iceFraction], 40);
         matrix.set(body.gasGiant ? [body.gasGiant.type, body.gasGiant.bandStrength, body.gasGiant.stormStrength, body.gasGiant.jetCount] : [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], 44);
         matrix.set([Number(frame.cameraPosition[0]), Number(frame.cameraPosition[1]), Number(frame.cameraPosition[2]), frame.timeSeconds], 48);
@@ -1193,7 +1195,7 @@ export class WebGPUBackend {
         // Draw the base-colour sphere FIRST, slightly below the minimum possible terrain.
         // It writes depth; all generated geodesic tiles sit in front and paint over it.
         // Any missing, delayed or transitioning tile reveals this sphere, never black.
-        drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!));
+        drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),true);
         let surfaceDrawn = false;
         try {
           surfaceDrawn = this.geodesicSystem?.drawBody(

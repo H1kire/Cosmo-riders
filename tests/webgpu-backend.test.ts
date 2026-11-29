@@ -62,7 +62,8 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(backend, /createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\)/);
   assert.match(backend, /surfaceHeightEnvelope\(body\.surfaceProfile!\)/);
   assert.match(backend, /coverageModel\[index\]\*=coverageScale/);
-  assert.match(backend, /drawBodySphere\(createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\)\);[\s\S]*?this\.geodesicSystem\?\.drawBody\(/);
+  assert.match(backend, /drawBodySphere\(createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\),true\);[\s\S]*?this\.geodesicSystem\?\.drawBody\(/);
+  assert.match(backend, /disableProceduralRelief \? -1 : body\.star \? 1 : 0/);
   assert.match(backend, /if \(surfaceDrawn\) \{[\s\S]*?continue;/);
   assert.match(backend, /depthWriteEnabled: true, depthCompare: 'less'/);
   assert.match(backend, /body\.lod/);

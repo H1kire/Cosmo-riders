@@ -98,7 +98,7 @@
 .start-button span{margin-left:12px;font-size:17px}
 .start-button:disabled{opacity:.65;cursor:wait}
 .start-footnote{margin-top:28px;color:#617d9b;font-size:8px;letter-spacing:.24em}
-.graphics-diagnostics{max-height:220px;overflow:auto;margin:12px 0;padding:10px;border:1px solid #263c55;border-radius:7px;background:#081321;color:#9db8d4;font:10px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.graphics-diagnostics-actions{align-items:center;gap:10px;margin:10px 0 0}.graphics-diagnostics-actions .footnote{margin:0}.graphics-diagnostics{max-height:220px;overflow:auto;margin:12px 0;padding:10px;border:1px solid #263c55;border-radius:7px;background:#081321;color:#9db8d4;font:10px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:520px){.start-content{padding:34px 20px}.start-emblem{width:64px;height:64px;font-size:36px}.start-description{font-size:12px}.start-button{width:100%;min-width:0}.graphics-diagnostics{font-size:9px}}
 
 .engine-control{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;margin:10px 0;color:var(--muted);font-size:9px;letter-spacing:.08em}

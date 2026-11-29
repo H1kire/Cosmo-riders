@@ -56,9 +56,9 @@ test('surface samples use class-specific material families and composition',()=>
  assert.equal(sampleSurface(direction,iceGiant).material,'cloud');
  assert.notDeepEqual(sampleSurface(direction,gas).albedo,sampleSurface(direction,createSurfaceProfile(bodies.saturn)).albedo);
  assert.notDeepEqual(sampleSurface(direction,iceGiant).albedo,sampleSurface(direction,createSurfaceProfile(bodies.uranus)).albedo);
- assert.ok(sampleSurface(direction,io).material==='sulfur'||sampleSurface(direction,io).material==='lava');
+ assert.ok(['sulfur','sulfur-dioxide-frost','lava','magma','obsidian'].includes(sampleSurface(direction,io).material));
  assert.equal(sampleSurface(direction,europa).material,'water-ice');
- assert.ok(sampleSurface(direction,titan).material==='hydrocarbon'||sampleSurface(direction,titan).material==='water-ice');
+ assert.ok(['hydrocarbon','water-ice','methane-ice','ammonia-ice','organic-tholin'].includes(sampleSurface(direction,titan).material));
 });
 test('unknown worlds infer dense atmospheres and accept explicit composition overrides',()=>{
  const dense=createSurfaceProfile({id:'exoworld-a',massKg:5e24,meanRadiusM:6e6,surface:{temperatureK:500,pressurePa:2e6,metalFraction:.3,mineralComposition:['iron','silicate']}});

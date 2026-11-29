@@ -4,7 +4,7 @@ export type SurfaceClass =
 export type SurfaceMaterial =
  | 'silicate-rock' | 'iron-oxide' | 'metal-rich-rock' | 'basalt' | 'sand' | 'water' | 'water-ice' | 'volatile-ice' | 'sulfur' | 'hydrocarbon' | 'cloud' | 'lava'
  | 'magma' | 'obsidian' | 'ammonia-ice' | 'nitrogen-ice' | 'methane-ice' | 'ethane-ice' | 'dry-ice' | 'brine' | 'ammonia-water' | 'sulfur-melt'
- | 'sulfur-dioxide-frost' | 'organic-tholin' | 'vegetation' | 'salt-deposit' | 'carbon-graphite' | 'crystal' | 'metallic-crust' | 'fractured-crust';
+ | 'sulfur-dioxide-frost' | 'organic-tholin' | 'vegetation' | 'salt-deposit' | 'carbon-graphite' | 'crystal' | 'metallic-crust' | 'fractured-crust' | 'liquid-hydrogen' | 'liquid-helium' | 'liquid-carbon-dioxide';
 export interface SurfaceMineralFlags { ironOxides:boolean; sulfides:boolean; silicates:boolean; organics:boolean; salts:boolean; carbon:boolean; }
 export interface SurfaceGenerationProfile {
  id:string; seed:number; class:SurfaceClass; gravityMS2:number; temperatureK:number; pressurePa:number;

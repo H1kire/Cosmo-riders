@@ -324,7 +324,9 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let normal = normalize(mix(geometricNormal, mapNormal, 0.96 * clamp(u.params.w, 0.0, 1.0)));
   let roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
   let materialId = i32(round(textureSample(materialTex, surfaceSampler, input.uv, layer).r * 255.0));
-  let metallic = select(0.0, 0.12, materialId == 2);
+  var metallic = 0.0;
+  if (materialId == 2) { metallic = 0.12; }
+  if (materialId == 14) { metallic = 0.42; }
   let light = normalize(u.lightDirection.xyz);
   let view = normalize(u.cameraPosition.xyz - input.worldPosition);
   let halfVector = normalize(light + view);
@@ -345,7 +347,13 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let hemisphere = mix(0.018, 0.075, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
   let ambientDiffuse = baseColor * diffuseWeight * hemisphere * (1.0 - roughness * 0.22);
   let ambientSpecular = fresnel * (0.012 + (1.0 - roughness) * 0.018);
-  let radiance = direct + ambientDiffuse + ambientSpecular;
+  var emissive = vec3<f32>(0.0);
+  // Only explicit exposed magma emits light; ordinary volcanic rock and lava crust remain lit by stars.
+  if (materialId == 18) {
+    let crackPattern = 0.72 + 0.28 * clamp(baseColor.r * 1.5, 0.0, 1.0);
+    emissive = baseColor * vec3<f32>(2.8, 0.78, 0.18) * crackPattern;
+  }
+  let radiance = direct + ambientDiffuse + ambientSpecular + emissive;
   return vec4<f32>(radiance, clamp(u.lightDirection.w, 0.0, 1.0));
 }
 `;

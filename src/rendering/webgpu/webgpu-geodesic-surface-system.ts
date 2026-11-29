@@ -451,6 +451,14 @@ export class WebGPUGeodesicSurfaceSystem {
     return { surfaceBodyCount: this.active.size, visibleGeodesicTiles: this.frameVisibleTiles.size, geodesicDrawCalls: this.frameDrawCalls, geodesicTriangles: this.frameTriangles, geodesicSubmittedVertices: this.frameSubmittedVertices };
   }
 
+  getTopologyDiagnostics() {
+    const bodies=[...this.topologies.entries()].map(([bodyId,topology])=>{
+      const audit=topology.runtime.topologyAudit,states=topology.runtime.getTileStates();
+      return {bodyId,valid:audit?.valid??false,activeTiles:states.length,visibleTiles:states.filter(state=>state.visible).length,neighborPairs:topology.runtime.neighborMap.links.length/2,uncoveredEdges:audit?.uncoveredEdges??-1,overcoveredEdges:audit?.overcoveredEdges??-1,balanceViolations:audit?.balanceViolations??-1,maxNeighborLevelDifference:audit?.maxNeighborLevelDifference??-1,faceCoverageError:audit?.faceCoverageError??-1,missingFaces:audit?.missingFaces??[],transitionActive:Boolean(topology.transition),selectionTested:topology.lastStats?.tested??0,selectionSplit:topology.lastStats?.split??0,selectionMaxLevel:topology.lastStats?.maxLevel??0};
+    });
+    return {valid:bodies.length>0&&bodies.every(body=>body.valid),bodyCount:bodies.length,invalidBodies:bodies.filter(body=>!body.valid).length,activeTiles:bodies.reduce((sum,body)=>sum+body.activeTiles,0),visibleTiles:bodies.reduce((sum,body)=>sum+body.visibleTiles,0),uncoveredEdges:bodies.reduce((sum,body)=>sum+Math.max(0,body.uncoveredEdges),0),overcoveredEdges:bodies.reduce((sum,body)=>sum+Math.max(0,body.overcoveredEdges),0),balanceViolations:bodies.reduce((sum,body)=>sum+Math.max(0,body.balanceViolations),0),transitionBodies:bodies.filter(body=>body.transitionActive).length,bodies};
+  }
+
   getCacheDiagnostics() {
     const page = this.pages.diagnostics;
     const cpuStateCounts = this.manager.stateCounts;
@@ -458,6 +466,7 @@ export class WebGPUGeodesicSurfaceSystem {
     const lastUploadError=[...runtimes].reverse().find(runtime=>runtime.lastUploadError)?.lastUploadError??null;
     return {
       ...page,
+      topology:this.getTopologyDiagnostics(),
       uploadTaskErrors:runtimes.reduce((sum,runtime)=>sum+runtime.uploadErrors,0),
       lastUploadTaskError:lastUploadError,
       rendererInitializationError: this.rendererInitializationError,

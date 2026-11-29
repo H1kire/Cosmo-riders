@@ -31,6 +31,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
  const perf=(value.performance??{}) as Record<string,any>;
  const persistenceStore=(value.persistenceStore??{}) as Record<string,any>;
  const residency=(value.residency??{}) as Record<string,any>;
+ const topology=(value.topology??{}) as Record<string,any>;
  const bytes=(amount:unknown)=>typeof amount==='number'?(amount>=1024*1024*1024?(amount/(1024*1024*1024)).toFixed(2)+' GiB':(amount/1048576).toFixed(2)+' MiB'):'—';
  const lines=[
   'ПРОИЗВОДИТЕЛЬНОСТЬ — окно '+(perf.sampleCount??0)+' кадров',
@@ -41,6 +42,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'Draw calls: '+(perf.drawCalls??0)+' · render passes: '+(perf.renderPasses??0)+' · post FX: '+(perf.postProcessingPasses??0),
   'Bodies: '+(perf.bodyCount??0)+' · surface: '+(perf.surfaceBodyCount??0)+' · atmosphere: '+(perf.atmosphereBodyCount??0)+' · clouds: '+(perf.cloudBodyCount??0)+' ('+(perf.cloudLayerCount??0)+' layers)',
   'Geodesic: '+(perf.visibleGeodesicTiles??0)+' visible tiles · '+(perf.geodesicDrawCalls??0)+' draw calls',
+  'Topology audit: '+(topology.valid?'VALID':'INVALID / not ready')+' · bodies '+(topology.bodyCount??0)+' · invalid '+(topology.invalidBodies??0)+' · uncovered edges '+(topology.uncoveredEdges??0)+' · overcovered '+(topology.overcoveredEdges??0)+' · 2:1 violations '+(topology.balanceViolations??0)+' · transitions '+(topology.transitionBodies??0),
   'Geometry: '+(perf.submittedVertices??0)+' submitted indices/vertices · '+(perf.triangles??0)+' triangles · orbits '+(perf.orbitCount??0)+' · rings '+(perf.ringCount??0),
   'Surface uploads/frame: '+(perf.surfaceUploadsPerFrame??0)+' · backend encode: '+(perf.backendEncodeMs??0).toFixed(2)+' ms',
   'Рендерер: '+value.activeBackend,
@@ -83,5 +85,8 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'Время ошибки: '+(typeof value.failureTimestamp==='number'?new Date(value.failureTimestamp).toLocaleString():'—'),
   'Причина UV fallback: '+value.fallbackReason
  ];
+ for(const body of (Array.isArray(topology.bodies)?topology.bodies:[]).slice(0,8)){
+  lines.push('Topology '+body.bodyId+': '+(body.valid?'valid':'INVALID')+' · tiles '+body.visibleTiles+'/'+body.activeTiles+' · neighbors '+body.neighborPairs+' · edge gaps '+body.uncoveredEdges+' · LOD Δ '+body.maxNeighborLevelDifference+' · face error '+(typeof body.faceCoverageError==='number'?body.faceCoverageError.toExponential(2):'—')+' · transition '+(body.transitionActive?'yes':'no'));
+ }
  diagnostics.textContent=lines.join('\n');
 });

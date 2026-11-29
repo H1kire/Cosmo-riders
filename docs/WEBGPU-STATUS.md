@@ -130,3 +130,12 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 - Its model scale is 0.99 on the three spatial basis columns, leaving translation unchanged. Configured procedural relief is capped at 0.3% of mean radius, so the shell is behind the intended terrain envelope.
 - The ordinary opaque scene pipeline writes depth for the shell. Geodesic terrain has already written nearer depth where it exists, so the shell only fills pixels where the geodesic coverage left a hole; it does not blend over correctly rendered terrain.
 - This is a visual coverage safety net, not a claim that the underlying tile topology defect is fully diagnosed. If the shell appears, it proves that the geodesic coverage was missing at those pixels and provides a basis for a targeted edge/depth investigation.
+
+
+## Runtime topology coverage audit — 2026-11-29
+
+- The active geodesic topology audits all twenty root-face parameter domains after Quadtree balancing. It checks duplicate/invalid IDs, parent/descendant conflicts and per-face leaf coverage.
+- Every edge of every active leaf is checked against shared great-circle edge intervals. Missing edge coverage, over-coverage and 2:1 neighbor violations are counted separately.
+- A desired topology is rejected before replacing the last accepted tree if the audit fails. The previous complete topology remains active.
+- The graphics diagnostics panel reports aggregate and per-body topology status, edge gaps, over-coverage, neighbor-level difference, face coverage error and active transitions.
+- This automated topology acceptance guard does not replace physical browser/GPU visual verification.

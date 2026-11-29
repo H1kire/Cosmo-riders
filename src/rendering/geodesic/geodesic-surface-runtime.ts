@@ -1,5 +1,5 @@
 import { baseGeoTiles, childrenOf, type GeoTile } from './icosphere.ts';
-import { findTileNeighbors, type TileNeighborMap } from './tile-neighbors.ts';
+import { auditGeodesicTopology, findTileNeighbors, type GeodesicTopologyAudit, type TileNeighborMap } from './tile-neighbors.ts';
 import { balanceGeodesicTiles } from './quadtree-balancer.ts';
 import { buildStitchIndexTemplate, type StitchEdgeMask } from './tile-stitching.ts';
 
@@ -16,6 +16,10 @@ export interface GeodesicTopologyStats {
  readonly recomputedMasks:number;
  readonly fullRebuilds:number;
  readonly updateMs:number;
+ readonly uncoveredEdges:number;
+ readonly overcoveredEdges:number;
+ readonly balanceViolations:number;
+ readonly faceCoverageError:number;
 }
 export interface GeodesicRuntimeOptions {
  readonly maxDepth?:number;
@@ -36,7 +40,8 @@ export class GeodesicSurfaceRuntime {
  private priorities=new Map<string,number>();
  private topologyVersion=0;
  private fullRebuilds=0;
- private lastStats:GeodesicTopologyStats={updatedTiles:0,changedLinks:0,checkedEdges:0,recomputedMasks:0,fullRebuilds:0,updateMs:0};
+ private lastStats:GeodesicTopologyStats={updatedTiles:0,changedLinks:0,checkedEdges:0,recomputedMasks:0,fullRebuilds:0,updateMs:0,uncoveredEdges:0,overcoveredEdges:0,balanceViolations:0,faceCoverageError:0};
+ private lastAudit:GeodesicTopologyAudit|null=null;
  private lastDesiredSignature:string|null=null;
 
  constructor(planetId:string,options:GeodesicRuntimeOptions={}){
@@ -52,6 +57,7 @@ export class GeodesicSurfaceRuntime {
  get activeTiles():readonly GeoTile[]{return [...this.active.values()];}
  get neighborMap():TileNeighborMap{return this.neighbors;}
  get topologyStats():GeodesicTopologyStats{return this.lastStats;}
+ get topologyAudit():GeodesicTopologyAudit|null{return this.lastAudit;}
 
  setVisible(tileKeys:ReadonlySet<string>):void{
   this.visible=new Set([...tileKeys].filter(key=>this.active.has(key)));
@@ -118,6 +124,8 @@ export class GeodesicSurfaceRuntime {
   }
   const balanced=balanceGeodesicTiles([...next.values()],{maxDepth:this.options.maxDepth,maxTiles});
   if(balanced.violations>0)throw new Error('Desired leaf set cannot satisfy the 2:1 balance within configured limits.');
+  const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
+  if(!audit.valid)throw new Error('Geodesic topology coverage audit failed: '+JSON.stringify(audit));
   this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
   // Балансувальні листки поза видимим піддеревом зберігаються для топології, але не надсилаються на GPU.
   this.visible=new Set(balanced.tiles
@@ -125,18 +133,21 @@ export class GeodesicSurfaceRuntime {
    .map(tile=>tile.id.key));
   this.visibilityConfigured=true;
   this.lastDesiredSignature=desiredSignature;
-  this.rebuildTopology();
+  this.rebuildTopology(nextNeighbors);
  }
 
  private balanceAndRebuild():void{
   this.lastDesiredSignature=null;
   const balanced=balanceGeodesicTiles([...this.active.values()],{maxDepth:this.options.maxDepth,maxTiles:this.options.maxTiles});
+  const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
+  if(!audit.valid)throw new Error('Geodesic topology coverage audit failed: '+JSON.stringify(audit));
   this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
-  this.rebuildTopology();
+  this.rebuildTopology(nextNeighbors);
  }
- private rebuildTopology():void{
+ private rebuildTopology(precomputedNeighbors?:TileNeighborMap):void{
   const started=now(),previousLinks=new Set(this.neighbors.links.map(link=>link.tile.id.key+'>'+link.neighbor.id.key+':'+link.edge));
-  this.neighbors=findTileNeighbors([...this.active.values()]);
+  this.neighbors=precomputedNeighbors??findTileNeighbors([...this.active.values()]);
+  this.lastAudit=auditGeodesicTopology([...this.active.values()],this.neighbors);
   const nextMasks=new Map<string,StitchEdgeMask>();
   for(const tile of this.active.values())nextMasks.set(tile.id.key,0);
   for(const link of this.neighbors.links){
@@ -152,7 +163,7 @@ export class GeodesicSurfaceRuntime {
   for(const key of nextLinks)if(!previousLinks.has(key))changedLinks++;
   const updatedTiles=new Set([...this.masks.keys(),...nextMasks.keys()]);
   this.masks=nextMasks;this.topologyVersion++;this.fullRebuilds++;
-  this.lastStats={updatedTiles:updatedTiles.size,changedLinks,checkedEdges:this.neighbors.comparisons*2,recomputedMasks,fullRebuilds:this.fullRebuilds,updateMs:Math.max(0,now()-started)};
+  this.lastStats={updatedTiles:updatedTiles.size,changedLinks,checkedEdges:this.neighbors.comparisons*2,recomputedMasks,fullRebuilds:this.fullRebuilds,updateMs:Math.max(0,now()-started),uncoveredEdges:this.lastAudit.uncoveredEdges,overcoveredEdges:this.lastAudit.overcoveredEdges,balanceViolations:this.lastAudit.balanceViolations,faceCoverageError:this.lastAudit.faceCoverageError};
  }
  private assertAntichain(tiles:Map<string,GeoTile>):void{
   for(const tile of tiles.values()){

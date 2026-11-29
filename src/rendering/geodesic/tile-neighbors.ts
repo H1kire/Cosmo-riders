@@ -63,3 +63,47 @@ export function findTileNeighbors(tiles:readonly GeoTile[]):TileNeighborMap{
  }
  return{links:Object.freeze(links),byTile,comparisons};
 }
+
+
+export interface GeodesicTopologyAudit {
+ readonly valid:boolean; readonly tileCount:number; readonly duplicateKeys:number; readonly invalidTileIds:number;
+ readonly parentChildConflicts:number; readonly missingFaces:readonly number[]; readonly faceCoverageError:number;
+ readonly uncoveredEdges:number; readonly overcoveredEdges:number; readonly maxEdgeCoverageError:number;
+ readonly maxNeighborLevelDifference:number; readonly balanceViolations:number;
+}
+
+/** Checks quadtree leaf coverage and every shared great-circle edge interval. */
+export function auditGeodesicTopology(tiles:readonly GeoTile[],neighborMap:TileNeighborMap=findTileNeighbors(tiles)):GeodesicTopologyAudit {
+ const keys=new Set<string>();let duplicateKeys=0,invalidTileIds=0,parentChildConflicts=0;
+ const faceCoverage=new Array<number>(20).fill(0);
+ for(const tile of tiles){
+  const {face,path,level,key}=tile.id,expectedKey=face.toString(36)+':'+(path||'root');
+  if(keys.has(key))duplicateKeys++;else keys.add(key);
+  if(!Number.isInteger(face)||face<0||face>=20||!Number.isInteger(level)||level!==path.length||!/^[0-3]*$/.test(path)||key!==expectedKey)invalidTileIds++;
+  if(face>=0&&face<20&&Number.isInteger(level)&&level>=0)faceCoverage[face]+=Math.pow(0.25,level);
+ }
+ for(const tile of tiles)for(let length=0;length<tile.id.path.length;length++){
+  const ancestor=tile.id.face.toString(36)+':'+(length===0?'root':tile.id.path.slice(0,length));
+  if(keys.has(ancestor)){parentChildConflicts++;break;}
+ }
+ const missingFaces:number[]=[];let faceCoverageError=0;
+ for(let face=0;face<20;face++){const error=Math.abs(faceCoverage[face]-1);faceCoverageError=Math.max(faceCoverageError,error);if(error>1e-8)missingFaces.push(face);}
+ const edgeCoverage=new Map<string,{expected:number;covered:number}>();
+ for(const tile of tiles){const segments=edges(tile);for(let edge=0;edge<3;edge++)edgeCoverage.set(tile.id.key+':'+edge,{expected:angle(segments[edge][0],segments[edge][1]),covered:0});}
+ let maxNeighborLevelDifference=0,balanceViolations=0;
+ for(const link of neighborMap.links){
+  const own=edgeCoverage.get(link.tile.id.key+':'+link.edge),other=edges(link.neighbor)[link.neighborEdge];
+  if(own)own.covered+=Math.min(own.expected,angle(other[0],other[1]));
+  const difference=Math.abs(link.tile.id.level-link.neighbor.id.level);
+  maxNeighborLevelDifference=Math.max(maxNeighborLevelDifference,difference);if(difference>1)balanceViolations++;
+ }
+ let uncoveredEdges=0,overcoveredEdges=0,maxEdgeCoverageError=0;
+ for(const edge of edgeCoverage.values()){
+  const error=edge.covered-edge.expected,relative=Math.abs(error)/Math.max(edge.expected,1e-12);
+  maxEdgeCoverageError=Math.max(maxEdgeCoverageError,relative);
+  if(error < -Math.max(1e-8,edge.expected*1e-6))uncoveredEdges++;
+  else if(error > Math.max(1e-8,edge.expected*1e-6))overcoveredEdges++;
+ }
+ const valid=tiles.length>0&&duplicateKeys===0&&invalidTileIds===0&&parentChildConflicts===0&&missingFaces.length===0&&uncoveredEdges===0&&overcoveredEdges===0&&balanceViolations===0;
+ return Object.freeze({valid,tileCount:tiles.length,duplicateKeys,invalidTileIds,parentChildConflicts,missingFaces:Object.freeze(missingFaces),faceCoverageError,uncoveredEdges,overcoveredEdges,maxEdgeCoverageError,maxNeighborLevelDifference,balanceViolations});
+}

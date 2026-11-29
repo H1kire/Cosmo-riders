@@ -285,3 +285,12 @@ test('star glare and lens flare use the same top-left UV origin as the post-proc
  assert.ok(backend.includes('Math.floor(this.sceneWidth*0.5)'));
  assert.ok(backend.includes('Math.floor(this.sceneHeight*0.5)'));
 });
+
+test('geodesic PBR shader treats metallic deposits and exposed magma as distinct material responses',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const shader=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('if (materialId == 14) { metallic = 0.42; }'));
+ assert.ok(shader.includes('if (materialId == 18)'));
+ assert.ok(shader.includes('emissive = baseColor * vec3<f32>(2.8, 0.78, 0.18)'));
+ assert.ok(shader.includes('direct + ambientDiffuse + ambientSpecular + emissive'));
+});

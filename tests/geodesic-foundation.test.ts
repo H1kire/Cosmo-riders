@@ -131,17 +131,19 @@ test('screen-space geodesic LOD splits near the surface and stays coarse at long
  assert.ok(near.tiles.length<=1000);
 });
 
-test('geodesic LOD leaf cover remains identical while the camera rotates at a fixed position',()=>{
- const radius=6_371_000,positionM:[number,number,number]=[0,0,radius*1.15];
- const camera={positionM,verticalFovRadians:Math.PI/3,viewportHeightPx:1080,viewportWidthPx:1920};
+test('geodesic LOD keeps the same complete tile cover while the camera orbits at fixed radius',()=>{
+ const radius=6_371_000,distance=radius*1.15;
+ const camera={verticalFovRadians:Math.PI/3,viewportHeightPx:1080,viewportWidthPx:1920};
  const options={planetRadiusM:radius,maxDepth:5,maxTiles:1000,targetErrorPx:2};
- const forward=selectGeodesicLod({...camera,forward:[0,0,-1]},options);
- const rotated=selectGeodesicLod({...camera,forward:[1,0,0]},options);
- const keys=(tiles:typeof forward.tiles)=>tiles.map(tile=>tile.id.key).sort();
- assert.deepEqual(keys(rotated.tiles),keys(forward.tiles));
- assert.equal(rotated.stats.split,forward.stats.split);
+ const first=selectGeodesicLod({...camera,positionM:[0,0,distance],forward:[0,0,-1]},options);
+ const orbit=selectGeodesicLod({...camera,positionM:[distance,0,0],forward:[-1,0,0]},options);
+ const keys=(tiles:typeof first.tiles)=>tiles.map(tile=>tile.id.key).sort();
+ assert.deepEqual(keys(orbit.tiles),keys(first.tiles));
+ assert.equal(orbit.stats.split,first.stats.split);
+ assert.equal(orbit.stats.culledHorizon,0);
+ assert.equal(first.tiles.length,orbit.tiles.length);
+ assert.equal(first.tiles.length,first.stats.leaves);
 });
-
 test('all eight stitching masks produce valid positively wound triangles without odd coarse-edge vertices',()=>{
  const resolution=8,vertexCount=(resolution+1)*(resolution+2)/2;
  const coordinate=(index:number)=>{
@@ -254,7 +256,7 @@ test('planetary relief field is independent of tile LOD so parent and child edge
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'));
  assert.ok(!source.includes('lodLevel'));
  assert.ok(!source.includes('tile.level)'));
- assert.ok(profileSource.includes('algorithmVersion:6'),'old IndexedDB page keys must be invalidated after changing the surface field');
+ assert.ok(profileSource.includes('algorithmVersion:7'),'old IndexedDB page keys must be invalidated after changing the surface field');
 });
 
 test('Ultra RAM and IndexedDB surface payload caches have real 8 GiB soft ceilings with LRU eviction',()=>{
@@ -802,7 +804,7 @@ test('unchanged geodesic cover skips repeated balance and neighbor-topology rebu
 test('Io sulfur-rich volcanic geology stays deterministic with broad material provinces',()=>{
  const ioProfile:SurfaceProfile={...profile,bodyId:'io',kind:'volcanic',temperatureK:130,pressurePa:0,
   waterFraction:0,iceFraction:0,ironFraction:.25,silicateFraction:.55,volatileFraction:.08,sulfurFraction:.42,
-  tectonicActivity:.25,volcanicActivity:1,erosion:.02,age:.05,algorithmVersion:6};
+  tectonicActivity:.25,volcanicActivity:1,erosion:.02,age:.05,algorithmVersion:7};
  const ioRequest=request({planetId:'io',seed:ioProfile.seed,profile:ioProfile,resolution:32});
  const first=generateSurfaceTile(ioRequest),second=generateSurfaceTile(ioRequest);
  assert.deepEqual(first.albedo,second.albedo);

@@ -13,9 +13,32 @@ class FakeWorker {
   ready() { this.onmessage?.({ data: { type: 'ready' } }); }
 }
 
+
+test('surface worker pool defaults to three workers while preserving the browser CPU limit', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const workers: FakeWorker[] = [];
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { hardwareConcurrency: 8 },
+  });
+  try {
+    const pool = new SurfaceTileWorkerPool({ workerFactory: () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker as unknown as Worker;
+    } });
+    assert.equal(pool.concurrency, 3);
+    assert.equal(pool.workerCount, 3);
+    pool.dispose();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else delete (globalThis as any).navigator;
+  }
+});
+
 test('surface worker pool replaces a crashed ready worker and continues processing', async () => {
   const workers: FakeWorker[] = [];
-  const pool = new SurfaceTileWorkerPool({ workerFactory: () => {
+  const pool = new SurfaceTileWorkerPool({ concurrency: 1, workerFactory: () => {
     const worker = new FakeWorker();
     workers.push(worker);
     return worker as unknown as Worker;

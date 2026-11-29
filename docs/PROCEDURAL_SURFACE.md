@@ -185,3 +185,12 @@ Documentation changes do not change the generator, invalidate caches or claim th
 ## Protected systems
 
 Preserve the currently working geodesic coverage, twenty-face root topology, tile gutters, LOD/stitching/morph/crossfade, worker queue, progressive uploads, loading progress, cache residency and memory budgets. The active renderer remains WebGPU. Do not replace the geodesic page path with UV/cube-map mapping or reintroduce WebGL2 as the final renderer.
+
+
+## Implementation update — first graphics stage
+
+The first code pass adds a reusable 20-palette registry and an expanded material catalogue (mineral, volcanic, sand, ice, liquid, atmospheric, organic and exotic families). The active Rust/WASM tile generator adds richer deterministic colour separation and multi-scale geological variation. The WebGPU sphere shader adds photosphere granulation, spots, faculae and limb darkening for stars, plus richer seeded gas-giant band colours.
+
+The active geodesic material IDs 11–19 are documented in `GEODESIC_SURFACE_GENERATOR.md`. Vegetation requires the explicit `lifeEnabled` profile flag and suitable environmental bounds. The profile algorithm version is 5.
+
+These are visual heuristics rather than a full climate/geochemistry simulator. In particular, atmospheric gas names do not map directly to pigment colours, and cryogenic liquids are only selected by bounded temperature/pressure heuristics or explicit future profiles.

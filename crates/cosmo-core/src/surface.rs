@@ -106,13 +106,16 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   height=varied_height;
   rough=clamp(rough*(1.0-terrain_mask*0.22)+terrain_rough*terrain_mask*0.22,0.0,1.0);
   // Stable material IDs: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice,
-  // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain.
+  // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain,
+  // 17 vegetation (explicit life profile), 18 exposed magma, 19 cooled obsidian.
   if p.sulfur_fraction>0.12 && fbm(d.scale(17.0),seed.wrapping_add(1901),3)>0.62 { material=11; }
   else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && fbm(d.scale(9.0),seed.wrapping_add(1913),3)>0.58 { material=12; }
   else if p.ice_fraction>0.35 && p.temperature_k<180.0 && fbm(d.scale(22.0),seed.wrapping_add(1921),3)>0.68 { material=13; }
   else if p.iron_fraction>0.35 && fbm(d.scale(25.0),seed.wrapping_add(1931),3)>0.72 { material=14; }
   else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && fbm(d.scale(14.0),seed.wrapping_add(1949),3)>0.66 { material=15; }
   else if terrain_mask>0.78 { material=16; }
+  else if p.volcanic_activity>0.75 && fbm(d.scale(11.0),seed.wrapping_add(1951),4)>0.7 { material=18; }
+  else if p.volcanic_activity>0.4 && fbm(d.scale(16.0),seed.wrapping_add(1963),4)>0.66 { material=19; }
   if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 {
    let vegetation=fbm(d.scale(5.5),seed.wrapping_add(1973),4);
    let forest_mask=smooth(0.54,0.72,vegetation)*smooth(0.2,0.65,p.water_fraction);
@@ -296,7 +299,7 @@ mod tests {
   let a=generate_tile(4,"",32,2,&volcanic).unwrap();
   let b=generate_tile(4,"",32,2,&volcanic).unwrap();
   assert_eq!(a.albedo,b.albedo);assert_eq!(a.material,b.material);assert_eq!(a.height,b.height);
-  assert!(a.material.iter().all(|id|*id<=17));
+  assert!(a.material.iter().all(|id|*id<=19));
   assert!(a.albedo.iter().all(|channel|*channel<=255));
   assert!(a.roughness.iter().all(|value|*value<=255));
  }
@@ -307,5 +310,19 @@ mod tests {
   assert!(tile.height.iter().all(|height|height.abs()<1e-6));
   assert!(tile.material.iter().all(|material|*material==10));
   assert!(tile.albedo.chunks_exact(4).any(|rgba|rgba[2]>rgba[0]));
+ }
+
+ #[test]
+ fn vegetation_requires_explicit_life_profile_and_suitable_environment(){
+  let mut lifeworld=earth();lifeworld.life_enabled=true;lifeworld.water_fraction=0.9;lifeworld.temperature_k=288.0;lifeworld.pressure_pa=101325.0;
+  let mut barren=lifeworld.clone();barren.life_enabled=false;
+  let mut found_vegetation=false;let mut barren_has_none=true;
+  for face in 0..20 {
+   let living=generate_tile(face,"",32,1,&lifeworld).unwrap();
+   let dead=generate_tile(face,"",32,1,&barren).unwrap();
+   found_vegetation|=living.material.iter().any(|id|*id==17);
+   barren_has_none &= !dead.material.iter().any(|id|*id==17);
+  }
+  assert!(found_vegetation);assert!(barren_has_none);
  }
 }

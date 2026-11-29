@@ -8,7 +8,7 @@ export interface SurfaceProfile {
  readonly iceFraction:number; readonly ironFraction:number; readonly silicateFraction:number;
  readonly volatileFraction:number; readonly sulfurFraction:number;
  readonly tectonicActivity:number; readonly volcanicActivity:number; readonly erosion:number;
- readonly age:number; readonly rotationPeriodSeconds:number|null;
+ readonly age:number; readonly lifeEnabled:boolean; readonly rotationPeriodSeconds:number|null;
  readonly algorithmVersion:number;
 }
 export interface SurfaceTileRequest { readonly planetId:string; readonly seed:number; readonly tile:GeoTileId; readonly resolution:number; readonly gutter?:number; readonly profile:SurfaceProfile; }

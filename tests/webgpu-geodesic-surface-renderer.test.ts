@@ -118,7 +118,9 @@ test('geodesic LOD selection is reused for a stable camera and refreshed on move
   assert.ok(!source.includes('const rotated = !previousForward'));
   assert.ok(!source.includes('selectionStale'));
   assert.ok(source.includes('topology.lastSelectionWidth !== viewportWidthPx'));
-  assert.ok(source.includes('topology.lastSelectionBudget !== transitionBudget'));
+  assert.ok(source.includes('const selectionBudget = topology.lastSelection ? topology.lastSelectionBudget : transitionBudget'));
+  assert.ok(!source.includes('topology.lastSelectionBudget !== transitionBudget'));
+  assert.ok(source.includes('Math.abs(currentRadialDistance - previousRadialDistance) > movementLimit'));
 });
 
 

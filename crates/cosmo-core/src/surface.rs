@@ -176,7 +176,7 @@ fn terrain_variation(d:Vec3,p:&SurfaceProfile,seed:u32,base_height:f64)->(f64,f6
   +volcanic*(1.0-smooth(0.55,0.82,regional))*0.035;
  let rough=clamp((dunes-0.5)*0.16+(cracks-0.5)*0.12+0.5,0.0,1.0);
  let mask=clamp(crater*0.42+giant_basin*0.35+volcanic*0.23,0.0,1.0);
- (base_height+relief,rough,mask)
+ (base_height+relief*0.4,rough,mask)
 }
 
 fn height_limits(p:&SurfaceProfile)->(f64,f64){

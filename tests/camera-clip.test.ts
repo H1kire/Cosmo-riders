@@ -11,14 +11,14 @@ test('focused planetary camera keeps near plane below close surface clearance',(
  assert.ok(near<radius);
  assert.ok(far>radius+altitude);
  assert.ok(far>384_400_000/AU,'focused Earth view retains the Moon inside the far plane');
- assert.equal(far,100,'focused views preserve the complete solar-system range');
+ assert.ok(far<1,'focused Earth view tightens the depth range while keeping the Moon visible');
 });
 
-test('focused camera adapts near plane while preserving the 100 AU scene range',()=>{
+test('focused camera adapts near and far planes to the focused body scale',()=>{
  const [near,far]=calculateCameraClipPlanes(1,6_371_000/AU);
  assert.ok(near>0);
  assert.ok(near>0);
- assert.equal(far,100);
+ assert.equal(far,64);
 });
 
 test('unfocused system-map camera retains the wide solar-system far plane',()=>{

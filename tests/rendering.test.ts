@@ -298,9 +298,25 @@ test('focused camera clip range tightens depth precision without clipping local 
  const earthRadius=6371000/149597870700;
  const [near,far]=calculateCameraClipPlanes(0.0002,earthRadius);
  assert.ok(near>0&&near<far);
- assert.ok(far>=40,'focused views keep the planetary orbit system inside the frustum');
+ assert.ok(far>=1,'close focused views keep the primary star inside the frustum');
  assert.ok(far>=earthRadius*4096);
+ const [,mapZoomFar]=calculateCameraClipPlanes(0.2,earthRadius,1.2);assert.equal(mapZoomFar,70);
  const [mapNear,mapFar]=calculateCameraClipPlanes(38,0);
  assert.equal(mapFar,100);
  assert.ok(mapNear<mapFar);
+});
+
+
+test('all heliocentric orbits share focused camera zoom instead of fading per planet',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('const systemMapDistance=Math.hypot(eye[0],eye[1],eye[2]);'));
+ assert.ok(source.includes('opacity*=heliocentricVisibility(systemMapDistance);'));
+ assert.ok(!source.includes('opacity*=heliocentricVisibility(bodyDistance);'));
+});
+
+test('focused satellite labels remain available when the satellite itself is selected',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('(this.focusId===body.parentId||this.focusId===id)&&p.viewDistance>=0.004'));
 });

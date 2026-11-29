@@ -11,7 +11,7 @@ test('focused planetary camera keeps near plane below close surface clearance',(
  assert.ok(near<radius);
  assert.ok(far>radius+altitude);
  assert.ok(far>384_400_000/AU,'focused Earth view retains the Moon inside the far plane');
- assert.ok(far>=70,'focused views retain all heliocentric orbit paths even when focused on an outer planet');
+ assert.ok(far>=1.0002,'close focused views retain the primary star without forcing the full system depth range');
 });
 
 test('focused camera adapts near and far planes to the focused body scale',()=>{

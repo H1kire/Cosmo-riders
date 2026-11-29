@@ -180,3 +180,12 @@ The project owner tested the current `test` branch in the browser and confirmed 
 The same user test reports that heliocentric orbit lines and body labels are currently not working as intended after the recent visibility/frustum changes. This is a separate regression to investigate. Repair orbit paths and label visibility independently; preserve the verified surface-rendering baseline. The star must remain visible at all camera distances, planetary orbit visibility should fade from 0.15 AU to fully visible at 0.2 AU, and satellite-specific behavior must remain distinct from parent-planet behavior.
 
 This status is based on user visual verification; CI does not validate the rendered appearance.
+
+
+## Orbit/label regression repair — 2026-11-29
+
+The heliocentric orbit fade is driven by the camera's distance from the current focus (the common system-map zoom), rather than independently by each planet's camera distance. This makes parent-planet orbit paths enter together between 0.15 and 0.2 AU. Per-body close-range fade remains as a separate protection near an individual planet. Satellite orbit selection remains restricted to the focused parent system or the focused satellite; satellite detail keeps its 0.004 AU threshold. Satellite labels are now permitted both while their parent is focused and while the satellite itself is focused.
+
+The focused camera far plane now expands to 70 AU only when the heliocentric system-map fade is active (camera distance >= 0.15 AU). At close local zoom it still includes the primary star using the measured camera-to-star distance, without forcing the full 70 AU depth range onto satellite/planet close-ups. The unfocused system map remains at 100 AU.
+
+The continuous surface base-sphere/geodesic overlay confirmed by the project owner is unchanged.

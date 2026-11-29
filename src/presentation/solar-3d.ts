@@ -114,7 +114,8 @@ export function calculateCameraClipPlanes(cameraRadiusAU:number,focusRadiusAU:nu
  const near=Math.max(1e-12,Math.min(cameraRadius*.05,clearance>0?clearance*.1:cameraRadius*.001));
  // Keep Neptune's orbit and the primary star inside the frustum during close focus.
  // This prevents a moving far-plane wall from cutting the orbital scene into a black edge.
- const far=radius>0?Math.max(70,cameraRadius*64,radius*4096,Math.max(0,stellarDistanceAU)+0.01):100;
+ const heliocentricMapVisible=cameraRadius>=0.15;
+ const far=radius>0?Math.max(heliocentricMapVisible?70:0,cameraRadius*64,radius*4096,Math.max(0,stellarDistanceAU)+0.01):100;
  return[near,far];
 }
 
@@ -466,7 +467,12 @@ export class Solar3DView{
   const parent=world.bodies.get(body.parentId),parentState=states.get(body.parentId);if(!parent||!parentState)return;
   const parentPosition=mapper(parent,parentState.position),parentDistance=Math.hypot(parentPosition[0]-eye[0],parentPosition[1]-eye[1],parentPosition[2]-eye[2]);
   const heliocentric=body.parentId==='sun',focusedPlanetMoon=this.focusId===body.parentId,focusedSatellite=this.focusId===body.id&&!heliocentric;
-  if(heliocentric){opacity*=heliocentricVisibility(bodyDistance);opacity*=planetaryOrbitOpacity(bodyDistance,body.meanRadiusM/AU);}
+  if(heliocentric){
+   // All parent-planet orbits follow the focused camera's system-map zoom together.
+   const systemMapDistance=Math.hypot(eye[0],eye[1],eye[2]);
+   opacity*=heliocentricVisibility(systemMapDistance);
+   opacity*=planetaryOrbitOpacity(bodyDistance,body.meanRadiusM/AU);
+  }
   else if(!focusedPlanetMoon&&!focusedSatellite)return;
   else if(focusedSatellite)opacity*=satelliteDetailVisibility(bodyDistance);
   const projected=projectedOrbitRadius(body.orbitalElements.semiMajorAxisM/AU,viewportHeight,parentDistance);
@@ -589,7 +595,7 @@ export class Solar3DView{
    const body=world.bodies.get(id);if(!body)return false;
    if(body.parentId===null||body.parentId===undefined)return true;
    if(body.parentId==='sun')return p.viewDistance>=0.15;
-   return this.focusId===body.parentId&&p.viewDistance>=0.004;
+   return (this.focusId===body.parentId||this.focusId===id)&&p.viewDistance>=0.004;
   }).sort((a,b)=>Number(Boolean(world.bodies.get(b[0])?.parentId===null))-Number(Boolean(world.bodies.get(a[0])?.parentId===null))+(b[1].projectedRadius??0)-(a[1].projectedRadius??0));
   const occupied=[] as {left:number;top:number;right:number;bottom:number}[];
   const offsets=[[12,-13],[12,5],[-12,-13],[-12,5],[0,-23],[0,15]];

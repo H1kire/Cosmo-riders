@@ -101,8 +101,74 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  color=color.map(|value|clamp(value*(1.0+micro_tone),0.0,1.0));
  rough=clamp(rough+(micro-0.5)*0.045,0.0,1.0);
  height+=(detail-0.5)*0.006;
+ if p.kind!="gas-giant"&&p.kind!="ice-giant" {
+  let (varied_height,terrain_rough,terrain_mask)=terrain_variation(d,p,seed,height);
+  height=varied_height;
+  rough=clamp(rough*(1.0-terrain_mask*0.22)+terrain_rough*terrain_mask*0.22,0.0,1.0);
+  // Distinct procedural deposits are represented by stable appended material IDs.
+  if p.sulfur_fraction>0.12 && fbm(d.scale(17.0),seed.wrapping_add(1901),3)>0.62 { material=11; }
+  else if p.hydrocarbon_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && fbm(d.scale(9.0),seed.wrapping_add(1913),3)>0.58 { material=12; }
+  else if p.ice_fraction>0.35 && p.temperature_k<180.0 && fbm(d.scale(22.0),seed.wrapping_add(1921),3)>0.68 { material=13; }
+  else if p.iron_fraction>0.35 && fbm(d.scale(25.0),seed.wrapping_add(1931),3)>0.72 { material=14; }
+  else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && fbm(d.scale(14.0),seed.wrapping_add(1949),3)>0.66 { material=15; }
+  else if terrain_mask>0.78 { material=16; }
+ }
+ color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}
 }
+
+/// Seeded chromatic palette variation. Keeps material identity intact while
+/// separating planetary regions with richer, bounded colour ramps.
+fn enrich_palette(mut c:[f64;3], d:Vec3, p:&SurfaceProfile, material:u8)->[f64;3]{
+ let seed=p.seed as u32;
+ let palette=hash((seed as i32).wrapping_add(17),31,73,seed);
+ let regional=fbm(d.scale(2.7),seed.wrapping_add(1709),3);
+ let detail=fbm(d.scale(13.0),seed.wrapping_add(1741),3);
+ let warm=palette<0.34; let cool=palette>0.68;
+ let shift=if warm{[0.075,0.018,-0.025]}else if cool{[-0.025,0.018,0.075]}else{[0.018,0.025,0.012]};
+ let saturation=1.12+(palette*0.12);
+ let luma=c[0]*0.2126+c[1]*0.7152+c[2]*0.0722;
+ for i in 0..3 { c[i]=luma+(c[i]-luma)*saturation+shift[i]*(0.35+regional*0.65); }
+ // Material-specific accents: preserve dark crust and bright frost while
+ // making sand, sulfur, ocean and mineral regions easier to distinguish.
+ match material {
+  2|6 => { c[0]+=0.025+detail*0.035; c[1]+=detail*0.018; }
+  3|9 => { c[2]+=0.025+regional*0.035; }
+  4 => { c[1]+=0.018; c[2]+=0.035; }
+  5|11|12 => { c[0]+=0.035; c[1]+=0.012; }
+  7|13 => { c[0]+=0.025; c[1]+=0.018; }
+  10 => { c[1]+=0.012; c[2]+=0.025; }
+  _ => {}
+ }
+ c.map(|v|clamp(v,0.0,1.0))
+}
+
+/// Adds coherent, seed-stable terrain provinces at multiple spatial scales.
+/// All fields are sampled in global unit-sphere direction space for seam safety.
+fn terrain_variation(d:Vec3,p:&SurfaceProfile,seed:u32,base_height:f64)->(f64,f64,f64){
+ let macro_field=fbm(d.scale(2.1),seed.wrapping_add(1801),4);
+ let regional=fbm(d.scale(6.8),seed.wrapping_add(1811),4);
+ let ridges=1.0-(fbm(d.scale(12.0),seed.wrapping_add(1823),4)*2.0-1.0).abs();
+ let fine=fbm(d.scale(31.0),seed.wrapping_add(1831),3);
+ let cells=fbm(d.scale(8.5),seed.wrapping_add(1847),4);
+ let crater=1.0-smooth(0.27,0.53,cells);
+ let rim=smooth(0.43,0.66,cells)*(1.0-smooth(0.72,0.9,cells));
+ let giant_field=fbm(d.scale(1.35),seed.wrapping_add(1861),5);
+ let giant_basin=(1.0-smooth(0.34,0.56,giant_field))*p.age;
+ let dunes=fbm(Vec3::new(d.x*42.0,d.y*10.0,d.z*42.0),seed.wrapping_add(1877),3);
+ let cracks=1.0-(fbm(d.scale(27.0),seed.wrapping_add(1889),4)-0.5).abs()*2.0;
+ let activity=clamp(p.tectonic_activity,0.0,1.0);
+ let volcanic=clamp(p.volcanic_activity,0.0,1.0);
+ let relief=(macro_field-0.5)*0.035+(regional-0.5)*0.025
+  +ridges*activity*0.045-crater*p.age*0.055+rim*p.age*0.022
+  -giant_basin*0.11+giant_basin*rim*0.025
+  +(dunes-0.5)*0.018+cracks*activity*0.012+fine*0.006
+  +volcanic*(1.0-smooth(0.55,0.82,regional))*0.035;
+ let rough=clamp((dunes-0.5)*0.16+(cracks-0.5)*0.12+0.5,0.0,1.0);
+ let mask=clamp((crater*0.42+giant_basin*0.35+volcanic*0.23),0.0,1.0);
+ (base_height+relief,rough,mask)
+}
+
 fn height_limits(p:&SurfaceProfile)->(f64,f64){
  match p.body_id.to_lowercase().as_str(){
   "earth"=>(11000.0,9000.0),"mars"=>(22000.0,22000.0),"moon"=>(11000.0,11000.0),
@@ -125,7 +191,14 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
   _=>[0.045+bands*0.1+storm*0.12,0.12+bands*0.18+storm*0.14,0.32+bands*0.3+storm*0.2]
  };
  let rough=match p.body_id.as_str(){"saturn"=>0.76,"jupiter"=>0.72,"uranus"=>0.7,_=>0.68};
- Sample{color,height:0.0,rough,material:10}
+ let mut atmospheric=color;
+ let composition_blue=clamp(p.volatile_fraction*0.42+p.hydrocarbon_fraction*0.38);
+ let composition_haze=clamp(p.sulfur_fraction*0.35+p.volatile_fraction*0.18);
+ atmospheric[0]=atmospheric[0]*(1.0-composition_blue*0.18)+composition_haze*0.035;
+ atmospheric[1]=atmospheric[1]*(1.0-composition_haze*0.08)+composition_blue*0.045;
+ atmospheric[2]=atmospheric[2]*(1.0-composition_blue*0.12)+composition_blue*0.075;
+ atmospheric=enrich_palette(atmospheric,d,p,10);
+ Sample{color:atmospheric,height:0.0,rough,material:10}
 }
 fn sample(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  if p.kind=="gas-giant"||p.kind=="ice-giant"{atmosphere(d,p)}else{geology(d,p,plate_set)}

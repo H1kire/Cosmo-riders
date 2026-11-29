@@ -5,6 +5,8 @@ const preset=$<HTMLSelectElement>('graphics-preset');
 const backend=$<HTMLSelectElement>('graphics-backend');
 const status=$<HTMLElement>('graphics-status');
 const diagnostics=$<HTMLElement>('graphics-diagnostics');
+const copyDiagnostics=$<HTMLButtonElement>('graphics-copy-diagnostics');
+const copyStatus=$<HTMLElement>('graphics-copy-status');
 const controls:Record<string,HTMLInputElement|null>={adaptiveQuality:$<HTMLInputElement>('gfx-adaptive-quality'),shadows:$<HTMLInputElement>('gfx-shadows'),atmosphere:$<HTMLInputElement>('gfx-atmosphere'),clouds:$<HTMLInputElement>('gfx-clouds'),bloom:$<HTMLInputElement>('gfx-bloom'),glare:$<HTMLInputElement>('gfx-glare'),lensFlare:$<HTMLInputElement>('gfx-lens-flare'),hdr:$<HTMLInputElement>('gfx-hdr')};
 const renderScale=$<HTMLSelectElement>('gfx-render-scale');
 const msaaSamples=$<HTMLSelectElement>('gfx-msaa-samples');
@@ -15,6 +17,22 @@ const STORAGE_KEY='cosmo-riders.graphics.v1';
 function load():GraphicsSettings{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const saved=JSON.parse(raw) as Partial<GraphicsSettings>;const preset=saved.preset??'high';const base=createGraphicsSettings(preset);return{...base,...saved,preset,geodesic:{...base.geodesic,...(saved.geodesic??{}),cpuBudgetBytes:base.geodesic.cpuBudgetBytes}};}}catch{}return createGraphicsSettings('high');}
 let settings=load();
 function sync(){if(preset)preset.value=settings.preset;if(backend){backend.value='webgpu';backend.disabled=true;}for(const [key,input]of Object.entries(controls))if(input)input.checked=Boolean(settings[key as keyof GraphicsSettings]);if(renderScale)renderScale.value=String(settings.renderScale);if(msaaSamples)msaaSamples.value=String(settings.msaaSamples>=4?4:1);if(atmosphereSamples)atmosphereSamples.value=String(settings.atmosphereSamples);if(cloudDetail)cloudDetail.value=String(settings.cloudDetail);if(uploadsPerFrame)uploadsPerFrame.value=String(settings.geodesic.uploadsPerFrame);}
+async function copyGraphicsDiagnostics(){
+ const value=diagnostics?.textContent?.trim();
+ if(!value){if(copyStatus)copyStatus.textContent='Диагностика пока не готова';return;}
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);
+  else{
+   const temporary=document.createElement('textarea');temporary.value=value;temporary.setAttribute('readonly','');
+   temporary.style.position='fixed';temporary.style.opacity='0';document.body.append(temporary);temporary.select();
+   const copied=document.execCommand('copy');temporary.remove();if(!copied)throw new Error('Clipboard API unavailable');
+  }
+  if(copyStatus)copyStatus.textContent='Графический лог скопирован';
+ }catch{
+  if(copyStatus)copyStatus.textContent='Не удалось скопировать: разреши доступ к буферу обмена';
+ }
+}
+copyDiagnostics?.addEventListener('click',()=>{void copyGraphicsDiagnostics();});
 function publish(){localStorage.setItem(STORAGE_KEY,JSON.stringify(settings));window.dispatchEvent(new CustomEvent<GraphicsSettings>('graphics-settings-change',{detail:{...settings}}));if(status)status.textContent='Профиль применён: масштаб сцены, качество атмосферы и облаков, лимит загрузки геодезических страниц и постобработка переданы активному WebGPU renderer.';}
 preset?.addEventListener('change',()=>{settings=createGraphicsSettings(preset.value as QualityLevel);sync();publish();});
 for(const [key,input]of Object.entries(controls))input?.addEventListener('change',()=>{(settings as unknown as Record<string,unknown>)[key]=input.checked;publish();});

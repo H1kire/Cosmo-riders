@@ -106,7 +106,7 @@ export class WebGPUGeodesicSurfaceSystem {
   constructor(
     private readonly device: any,
     private readonly settings: WebGPUGeodesicSurfaceSettings,
-    private readonly sampleCount: 1 | 4 = 1,
+    private sampleCount: 1 | 4 = 1,
     sharedManager?: VirtualSurfaceManager
   ) {
     // The CPU manager and its IndexedDB-backed pages do not depend on a GPU device.

@@ -94,17 +94,14 @@ export function isTilePotentiallyVisibleFromHorizon(center:Vec3,angularRadius:nu
  const horizonCosine=radiusM/distance;
  return upperBound+1e-12>=horizonCosine;
 }
-function isVisible(tile:GeoTile,camera:GeodesicLodCamera,radius:number,center:Vec3,angularRadius:number):'visible'|'frustum'|'horizon'{
+function isVisible(_tile:GeoTile,camera:GeodesicLodCamera,radius:number,center:Vec3,angularRadius:number):'visible'|'horizon'{
+ // LOD refinement is camera-orientation independent. Frustum clipping belongs to
+ // rasterization; using it here made the planet's leaf cover change on every pan.
  if(!isTilePotentiallyVisibleFromHorizon(center,angularRadius,camera.positionM,radius))return'horizon';
- const surfacePoint:[number,number,number]=[center[0]*radius,center[1]*radius,center[2]*radius];
- const toTile=normalize([surfacePoint[0]-camera.positionM[0],surfacePoint[1]-camera.positionM[1],surfacePoint[2]-camera.positionM[2]]);
- if(!isAngularCapPotentiallyVisibleInFrustum(
-  toTile,angularRadius,camera.forward,camera.verticalFovRadians,camera.viewportWidthPx,camera.viewportHeightPx
- ))return'frustum';
  return'visible';
 }
 
-/** Selects a complete icosphere leaf cover: visible regions refine by screen error, culled regions retain coarse fallback leaves. */
+/** Selects a complete icosphere leaf cover: screen-error refinement is stable while the camera rotates. */
 export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOptions):GeodesicLodSelection{
  const radius=options.planetRadiusM,target=Math.max(.1,options.targetErrorPx??2),maxDepth=Math.max(0,Math.min(20,Math.trunc(options.maxDepth??12)));
  const maxTiles=Math.max(20,Math.trunc(options.maxTiles??4096));

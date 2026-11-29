@@ -44,7 +44,10 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
  for plate in plate_set{let q=1.0-d.dot(plate.direction);if q<nearest{second=nearest;nearest=q;first=Some(*plate);}else if q<second{second=q;}}
  let boundary=1.0-smooth(0.006,0.055,second-nearest);let plate=first.unwrap_or(Plate{direction:d,elevation:0.0});
- let tectonic=boundary*p.tectonic_activity;let volcanic=fbm(d.scale(19.0),seed.wrapping_add(71),4)*p.volcanic_activity;
+ let tectonic=boundary*p.tectonic_activity;
+ let io_like_volcanism=p.volcanic_activity>0.85&&p.sulfur_fraction>0.25;
+ let volcanic_frequency=if io_like_volcanism{9.0}else{19.0};
+ let volcanic=fbm(d.scale(volcanic_frequency),seed.wrapping_add(71),4)*p.volcanic_activity;
  let latitude=d.y.abs();
  let cold_retention=1.0-smooth(235.0,360.0,p.temperature_k);
  let volatile_retention=1.0-smooth(150.0,320.0,p.temperature_k)*(1.0-clamp(p.volatile_fraction,0.0,1.0));
@@ -79,7 +82,8 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   color=[color[0]+(0.72-color[0])*cryo_blend,color[1]+(0.82-color[1])*cryo_blend,color[2]+(0.94-color[2])*cryo_blend];
   rough=clamp(0.24+(1.0-ice)*0.58+p.age*0.08,0.0,1.0);material=4;
  }else if p.kind=="volcanic"{
-  let lava=smooth(0.62,0.86,fbm(d.scale(13.0),seed.wrapping_add(181),5)+volcanic*0.4);let sulfur=clamp(p.sulfur_fraction*1.4,0.0,1.0);
+  let lava_frequency=if io_like_volcanism{7.0}else{13.0};
+  let lava=smooth(0.62,0.86,fbm(d.scale(lava_frequency),seed.wrapping_add(181),5)+volcanic*0.4);let sulfur=clamp(p.sulfur_fraction*1.4,0.0,1.0);
   height=(macro_n-0.5)*0.08+volcanic*0.16+boundary*0.035;
   color=[0.13+lava*0.55+sulfur*0.12,0.09+lava*0.19+sulfur*0.11,0.055+lava*0.04+sulfur*0.02];rough=0.58;material=5;
  }else{
@@ -108,14 +112,15 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   // Stable material IDs: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice,
   // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain,
   // 17 vegetation (explicit life profile), 18 exposed magma, 19 cooled obsidian.
-  if p.sulfur_fraction>0.12 && fbm(d.scale(17.0),seed.wrapping_add(1901),3)>0.62 { material=11; }
+  let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
+  if p.sulfur_fraction>0.12 && fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)>0.62 { material=11; }
   else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && fbm(d.scale(9.0),seed.wrapping_add(1913),3)>0.58 { material=12; }
   else if p.ice_fraction>0.35 && p.temperature_k<180.0 && fbm(d.scale(22.0),seed.wrapping_add(1921),3)>0.68 { material=13; }
   else if p.iron_fraction>0.35 && fbm(d.scale(25.0),seed.wrapping_add(1931),3)>0.72 { material=14; }
   else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && fbm(d.scale(14.0),seed.wrapping_add(1949),3)>0.66 { material=15; }
   else if terrain_mask>0.78 { material=16; }
-  else if p.volcanic_activity>0.75 && fbm(d.scale(11.0),seed.wrapping_add(1951),4)>0.7 { material=18; }
-  else if p.volcanic_activity>0.4 && fbm(d.scale(16.0),seed.wrapping_add(1963),4)>0.66 { material=19; }
+  else if p.volcanic_activity>0.75 && fbm(d.scale(if io_like_volcanism{6.0}else{11.0}),seed.wrapping_add(1951),4)>0.7 { material=18; }
+  else if p.volcanic_activity>0.4 && fbm(d.scale(if io_like_volcanism{8.0}else{16.0}),seed.wrapping_add(1963),4)>0.66 { material=19; }
   if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 {
    let vegetation=fbm(d.scale(5.5),seed.wrapping_add(1973),4);
    let forest_mask=smooth(0.54,0.72,vegetation)*smooth(0.2,0.65,p.water_fraction);

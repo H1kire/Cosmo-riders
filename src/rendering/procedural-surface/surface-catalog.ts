@@ -1,5 +1,5 @@
 import { stableSeed } from './noise.ts';
-import type { SurfaceClass, SurfaceGenerationProfile, SurfaceMaterial } from './surface-generator.ts';
+import type { SurfaceClass, SurfaceGenerationProfile, SurfaceMaterial } from './surface-types.ts';
 
 export interface SurfacePalette {
  readonly id:string; readonly name:string; readonly families:readonly SurfaceClass[];

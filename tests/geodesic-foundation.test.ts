@@ -799,6 +799,18 @@ test('unchanged geodesic cover skips repeated balance and neighbor-topology rebu
 });
 
 
+test('Io sulfur-rich volcanic geology stays deterministic with broad material provinces',()=>{
+ const ioProfile:SurfaceProfile={...profile,bodyId:'io',kind:'volcanic',temperatureK:130,pressurePa:0,
+  waterFraction:0,iceFraction:0,ironFraction:.25,silicateFraction:.55,volatileFraction:.08,sulfurFraction:.42,
+  tectonicActivity:.25,volcanicActivity:1,erosion:.02,age:.05,algorithmVersion:6};
+ const ioRequest=request({planetId:'io',seed:ioProfile.seed,profile:ioProfile,resolution:32});
+ const first=generateSurfaceTile(ioRequest),second=generateSurfaceTile(ioRequest);
+ assert.deepEqual(first.albedo,second.albedo);
+ assert.deepEqual(first.materialId,second.materialId);
+ assert.deepEqual(first.height,second.height);
+ assert.ok(new Set(first.materialId).size>=2,'Io should retain distinct sulfur/lava material regions');
+});
+
 test('surface generator exposes its true physical relief envelope for coverage ordering',()=>{
  const earth=surfaceHeightEnvelope(profile);
  assert.deepEqual(earth,{minHeightM:-11000,maxHeightM:9000});

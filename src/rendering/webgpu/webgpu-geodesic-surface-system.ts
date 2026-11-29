@@ -96,6 +96,14 @@ export class WebGPUGeodesicSurfaceSystem {
   private meshRequestsRemainingThisFrame=0;
   private readonly frameVisibleTiles=new Set<string>();
   private frameReservedPageCount=0;
+  private frameBodiesAttempted=0;
+  private frameBodiesOutOfRange=0;
+  private frameBodiesBudgetBlocked=0;
+  private frameBodiesWaitingSource=0;
+  private frameBodiesWaitingTarget=0;
+  private frameBodiesWaitingRenderer=0;
+  private frameMissingPageTiles=0;
+  private frameMissingMeshTiles=0;
   private meshTaskErrors=0;
   private lastMeshTaskError:string|null=null;
   private topologyErrors=0;
@@ -168,7 +176,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.active.clear();this.desiredMeshes.clear();
     // Знімаємо попередньокадрові pin-и до пріоритетного repin видимих тіл у порядку projected size.
     for (const runtime of this.runtimes.values()) runtime.setVisibleTiles([]);
-    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameReservedPageCount=0;
+    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameReservedPageCount=0;this.frameBodiesAttempted=0;this.frameBodiesOutOfRange=0;this.frameBodiesBudgetBlocked=0;this.frameBodiesWaitingSource=0;this.frameBodiesWaitingTarget=0;this.frameBodiesWaitingRenderer=0;this.frameMissingPageTiles=0;this.frameMissingMeshTiles=0;
   }
 
   drawBody(
@@ -189,6 +197,7 @@ export class WebGPUGeodesicSurfaceSystem {
     remainingSurfaceBodies = 0
   ): boolean {
     if (this.disposed || profile.kind === 'gas-giant' || profile.kind === 'ice-giant') return false;
+    this.frameBodiesAttempted++;
     this.frameShadowOccluders.set(shadowOccluders);
     this.frameSunRadius = shadowsEnabled ? sunRadius : 0;
     this.frameShadowsEnabled = shadowsEnabled;
@@ -223,6 +232,7 @@ export class WebGPUGeodesicSurfaceSystem {
     // WebGPU body sphere only. Keep cached surface data during the 15 s grace
     // period, then demote its GPU pages; never generate distant visible LOD.
     if (!isSurfaceDetailInRange(cameraDistance)) {
+      this.frameBodiesOutOfRange++;
       if (existingRuntime) {
         existingRuntime.setVisibleTiles([]);
         if (residency.shouldPrefetchRoots) existingRuntime.prefetchRootTiles(1);
@@ -249,7 +259,7 @@ export class WebGPUGeodesicSurfaceSystem {
     const availablePageBudget = resolveAvailableSurfacePageBudget(
       this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20
     );
-    if (availablePageBudget < 20) return false;
+    if (availablePageBudget < 20) { this.frameBodiesBudgetBlocked++; return false; }
     // Root-page prefetch and visible geodesic LOD share the same physical range.
     if (residency.warm) runtime.setRootCpuResidencyPinned(true);
     if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
@@ -365,7 +375,10 @@ export class WebGPUGeodesicSurfaceSystem {
     }
 
     const renderer = this.renderer;
-    if (!renderer || targetTiles.length === 0) return false;
+    if (!renderer || targetTiles.length === 0) {
+      this.frameBodiesWaitingRenderer++;
+      return false;
+    }
     const lightDirection = normalize([
       sunPosition[0] - body.position[0],
       sunPosition[1] - body.position[1],
@@ -404,11 +417,19 @@ export class WebGPUGeodesicSurfaceSystem {
       const sourceItems = sourceStates.map(state => ({ state, layer: runtime.getPageLayer(state.tile.id.key), key: body.id + '|' + state.tile.id.key + '|s' + state.stitchMask }));
       const sourceReady = sourceItems.length > 0 && sourceItems.every(item => item.layer !== undefined && renderer.hasMesh(item.key));
       this.desiredMeshes.set(body.id, desired);
-      if (!sourceReady) return false;
+      if (!sourceReady) {
+        this.frameBodiesWaitingSource++;
+        this.frameMissingPageTiles+=sourceItems.filter(item=>item.layer===undefined).length;
+        this.frameMissingMeshTiles+=sourceItems.filter(item=>!renderer.hasMesh(item.key)).length;
+        return false;
+      }
 
       // Батьківська сітка спершу повністю заповнює кадр і записує коректну глибину.
       this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph, forceMorph: true, transitionRole: 'source' });
       if (!targetReady) {
+        this.frameBodiesWaitingTarget++;
+        this.frameMissingPageTiles+=targetItems.filter(item=>item.layer===undefined).length;
+        this.frameMissingMeshTiles+=targetItems.filter(item=>!renderer.hasMesh(item.key)).length;
         // Поки дочірні меші готуються, батьківське покриття також має записати depth,
         // інакше наступні оболонки та тіла можуть помилково малюватися крізь планету.
         this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
@@ -445,7 +466,12 @@ export class WebGPUGeodesicSurfaceSystem {
       return true;
     }
     this.desiredMeshes.set(body.id, new Set(targetItems.map(item => item.key)));
-    if (!targetReady) return false;
+    if (!targetReady) {
+      this.frameBodiesWaitingTarget++;
+      this.frameMissingPageTiles+=targetItems.filter(item=>item.layer===undefined).length;
+      this.frameMissingMeshTiles+=targetItems.filter(item=>!renderer.hasMesh(item.key)).length;
+      return false;
+    }
     this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph });
     return true;
   }
@@ -482,7 +508,14 @@ export class WebGPUGeodesicSurfaceSystem {
   }
 
   getFrameDiagnostics() {
-    return { surfaceBodyCount: this.active.size, visibleGeodesicTiles: this.frameVisibleTiles.size, geodesicDrawCalls: this.frameDrawCalls, geodesicTriangles: this.frameTriangles, geodesicSubmittedVertices: this.frameSubmittedVertices };
+    return {
+      surfaceBodyCount:this.active.size,visibleGeodesicTiles:this.frameVisibleTiles.size,
+      geodesicDrawCalls:this.frameDrawCalls,geodesicTriangles:this.frameTriangles,geodesicSubmittedVertices:this.frameSubmittedVertices,
+      surfaceBodiesAttempted:this.frameBodiesAttempted,surfaceBodiesOutOfRange:this.frameBodiesOutOfRange,
+      surfaceBodiesBudgetBlocked:this.frameBodiesBudgetBlocked,surfaceBodiesWaitingSource:this.frameBodiesWaitingSource,
+      surfaceBodiesWaitingTarget:this.frameBodiesWaitingTarget,surfaceBodiesWaitingRenderer:this.frameBodiesWaitingRenderer,
+      surfaceMissingPageTiles:this.frameMissingPageTiles,surfaceMissingMeshTiles:this.frameMissingMeshTiles
+    };
   }
 
   getTopologyDiagnostics() {

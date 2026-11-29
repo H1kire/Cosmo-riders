@@ -94,10 +94,9 @@ export function isTilePotentiallyVisibleFromHorizon(center:Vec3,angularRadius:nu
  const horizonCosine=radiusM/distance;
  return upperBound+1e-12>=horizonCosine;
 }
-function isVisible(_tile:GeoTile,camera:GeodesicLodCamera,radius:number,center:Vec3,angularRadius:number):'visible'|'horizon'{
- // LOD refinement is camera-orientation independent. Frustum clipping belongs to
- // rasterization; using it here made the planet's leaf cover change on every pan.
- if(!isTilePotentiallyVisibleFromHorizon(center,angularRadius,camera.positionM,radius))return'horizon';
+function isVisible(_tile:GeoTile,_camera:GeodesicLodCamera,_radius:number,_center:Vec3,_angularRadius:number):'visible'{
+ // Keep a complete globe cover. Horizon/frustum visibility is a rasterization concern,
+ // never a reason to remove or replace a surface tile in the planetary topology.
  return'visible';
 }
 
@@ -113,21 +112,10 @@ export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOp
  const selected:GeoTile[]=[],stats={tested:0,culledFrustum:0,culledHorizon:0,split:0,leaves:0,maxLevel:0,maxScreenErrorPx:0};
  const visit=(tile:GeoTile)=>{
   stats.tested++;
-  const geometry=tileGeometry(tile),center=geometry.center,angularRadius=geometry.angularRadius,visibility=isVisible(tile,camera,radius,center,angularRadius);
-  if(visibility!=='visible'){
-   // Keep recently refined off-screen regions at their previous LOD instead of
-   // collapsing the whole back side to twenty root faces whenever the camera turns.
-   // Retention is capped to half the leaf budget so the newly visible hemisphere
-   // always keeps room to refine independently.
-   const previouslyRefined=options.previousSplitKeys?.has(tile.id.key)??false;
-   const retentionLimit=Math.max(20,Math.floor(maxTiles*.5));
-   if(previouslyRefined&&tile.id.level<maxDepth&&leafBudget+3<=retentionLimit){
-    stats.split++;leafBudget+=3;for(const child of childrenOf(tile))visit(child);return;
-   }
-   stats.culledHorizon++;
-   selected.push(tile);stats.leaves++;stats.maxLevel=Math.max(stats.maxLevel,tile.id.level);return;
-  }
-  const surfaceDistance=Math.max(1,Math.hypot(camera.positionM[0]-center[0]*radius,camera.positionM[1]-center[1]*radius,camera.positionM[2]-center[2]*radius));
+  const geometry=tileGeometry(tile);
+  // Every face uses the same camera-to-surface radial distance. Rotating/orbiting
+  // around the body cannot change the selected global leaf cover.
+  const surfaceDistance=Math.max(1,Math.hypot(...camera.positionM)-radius);
   const sagitta=radius*geometry.sagittaFactor;
   const errorPx=sagitta*focalPixels/surfaceDistance;
   stats.maxScreenErrorPx=Math.max(stats.maxScreenErrorPx,errorPx);

@@ -827,9 +827,8 @@ test('surface page samples remain identical where a fine child edge meets a coar
  const [coarseStart,coarseEnd]=edgeEndpoints(coarse,link.edge),[fineStart,fineEnd]=edgeEndpoints(fine,link.neighborEdge);
  const angle=(a:Vec3,b:Vec3)=>Math.acos(Math.max(-1,Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2])));
  const coarseLength=angle(coarseStart,coarseEnd),start=angle(coarseStart,fineStart)/coarseLength,end=angle(coarseStart,fineEnd)/coarseLength;
- const reversed=Math.abs(start-end)>1e-8&&start>end;
  for(let index=0;index<resolution;index+=2){
-  const fineDirection=edgeSample(fine,link.neighborEdge,index),coarseIndex=Math.round((reversed?end:start)* (resolution-1)+((reversed?start:end)-(reversed?end:start))*(index/(resolution-1))*(resolution-1));
+  const fineDirection=edgeSample(fine,link.neighborEdge,index),coarseIndex=Math.round(start*(resolution-1)+(end-start)*index);
   const coarseDirection=edgeSample(coarse,link.edge,coarseIndex);
   assert.ok(Math.hypot(fineDirection[0]-coarseDirection[0],fineDirection[1]-coarseDirection[1],fineDirection[2]-coarseDirection[2])<1e-6,'fine/coarse seam sample '+index);
  }

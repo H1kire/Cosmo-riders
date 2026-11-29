@@ -2,6 +2,7 @@ import { surfaceHeightEnvelope, type SurfaceProfile } from '../geodesic/surface-
 import { resolveBloomIterations } from './post-processing.ts';
 import { resolveMsaaSamples, resolveRenderScale } from '../quality/quality-settings.ts';
 import { WebGPUGeodesicSurfaceSystem, type WebGPUGeodesicSurfaceSettings } from './webgpu-geodesic-surface-system.ts';
+import type { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.ts';
 import { isSpherePotentiallyVisibleInFrustum } from '../geodesic/quadtree-selector.ts';
 import { WEBGPU_ATMOSPHERE_WGSL } from './atmosphere-scattering.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
@@ -674,6 +675,7 @@ export class WebGPUBackend {
   private readonly maxRecoveryAttempts = 3;
   private timestampGeneration = 0;
   private geodesicSystem: WebGPUGeodesicSurfaceSystem | null = null;
+  private retainedSurfaceManager: VirtualSurfaceManager | null = null;
   private renderScale = 1;
   private sceneWidth = 1;
   private sceneHeight = 1;
@@ -1104,7 +1106,9 @@ export class WebGPUBackend {
       const settingsKey = JSON.stringify(surfaceSettings);
       if (!this.geodesicSystem || settingsKey !== this.geodesicSettingsKey) {
         this.geodesicSystem?.dispose();
-        this.geodesicSystem = new WebGPUGeodesicSurfaceSystem(this.device, surfaceSettings, this.msaaSamples);
+        const sharedManager=this.retainedSurfaceManager??undefined;
+        this.geodesicSystem = new WebGPUGeodesicSurfaceSystem(this.device, surfaceSettings, this.msaaSamples, sharedManager);
+        this.retainedSurfaceManager=null;
         this.geodesicSettingsKey = settingsKey;
       }
       this.geodesicSystem.initializeStep();
@@ -1391,14 +1395,20 @@ export class WebGPUBackend {
       const previousDevice = this.device;
       this.state = 'initializing';
       this.disposeTimestampResources();
+      // GPU arrays and meshes must be rebuilt for the new device, but generated CPU
+      // pages and the worker pool remain valid and are reused by the replacement system.
+      this.retainedSurfaceManager=this.geodesicSystem?.releaseManagerForRecovery()??this.retainedSurfaceManager;
       this.disposeGpuResources();
       previousDevice?.destroy?.();
       this.device = null;
       this.adapter = null;
       try {
         await this.initialize();
-        return !this.disposed && this.isBackendReady();
+        const recovered=!this.disposed && this.isBackendReady();
+        if(!recovered){this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;}
+        return recovered;
       } catch {
+        this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
         return false;
       } finally {
         this.recoveryPromise = null;
@@ -1438,6 +1448,7 @@ export class WebGPUBackend {
     this.lifecycleGeneration++;
     this.disposeTimestampResources();
     this.disposeGpuResources();
+    this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
     this.device?.destroy();
     this.state = 'disposed';
   }

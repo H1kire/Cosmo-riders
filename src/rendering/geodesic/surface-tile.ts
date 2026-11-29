@@ -233,7 +233,7 @@ export function surfaceTileKey(request:SurfaceTileRequest):string{
    waterFraction:p.waterFraction,iceFraction:p.iceFraction,ironFraction:p.ironFraction,
    silicateFraction:p.silicateFraction,volatileFraction:p.volatileFraction,sulfurFraction:p.sulfurFraction,
    tectonicActivity:p.tectonicActivity,volcanicActivity:p.volcanicActivity,erosion:p.erosion,
-   age:p.age,rotationPeriodSeconds:p.rotationPeriodSeconds,algorithmVersion:p.algorithmVersion
+   age:p.age,lifeEnabled:p.lifeEnabled,rotationPeriodSeconds:p.rotationPeriodSeconds,algorithmVersion:p.algorithmVersion
   },
   tile:{face:t.face,path:t.path,level:t.level},
   resolution:request.resolution,

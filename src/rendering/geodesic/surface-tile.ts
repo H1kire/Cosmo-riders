@@ -112,7 +112,10 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  let nearest=2,second=2,first:Plate|undefined;
  for(const plate of plateSet){const q=1-(d[0]*plate.direction[0]+d[1]*plate.direction[1]+d[2]*plate.direction[2]);if(q<nearest){second=nearest;nearest=q;first=plate;}else if(q<second)second=q;}
  const boundary=1-smooth(.006,.055,second-nearest),plate=first!;
- const tectonic=boundary*p.tectonicActivity,volcanic=fbm([d[0]*19,d[1]*19,d[2]*19],seed+71,4)*p.volcanicActivity;
+ const tectonic=boundary*p.tectonicActivity;
+ const ioLikeVolcanism=p.volcanicActivity>.85&&p.sulfurFraction>.25;
+ const volcanicFrequency=ioLikeVolcanism?9:19;
+ const volcanic=fbm([d[0]*volcanicFrequency,d[1]*volcanicFrequency,d[2]*volcanicFrequency],seed+71,4)*p.volcanicActivity;
  const latitude=Math.abs(d[1]);
  const coldRetention=1-smooth(235,360,p.temperatureK);
  const volatileRetention=1-smooth(150,320,p.temperatureK)*(1-clamp(p.volatileFraction));
@@ -149,7 +152,8 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=color.map((value,index)=>value+((index===0?.72:index===1?.82:.94)-value)*clamp(cryovolcanic*.16)) as [number,number,number];
   rough=clamp(.24+(1-ice)*.58+p.age*.08);material=4;
  }else if(p.kind==='volcanic'){
-  const lava=smooth(.62,.86,fbm([d[0]*13,d[1]*13,d[2]*13],seed+181,5)+volcanic*.4),sulfur=clamp(p.sulfurFraction*1.4);
+  const lavaFrequency=ioLikeVolcanism?7:13;
+  const lava=smooth(.62,.86,fbm([d[0]*lavaFrequency,d[1]*lavaFrequency,d[2]*lavaFrequency],seed+181,5)+volcanic*.4),sulfur=clamp(p.sulfurFraction*1.4);
   height=(macro-.5)*.08+volcanic*.16+boundary*.035;
   color=[.13+lava*.55+sulfur*.12,.09+lava*.19+sulfur*.11,.055+lava*.04+sulfur*.02];rough=.58;material=5;
  }else{
@@ -170,14 +174,15 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  height+=(detail-.5)*.006;
  const varied=terrainVariation(d,p,seed,height);
  height=varied.height;rough=clamp(rough*(1-varied.mask*.22)+varied.rough*varied.mask*.22);
- if(p.sulfurFraction>.12&&fbm([d[0]*17,d[1]*17,d[2]*17],seed+1901,3)>.62)material=11;
+ const sulfurDepositFrequency=ioLikeVolcanism?7:17;
+ if(p.sulfurFraction>.12&&fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)>.62)material=11;
  else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)>.58)material=12;
  else if(p.iceFraction>.35&&p.temperatureK<180&&fbm([d[0]*22,d[1]*22,d[2]*22],seed+1921,3)>.68)material=13;
  else if(p.ironFraction>.35&&fbm([d[0]*25,d[1]*25,d[2]*25],seed+1931,3)>.72)material=14;
  else if(p.volatileFraction>.3&&p.temperatureK<120&&fbm([d[0]*14,d[1]*14,d[2]*14],seed+1949,3)>.66)material=15;
  else if(varied.mask>.78)material=16;
- else if(p.volcanicActivity>.75&&fbm([d[0]*11,d[1]*11,d[2]*11],seed+1951,4)>.7)material=18;
- else if(p.volcanicActivity>.4&&fbm([d[0]*16,d[1]*16,d[2]*16],seed+1963,4)>.66)material=19;
+ else if(p.volcanicActivity>.75&&fbm([d[0]*(ioLikeVolcanism?6:11),d[1]*(ioLikeVolcanism?6:11),d[2]*(ioLikeVolcanism?6:11)],seed+1951,4)>.7)material=18;
+ else if(p.volcanicActivity>.4&&fbm([d[0]*(ioLikeVolcanism?8:16),d[1]*(ioLikeVolcanism?8:16),d[2]*(ioLikeVolcanism?8:16)],seed+1963,4)>.66)material=19;
  if(p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000){
   const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);
   const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);

@@ -1,18 +1,8 @@
 import { stableSeed, fbm3, fbmPerlin3, ridged3, worley3, domainWarp3 } from './noise.ts';
 import { applySurfacePalette } from './surface-catalog.ts';
 
-export type SurfaceClass =
- | 'rocky' | 'oceanic' | 'desert' | 'icy' | 'volcanic' | 'dense-atmosphere'
- | 'gas-giant' | 'ice-giant' | 'airless-moon' | 'icy-moon' | 'volcanic-moon';
-export type SurfaceMaterial = 'silicate-rock' | 'iron-oxide' | 'metal-rich-rock' | 'basalt' | 'sand' | 'water' | 'water-ice' | 'volatile-ice' | 'sulfur' | 'hydrocarbon' | 'cloud' | 'lava' | 'magma' | 'obsidian' | 'ammonia-ice' | 'nitrogen-ice' | 'methane-ice' | 'ethane-ice' | 'dry-ice' | 'brine' | 'ammonia-water' | 'sulfur-melt' | 'sulfur-dioxide-frost' | 'organic-tholin' | 'vegetation' | 'salt-deposit' | 'carbon-graphite' | 'crystal' | 'metallic-crust' | 'fractured-crust';
-export interface SurfaceMineralFlags { ironOxides:boolean; sulfides:boolean; silicates:boolean; organics:boolean; salts:boolean; carbon:boolean; }
-export interface SurfaceGenerationProfile {
- id:string; seed:number; class:SurfaceClass; gravityMS2:number; temperatureK:number; pressurePa:number;
- waterFraction:number; iceFraction:number; ironFraction:number; silicateFraction:number; metalFraction:number;
- volatileFraction:number; hydrocarbonFraction:number; sulfurFraction:number;
- tectonicActivity:number; volcanicActivity:number; impactAge:number; erosion:number; rotationFactor:number;
- mineralComposition:readonly string[]; mineralFlags:SurfaceMineralFlags;
-}
+export type { SurfaceClass, SurfaceMaterial, SurfaceMineralFlags, SurfaceGenerationProfile } from './surface-types.ts';
+import type { SurfaceClass, SurfaceMaterial, SurfaceGenerationProfile } from './surface-types.ts';
 export interface SurfaceSample { height:number; albedo:[number,number,number]; roughness:number; material:SurfaceMaterial; }
 export interface SurfaceBodyInput {
  id:string; massKg:number; meanRadiusM:number; surfaceSeed?:number|null;

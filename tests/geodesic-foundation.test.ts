@@ -815,21 +815,28 @@ test('surface page edge samples match across all icosahedron root-face seams',()
  assert.equal(checked,30*resolution);
 });
 
-test('surface page samples remain identical where a fine child edge meets a coarse root edge',()=>{
- const roots=baseGeoTiles(),root=roots[0],adjacent=roots[ICOSAHEDRON_ADJACENCY[0].edges[0].face],children=childrenOf(adjacent);
- const link=findTileNeighbors([root,...children]).links.find(item=>item.tile.id.key===root.id.key)!;
- const coarse=link.tile,fine=link.neighbor,resolution=33;
- const edgeSample=(tile:typeof root,edge:number,index:number)=>edge===0
-  ?surfacePageSampleDirection(tile,index,0,resolution)
-  :edge===1?surfacePageSampleDirection(tile,resolution-1,index,resolution)
-  :surfacePageSampleDirection(tile,0,resolution-1-index,resolution);
- const edgeEndpoints=(tile:typeof root,edge:number)=>[edgeSample(tile,edge,0),edgeSample(tile,edge,resolution-1)] as const;
- const [coarseStart,coarseEnd]=edgeEndpoints(coarse,link.edge),[fineStart,fineEnd]=edgeEndpoints(fine,link.neighborEdge);
- const angle=(a:Vec3,b:Vec3)=>Math.acos(Math.max(-1,Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2])));
- const coarseLength=angle(coarseStart,coarseEnd),start=angle(coarseStart,fineStart)/coarseLength,end=angle(coarseStart,fineEnd)/coarseLength;
- for(let index=0;index<resolution;index+=2){
-  const fineDirection=edgeSample(fine,link.neighborEdge,index),coarseIndex=Math.round(start*(resolution-1)+(end-start)*index);
-  const coarseDirection=edgeSample(coarse,link.edge,coarseIndex);
-  assert.ok(Math.hypot(fineDirection[0]-coarseDirection[0],fineDirection[1]-coarseDirection[1],fineDirection[2]-coarseDirection[2])<1e-6,'fine/coarse seam sample '+index);
+test('stitched child boundary vertices coincide with parent boundary vertices',()=>{
+ const root=baseGeoTiles()[0],children=childrenOf(root),resolution=16;
+ const parentMesh=buildGeodesicTileMesh(root,resolution,1);
+ const childMeshes=children.map(child=>buildGeodesicTileMesh(child,resolution,1));
+ const direction=(mesh:ReturnType<typeof buildGeodesicTileMesh>,row:number,column:number):Vec3=>{
+  const offset=triangleGridVertexIndex(resolution,row,column)*3;
+  return[mesh.directions[offset],mesh.directions[offset+1],mesh.directions[offset+2]];
+ };
+ const close=(a:Vec3,b:Vec3,label:string)=>{
+  const error=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  assert.ok(error<1e-6,label+' direction mismatch '+error);
+ };
+ for(let k=0;k<=resolution/2;k++){
+  // Parent edge AB: child 0 covers A→AB, child 1 covers AB→B.
+  close(direction(parentMesh,0,k),direction(childMeshes[0],0,2*k),'AB first half '+k);
+  close(direction(parentMesh,0,resolution/2+k),direction(childMeshes[1],0,2*k),'AB second half '+k);
+  // Parent edge BC: child 1 covers B→BC, child 2 covers BC→C.
+  close(direction(parentMesh,k,resolution-k),direction(childMeshes[1],2*k,resolution-2*k),'BC first half '+k);
+  close(direction(parentMesh,resolution/2+k,resolution-(resolution/2+k)),direction(childMeshes[2],2*k,resolution-2*k),'BC second half '+k);
+  // Parent edge CA: child 2 covers C→CA, child 0 covers CA→A.
+  close(direction(parentMesh,resolution-k,0),direction(childMeshes[2],resolution-2*k,0),'CA first half '+k);
+  close(direction(parentMesh,resolution/2-k,0),direction(childMeshes[0],resolution-2*k,0),'CA second half '+k);
  }
 });
+

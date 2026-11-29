@@ -604,11 +604,8 @@ function dot(a: readonly number[], b: readonly number[]): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 function tileCenter(tile: GeoTile): [number, number, number] {
-  return normalize([
-    tile.triangle.a[0] + tile.triangle.b[0] + tile.triangle.c[0],
-    tile.triangle.a[1] + tile.triangle.b[1] + tile.triangle.c[1],
-    tile.triangle.a[2] + tile.triangle.b[2] + tile.triangle.c[2]
-  ]);
+  const a=normalize(tile.triangle.a),b=normalize(tile.triangle.b),c=normalize(tile.triangle.c);
+  return normalize([a[0]+b[0]+c[0],a[1]+b[1]+c[1],a[2]+b[2]+c[2]]);
 }
 function collectSplitKeys(tiles: readonly GeoTile[]): Set<string> {
   const keys = new Set<string>();

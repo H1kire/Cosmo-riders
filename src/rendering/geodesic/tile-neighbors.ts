@@ -16,7 +16,8 @@ const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a:Vec3,b:Vec3):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const length=(v:Vec3)=>Math.hypot(v[0],v[1],v[2]);
 const angle=(a:Vec3,b:Vec3)=>Math.acos(Math.max(-1,Math.min(1,dot(a,b))));
-const edges=(tile:GeoTile):readonly (readonly [Vec3,Vec3])[]=>[[tile.triangle.a,tile.triangle.b],[tile.triangle.b,tile.triangle.c],[tile.triangle.c,tile.triangle.a]];
+const unit=(v:Vec3):Vec3=>{const length=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/length,v[1]/length,v[2]/length];};
+const edges=(tile:GeoTile):readonly (readonly [Vec3,Vec3])[]=>[[unit(tile.triangle.a),unit(tile.triangle.b)],[unit(tile.triangle.b),unit(tile.triangle.c)],[unit(tile.triangle.c),unit(tile.triangle.a)]];
 function onMinorArc(point:Vec3,segment:readonly [Vec3,Vec3]):boolean{
  const [a,b]=segment,normal=cross(a,b),normalLength=length(normal);
  if(normalLength<TOLERANCE||Math.abs(dot(normal,point))/normalLength>TOLERANCE)return false;

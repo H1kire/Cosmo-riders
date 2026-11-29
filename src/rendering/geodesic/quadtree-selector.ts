@@ -53,8 +53,9 @@ interface CachedTileGeometry { readonly center: Vec3; readonly angularRadius: nu
 const tileGeometryCache = new Map<string, CachedTileGeometry>();
 function tileGeometry(tile:GeoTile):CachedTileGeometry {
  const cached=tileGeometryCache.get(tile.id.key);if(cached)return cached;
- const center=normalize([tile.triangle.a[0]+tile.triangle.b[0]+tile.triangle.c[0],tile.triangle.a[1]+tile.triangle.b[1]+tile.triangle.c[1],tile.triangle.a[2]+tile.triangle.b[2]+tile.triangle.c[2]]);
- const minDot=Math.max(-1,Math.min(1,Math.min(dot(center,tile.triangle.a),dot(center,tile.triangle.b),dot(center,tile.triangle.c))));
+ const a=normalize(tile.triangle.a),b=normalize(tile.triangle.b),c=normalize(tile.triangle.c);
+ const center=normalize([a[0]+b[0]+c[0],a[1]+b[1]+c[1],a[2]+b[2]+c[2]]);
+ const minDot=Math.max(-1,Math.min(1,Math.min(dot(center,a),dot(center,b),dot(center,c))));
  const angularRadius=Math.acos(minDot);
  const value={center,angularRadius,sagittaFactor:1-Math.cos(angularRadius*0.5)};
  if(tileGeometryCache.size>65536)tileGeometryCache.clear();

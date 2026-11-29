@@ -213,8 +213,12 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
   roughness=.3+profile.erosion*.25;material='water-ice';
  }else if(profile.class==='volcanic'||profile.class==='volcanic-moon'){
   const sulfur=clamp(profile.sulfurFraction+(profile.mineralFlags.sulfides ? 0.18 : 0));
-  const sulfurField=fbm3(x*19,y*19,z*19,seed+311,4);
-  const sulfurPatch=smooth(.35,.72,sulfurField)*sulfur;
+  // Io-like sulfur volcanism is organized into broad provinces, not isolated
+  // high-frequency speckles that make adjacent surface tiles look mismatched.
+  const sulfurRegional=fbm3(x*5.5,y*5.5,z*5.5,seed+311,4);
+  const sulfurDetail=fbm3(x*11,y*11,z*11,seed+313,3);
+  const sulfurField=sulfurRegional*.72+sulfurDetail*.28;
+  const sulfurPatch=smooth(.30,.74,sulfurField)*sulfur;
   albedo=[.055+lava*.2+sulfurPatch*.55,.035+lava*.09+sulfurPatch*.34,.025+lava*.035+sulfurPatch*.08];
   material=sulfur>.18?'sulfur':'lava';roughness=.58;
  }else if(profile.class==='desert'){
@@ -248,7 +252,10 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
  }
  const mineralContrast=clamp(profile.mineralComposition.length/8,.15,1);
  albedo=albedo.map(v=>clamp(v*(.92+mineralContrast*.12))) as [number,number,number];
- const deposit=fbm3(x*21,y*21,z*21,seed+907,4);
+ // On highly volcanic, sulfur-rich worlds, frost deposits follow broad
+ // volcanic provinces instead of producing tile-scale salt-and-pepper noise.
+ const depositFrequency=profile.volcanicActivity>.85&&profile.sulfurFraction>.25?7:21;
+ const deposit=fbm3(x*depositFrequency,y*depositFrequency,z*depositFrequency,seed+907,4);
  const frostType=profile.temperatureK<65?'nitrogen-ice':profile.temperatureK<110?(profile.hydrocarbonFraction>.08?'methane-ice':'ammonia-ice'):'dry-ice';
  if(profile.sulfurFraction>.12&&deposit>.68&&material==='sulfur')material='sulfur-dioxide-frost';
  else if(profile.hydrocarbonFraction>.12&&methaneLiquid&&deposit>.58&&material==='water-ice')material='hydrocarbon';

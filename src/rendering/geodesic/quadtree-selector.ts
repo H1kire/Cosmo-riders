@@ -124,7 +124,7 @@ export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOp
    if(previouslyRefined&&tile.id.level<maxDepth&&leafBudget+3<=retentionLimit){
     stats.split++;leafBudget+=3;for(const child of childrenOf(tile))visit(child);return;
    }
-   if(visibility==='frustum')stats.culledFrustum++;else stats.culledHorizon++;
+   stats.culledHorizon++;
    selected.push(tile);stats.leaves++;stats.maxLevel=Math.max(stats.maxLevel,tile.id.level);return;
   }
   const surfaceDistance=Math.max(1,Math.hypot(camera.positionM[0]-center[0]*radius,camera.positionM[1]-center[1]*radius,camera.positionM[2]-center[2]*radius));

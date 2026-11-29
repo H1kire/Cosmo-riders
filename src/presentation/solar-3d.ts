@@ -114,7 +114,7 @@ export function calculateCameraClipPlanes(cameraRadiusAU:number,focusRadiusAU:nu
  const near=Math.max(1e-12,Math.min(cameraRadius*.05,clearance>0?clearance*.1:cameraRadius*.001));
  // Keep Neptune's orbit and the primary star inside the frustum during close focus.
  // This prevents a moving far-plane wall from cutting the orbital scene into a black edge.
- const far=radius>0?Math.max(40,cameraRadius*64,radius*4096,Math.max(0,stellarDistanceAU)+0.01):100;
+ const far=radius>0?Math.max(70,cameraRadius*64,radius*4096,Math.max(0,stellarDistanceAU)+0.01):100;
  return[near,far];
 }
 

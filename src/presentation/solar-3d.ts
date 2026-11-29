@@ -4,7 +4,7 @@ import { AtmosphereSystem } from '../rendering/atmosphere/atmosphere-system.ts';
 import { CloudSystem, type CloudLayer } from '../rendering/atmosphere/cloud-system.ts';
 import { createGraphicsSettings, type GraphicsSettings } from '../rendering/quality/quality-settings.ts';
 import { AdaptiveQuality } from '../rendering/quality/adaptive-quality.ts';
-import { selectMeshLod, planetaryOrbitOpacity, planetaryLabelOpacity, projectedOrbitRadius, heliocentricVisibility, satelliteDetailVisibility, buildOrbitRibbon } from '../rendering/quality/render-lod.ts';
+import { selectMeshLod, planetaryLabelOpacity, projectedOrbitRadius, heliocentricVisibility, satelliteDetailVisibility, buildOrbitRibbon } from '../rendering/quality/render-lod.ts';
 import { calculateEclipse } from '../rendering/lighting/eclipse-system.ts';
 import { createGeologicalProfile, surfaceSeedForId } from '../rendering/geodesic/surface-profile.ts';
 import { WebGPUBackend, summarizeFrameTimes, type WebGPUBodyDraw } from '../rendering/webgpu/webgpu-backend.ts';
@@ -471,7 +471,6 @@ export class Solar3DView{
    // All parent-planet orbits follow the focused camera's system-map zoom together.
    const systemMapDistance=Math.hypot(eye[0],eye[1],eye[2]);
    opacity*=heliocentricVisibility(systemMapDistance);
-   opacity*=planetaryOrbitOpacity(bodyDistance,body.meanRadiusM/AU);
   }
   else if(!focusedPlanetMoon&&!focusedSatellite)return;
   else if(focusedSatellite)opacity*=satelliteDetailVisibility(bodyDistance);

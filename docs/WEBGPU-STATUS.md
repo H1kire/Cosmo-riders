@@ -192,3 +192,6 @@ The continuous surface base-sphere/geodesic overlay confirmed by the project own
 
 
 Orbit ribbon construction now handles the degenerate camera-facing case explicitly. If the view direction is parallel (or nearly parallel) to the orbit tangent, the side vector is derived from the previous stable side or a least-aligned reference axis, then projected perpendicular to the tangent. This prevents zero-area ribbon segments and line gaps caused by a parallel fallback vector. Ribbon width is 2.0 px and orbit contrast/opacity are slightly increased; the WebGPU MSAA path remains active.
+
+
+Heliocentric orbit paths no longer use a second fade based on camera distance divided by each planet's physical radius. That legacy per-body radius fade contradicted the requested shared system-map threshold (e.g. a 0.2 AU view near Jupiter could still nearly hide Jupiter's own orbit). All parent-planet orbit paths now use only the common focused-camera fade from 0.15 to 0.2 AU; local satellite-orbit behavior remains separately gated.

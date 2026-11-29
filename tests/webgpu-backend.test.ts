@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSphereGeometry, resolveSurfacePageAllocation } from '../src/rendering/webgpu/webgpu-backend.ts';
+import { surfaceHeightEnvelope } from '../src/rendering/geodesic/surface-tile.ts';
 import { resolveMsaaSamples, resolveRenderScale, resolveUploadsPerFrame, createGraphicsSettings } from '../src/rendering/quality/quality-settings.ts';
 import { summarizeFrameTimes } from '../src/rendering/webgpu/webgpu-backend.ts';
 
@@ -59,7 +60,8 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(backend, /const usesGeodesicSurface = Boolean\(body\.surfaceProfile/);
   assert.match(backend, /if \(usesGeodesicSurface\) \{/);
   assert.match(backend, /const coverageModel = Float32Array\.from\(Array\.from\(body\.model\)\.slice\(0, 16\)\)/);
-  assert.match(backend, /coverageModel\[index\] \*= 0\.99/);
+  assert.match(backend, /surfaceHeightEnvelope\(body\.surfaceProfile!\)/);
+  assert.match(backend, /coverageModel\[index\] \*= coverageScale/);
   assert.match(backend, /if \(surfaceDrawn\) \{[\s\S]*?drawBodySphere\(coverageModel\);[\s\S]*?continue;/);
   assert.match(backend, /depthWriteEnabled: true, depthCompare: 'less'/);
   assert.match(backend, /body\.lod/);
@@ -244,4 +246,17 @@ test('surface upload scheduling rotates visible bodies and scales per-body quota
  assert.ok(backend.includes('this.surfaceSchedulingCursor%surfaceBodies.length'));
  assert.ok(backend.includes('this.surfaceSchedulingCursor=(offset+1)%surfaceBodies.length'));
  assert.ok(system.includes('Math.ceil(this.uploadsRemainingThisFrame/(remainingSurfaceBodies+1))'));
+});
+
+
+test('coverage shell stays behind the generated relief envelope for large planets and small moons',()=>{
+ const base={seed:1,kind:'rocky' as const,massKg:1,meanRadiusM:6371000,gravityMS2:9.81,temperatureK:200,pressurePa:0,waterFraction:0,iceFraction:0,ironFraction:.3,silicateFraction:.6,volatileFraction:0,sulfurFraction:0,tectonicActivity:.5,volcanicActivity:.2,erosion:.5,age:.5,rotationPeriodSeconds:null,algorithmVersion:3};
+ const earth=surfaceHeightEnvelope({...base,bodyId:'earth'});
+ const phobos=surfaceHeightEnvelope({...base,bodyId:'phobos',meanRadiusM:11266});
+ const earthScale=1+earth.minHeightM/base.meanRadiusM-.0001;
+ const phobosScale=1+phobos.minHeightM/11266-.0001;
+ assert.ok(earthScale<1&&earthScale>0.99);
+ assert.ok(phobosScale<0.56&&phobosScale>0.5);
+ assert.ok(earthScale*base.meanRadiusM<base.meanRadiusM+earth.minHeightM);
+ assert.ok(phobosScale*11266<11266+phobos.minHeightM);
 });

@@ -230,7 +230,8 @@ test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are 
   assert.ok(source.includes('surfaceDrawn = this.geodesicSystem?.drawBody('));
   assert.ok(source.includes('if (surfaceDrawn) {'));
   assert.ok(source.includes('drawBodySphere(coverageModel);'));
-  assert.ok(source.includes('coverageModel[index] *= 0.99'));
+  assert.ok(source.includes('surfaceHeightEnvelope(body.surfaceProfile!)'));
+  assert.ok(source.includes('coverageModel[index] *= coverageScale'));
   assert.ok(source.includes('metrics.surfaceFallbackBodies++;'));
   assert.ok(source.includes('drawBodySphere(body.model);'));
   assert.ok(source.includes('pass.setPipeline(this.pipeline);'));

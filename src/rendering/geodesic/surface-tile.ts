@@ -156,6 +156,13 @@ function heightLimitM(p:SurfaceProfile):{negative:number;positive:number}{
  return{negative:generic,positive:generic};
 }
 
+
+/** Conservative physical displacement envelope shared by generation and fallback coverage. */
+export function surfaceHeightEnvelope(profile:SurfaceProfile):{readonly minHeightM:number;readonly maxHeightM:number}{
+ const limits=heightLimitM(profile);
+ return Object.freeze({minHeightM:-limits.negative,maxHeightM:limits.positive});
+}
+
 export function surfaceTileKey(request:SurfaceTileRequest):string{
  const p=request.profile,t=request.tile;
  // Канонічний порядок полів робить ключ стабільним і враховує всі параметри генерації.

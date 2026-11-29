@@ -127,7 +127,7 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 ## Geodesic black-gap coverage guard — 2026-11-28
 
 - The WebGPU backend now draws a shallow inner coverage sphere after a successful geodesic surface draw.
-- Its model scale is 0.99 on the three spatial basis columns, leaving translation unchanged. Configured procedural relief is capped at 0.3% of mean radius, so the shell is behind the intended terrain envelope.
+- Its model scale is computed from the same conservative negative-height envelope used by the surface generator, leaving translation unchanged. The shell is placed below the lowest possible generated terrain even for small moons with large relief-to-radius ratios.
 - The ordinary opaque scene pipeline writes depth for the shell. Geodesic terrain has already written nearer depth where it exists, so the shell only fills pixels where the geodesic coverage left a hole; it does not blend over correctly rendered terrain.
 - This is a visual coverage safety net, not a claim that the underlying tile topology defect is fully diagnosed. If the shell appears, it proves that the geodesic coverage was missing at those pixels and provides a basis for a targeted edge/depth investigation.
 
@@ -139,3 +139,10 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 - A desired topology is rejected before replacing the last accepted tree if the audit fails. The previous complete topology remains active.
 - The graphics diagnostics panel reports aggregate and per-body topology status, edge gaps, over-coverage, neighbor-level difference, face coverage error and active transitions.
 - This automated topology acceptance guard does not replace physical browser/GPU visual verification.
+
+
+## Coverage-shell relief ordering correction — 2026-11-29
+
+- The inner coverage sphere no longer assumes a universal 0.99 radius scale or a universal 0.3% relief cap.
+- Its radius is derived from the exact per-body negative displacement envelope exported by the surface generator. This keeps the safety shell behind all generated valleys, including small irregular moons such as Phobos and Deimos.
+- The fallback remains a diagnostic safety net, not a substitute for fixing any topology or depth defect.

@@ -1,4 +1,4 @@
-import type { SurfaceProfile } from '../geodesic/surface-tile.ts';
+import { surfaceHeightEnvelope, type SurfaceProfile } from '../geodesic/surface-tile.ts';
 import { resolveBloomIterations } from './post-processing.ts';
 import { resolveMsaaSamples, resolveRenderScale } from '../quality/quality-settings.ts';
 import { WebGPUGeodesicSurfaceSystem, type WebGPUGeodesicSurfaceSettings } from './webgpu-geodesic-surface-system.ts';
@@ -1200,7 +1200,12 @@ export class WebGPUBackend {
           // configured relief is limited to <=0.3% of radius) writes nearer depth.
           // The shell only passes depth where a surface patch leaves a real hole.
           const coverageModel = Float32Array.from(Array.from(body.model).slice(0, 16));
-          for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) coverageModel[index] *= 0.99;
+          const envelope=surfaceHeightEnvelope(body.surfaceProfile!);
+          const radiusM=Math.max(1,body.surfaceProfile!.meanRadiusM);
+          // Place the guard below the most negative generated terrain, not at a
+          // hard-coded percentage that can intersect the relief of small moons.
+          const coverageScale=Math.max(0.1,Math.min(0.99,1+envelope.minHeightM/radiusM-0.0001));
+          for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) coverageModel[index] *= coverageScale;
           drawBodySphere(coverageModel);
           continue;
         }

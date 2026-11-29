@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { baseGeoTiles, buildTileDirections, childrenOf, resolveGeoTile, tileId, tileDirectionVertexCount, ICOSAHEDRON_ADJACENCY, ICOSAHEDRON_FACE_INDICES, type Vec3 } from '../src/rendering/geodesic/icosphere.ts';
-import { generateSurfaceTile, squareToTriangleBarycentric, triangleToSquareUv, surfaceTileKey, type SurfaceProfile, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
+import { generateSurfaceTile, squareToTriangleBarycentric, triangleToSquareUv, surfaceTileKey, surfaceHeightEnvelope, type SurfaceProfile, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
 import { SurfaceTileWorkerPool } from '../src/rendering/geodesic/surface-worker-pool.ts';
 import { findTileNeighbors } from '../src/rendering/geodesic/tile-neighbors.ts';
 import { balanceGeodesicTiles } from '../src/rendering/geodesic/quadtree-balancer.ts';
@@ -784,4 +784,12 @@ test('unchanged geodesic cover skips repeated balance and neighbor-topology rebu
  const refined=[...roots.slice(1),...childrenOf(roots[0])];
  runtime.reconcile(refined,new Set(refined.map(tile=>tile.id.key)));
  assert.ok(runtime.version>version,'a changed desired cover must rebuild topology');
+});
+
+
+test('surface generator exposes its true physical relief envelope for coverage ordering',()=>{
+ const earth=surfaceHeightEnvelope(profile);
+ assert.deepEqual(earth,{minHeightM:-11000,maxHeightM:9000});
+ const phobos=surfaceHeightEnvelope({...profile,bodyId:'phobos',meanRadiusM:11266});
+ assert.deepEqual(phobos,{minHeightM:-5000,maxHeightM:5000});
 });

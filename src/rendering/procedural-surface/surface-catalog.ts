@@ -38,10 +38,14 @@ export const SURFACE_MATERIALS:readonly SurfaceMaterialDefinition[]=[
  {id:'silicate-rock',label:'Silicate rock',category:'mineral',roughness:.82,emissive:false,solid:true},
  {id:'iron-oxide',label:'Iron oxide',category:'mineral',roughness:.78,emissive:false,solid:true},
  {id:'metal-rich-rock',label:'Metal-rich rock',category:'mineral',roughness:.48,emissive:false,solid:true},
+ {id:'sand',label:'Mineral sand and regolith',category:'sand',roughness:.94,emissive:false,solid:true},
  {id:'basalt',label:'Basalt',category:'mineral',roughness:.86,emissive:false,solid:true},
  {id:'sand',label:'Mineral sand and regolith',category:'sand',roughness:.94,emissive:false,solid:true},
  {id:'water',label:'Liquid water / brine',category:'liquid',roughness:.08,emissive:false,solid:false},
  {id:'water-ice',label:'Water ice',category:'ice',roughness:.28,emissive:false,solid:true},
+ {id:'volatile-ice',label:'Mixed volatile frost',category:'ice',roughness:.3,emissive:false,solid:true},
+ {id:'lava',label:'Exposed lava flow',category:'volcanic',roughness:.52,emissive:true,solid:false},
+ {id:'water',label:'Liquid water',category:'liquid',roughness:.08,emissive:false,solid:false},
  {id:'volatile-ice',label:'Frozen volatile (N2 / CH4 / CO2 / NH3)',category:'ice',roughness:.3,emissive:false,solid:true},
  {id:'sulfur',label:'Sulfur / sulfur compounds',category:'exotic',roughness:.68,emissive:false,solid:true},
  {id:'hydrocarbon',label:'Liquid methane / ethane / hydrocarbons',category:'liquid',roughness:.12,emissive:false,solid:false},
@@ -68,7 +72,7 @@ export const SURFACE_MATERIALS:readonly SurfaceMaterialDefinition[]=[
 ];
 export function paletteForProfile(profile:SurfaceGenerationProfile):SurfacePalette{
  const candidates=SURFACE_PALETTES.filter(p=>p.families.includes(profile.class));
- const pool=candidates.length?candidates:SURFACE_PALETTES.filter(p=>p.id.startsWith('stellar-'));
+ const pool=candidates.length?candidates:SURFACE_PALETTES.filter(p=>!p.id.startsWith('stellar-'));
  const index=stableSeed(profile.seed^stableSeed(profile.id))%pool.length;
  return pool[index];
 }

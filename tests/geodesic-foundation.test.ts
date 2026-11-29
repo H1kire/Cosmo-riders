@@ -131,6 +131,17 @@ test('screen-space geodesic LOD splits near the surface and stays coarse at long
  assert.ok(near.tiles.length<=1000);
 });
 
+test('geodesic LOD leaf cover remains identical while the camera rotates at a fixed position',()=>{
+ const radius=6_371_000,positionM:[number,number,number]=[0,0,radius*1.15];
+ const camera={positionM,verticalFovRadians:Math.PI/3,viewportHeightPx:1080,viewportWidthPx:1920};
+ const options={planetRadiusM:radius,maxDepth:5,maxTiles:1000,targetErrorPx:2};
+ const forward=selectGeodesicLod({...camera,forward:[0,0,-1]},options);
+ const rotated=selectGeodesicLod({...camera,forward:[1,0,0]},options);
+ const keys=(tiles:typeof forward.tiles)=>tiles.map(tile=>tile.id.key).sort();
+ assert.deepEqual(keys(rotated.tiles),keys(forward.tiles));
+ assert.equal(rotated.stats.split,forward.stats.split);
+});
+
 test('all eight stitching masks produce valid positively wound triangles without odd coarse-edge vertices',()=>{
  const resolution=8,vertexCount=(resolution+1)*(resolution+2)/2;
  const coordinate=(index:number)=>{

@@ -122,6 +122,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  const frost=clamp(smooth(.68,.96,latitude)*(p.iceFraction*(.28+.72*coldRetention)+p.waterFraction*.06*coldRetention+p.volatileFraction*.04*volatileRetention));
  const atmosphericWeathering=clamp(Math.log10(1+Math.max(0,p.pressurePa))/7);
  const detail=fbm([d[0]*47,d[1]*47,d[2]*47],seed+97,3);
+ const materialProvince=fbm([d[0]*4.2,d[1]*4.2,d[2]*4.2],seed+1981,4)*.78+fbm([d[0]*8.4,d[1]*8.4,d[2]*8.4],seed+1983,3)*.22;
  // Додаткові мікродеталі відкриваються поступово разом із геодезичним LOD.
  // The geological field must be identical at every LOD. Varying octave count by tile level
  // changes shared-edge heights and opens geometric cracks between parent/child patches.
@@ -175,14 +176,14 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  const varied=terrainVariation(d,p,seed,height);
  height=varied.height;rough=clamp(rough*(1-varied.mask*.22)+varied.rough*varied.mask*.22);
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
- if(p.sulfurFraction>.12&&fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)>.62)material=11;
- else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)>.58)material=12;
- else if(p.iceFraction>.35&&p.temperatureK<180&&fbm([d[0]*22,d[1]*22,d[2]*22],seed+1921,3)>.68)material=13;
- else if(p.ironFraction>.35&&fbm([d[0]*25,d[1]*25,d[2]*25],seed+1931,3)>.72)material=14;
- else if(p.volatileFraction>.3&&p.temperatureK<120&&fbm([d[0]*14,d[1]*14,d[2]*14],seed+1949,3)>.66)material=15;
+ if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;
+ else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&materialProvince*.72+fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)*.28>.58)material=12;
+ else if(p.iceFraction>.35&&p.temperatureK<180&&materialProvince*.72+fbm([d[0]*22,d[1]*22,d[2]*22],seed+1921,3)*.28>.68)material=13;
+ else if(p.ironFraction>.35&&materialProvince*.72+fbm([d[0]*25,d[1]*25,d[2]*25],seed+1931,3)*.28>.72)material=14;
+ else if(p.volatileFraction>.3&&p.temperatureK<120&&materialProvince*.72+fbm([d[0]*14,d[1]*14,d[2]*14],seed+1949,3)*.28>.66)material=15;
  else if(varied.mask>.78)material=16;
- else if(p.volcanicActivity>.75&&fbm([d[0]*(ioLikeVolcanism?6:11),d[1]*(ioLikeVolcanism?6:11),d[2]*(ioLikeVolcanism?6:11)],seed+1951,4)>.7)material=18;
- else if(p.volcanicActivity>.4&&fbm([d[0]*(ioLikeVolcanism?8:16),d[1]*(ioLikeVolcanism?8:16),d[2]*(ioLikeVolcanism?8:16)],seed+1963,4)>.66)material=19;
+ else if(p.volcanicActivity>.75&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?6:11),d[1]*(ioLikeVolcanism?6:11),d[2]*(ioLikeVolcanism?6:11)],seed+1951,4)*.28>.7)material=18;
+ else if(p.volcanicActivity>.4&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?8:16),d[1]*(ioLikeVolcanism?8:16),d[2]*(ioLikeVolcanism?8:16)],seed+1963,4)*.28>.66)material=19;
  if(p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000){
   const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);
   const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);

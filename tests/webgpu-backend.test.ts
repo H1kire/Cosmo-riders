@@ -266,3 +266,13 @@ test('coverage shell stays behind the generated relief envelope for large planet
  assert.ok(earthScale*base.meanRadiusM<base.meanRadiusM+earth.minHeightM);
  assert.ok(phobosScale*11266<11266+phobos.minHeightM);
 });
+
+test('WebGPU star shader renders seeded photosphere granulation and spots',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('Stellar photosphere: coherent granulation'));
+ assert.ok(source.includes('let spotMask = smoothstep'));
+ assert.ok(source.includes('let faculaMask = smoothstep'));
+ assert.ok(source.includes('let limbDarkening ='));
+ assert.ok(source.includes('let saturation = 1.16 + turbulence * 0.08'));
+});

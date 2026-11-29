@@ -1051,11 +1051,11 @@ export class WebGPUBackend {
   private async reconfigureMsaa(requested: 1 | 4): Promise<void> {
     if (this.disposed || this.state !== 'ready') return;
     this.state = 'initializing';
-    // MSAA rebuilds pipelines and render targets, not procedural CPU surface data.
-    // Transfer the manager so adaptive-quality changes do not trigger full texture regeneration.
-    this.retainedSurfaceManager=this.geodesicSystem?.releaseManagerForRecovery()??this.retainedSurfaceManager;
-    this.disposeGpuResources();
+    // MSAA changes only require rebuilding render pipelines and targets. Keep the
+    // geodesic system alive so its GPU page arrays, CPU pages and worker pool survive.
+    this.disposeGpuResources(true);
     this.msaaSamples = requested;
+    this.geodesicSystem?.reconfigureSampleCount(requested);
     try {
       this.configure(this.renderScale);
       await this.createPipeline();
@@ -1065,8 +1065,9 @@ export class WebGPUBackend {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (requested === 4 && !this.disposed) {
-        this.disposeGpuResources();
+        this.disposeGpuResources(true);
         this.msaaSamples = 1;
+        this.geodesicSystem?.reconfigureSampleCount(1);
         try {
           this.configure(this.renderScale);
           await this.createPipeline();
@@ -1078,6 +1079,7 @@ export class WebGPUBackend {
           this.error = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
         }
       } else this.error = message;
+      this.disposeGpuResources();
       this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
       this.state = 'failed';
     }
@@ -1421,8 +1423,10 @@ export class WebGPUBackend {
     return this.recoveryPromise;
   }
 
-  private disposeGpuResources(): void {
-    this.geodesicSystem?.dispose(); this.geodesicSystem = null; this.geodesicSettingsKey = '';
+  private disposeGpuResources(preserveGeodesicSurface = false): void {
+    if(!preserveGeodesicSurface){
+      this.geodesicSystem?.dispose(); this.geodesicSystem = null; this.geodesicSettingsKey = '';
+    }
     for (const resources of this.bodyResources.values()) resources.uniform.destroy();
     this.bodyResources.clear();
     for (const resources of this.orbitResources.values()) { resources.vertex.destroy(); resources.uniform.destroy(); }

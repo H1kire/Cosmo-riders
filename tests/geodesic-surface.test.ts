@@ -264,3 +264,32 @@ test('generated height and albedo channels agree on every shared base-face borde
   }
  }
 });
+
+
+test('parent and child height pages stay close at stitched shared-edge vertices',()=>{
+ const root=baseGeoTiles()[0],children=childrenOf(root),resolution=64,gutter=2;
+ const parent=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:root.id,resolution,gutter,profile});
+ const childPages=children.map(tile=>generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tile.id,resolution,gutter,profile}));
+ const pageSize=resolution+2*gutter;
+ const sample=(page:typeof parent,x:number,y:number)=>{
+  const px=Math.max(0,Math.min(pageSize-1,x*(resolution-1)+gutter));
+  const py=Math.max(0,Math.min(pageSize-1,y*(resolution-1)+gutter));
+  const x0=Math.floor(px),y0=Math.floor(py),x1=Math.min(pageSize-1,x0+1),y1=Math.min(pageSize-1,y0+1);
+  const tx=px-x0,ty=py-y0;
+  const h00=page.height[y0*pageSize+x0],h10=page.height[y0*pageSize+x1];
+  const h01=page.height[y1*pageSize+x0],h11=page.height[y1*pageSize+x1];
+  return (h00+(h10-h00)*tx)*(1-ty)+(h01+(h11-h01)*tx)*ty;
+ };
+ let maxDifferenceM=0;
+ const compare=(parentUv:readonly[number,number],childIndex:number,childUv:readonly[number,number])=>{
+  maxDifferenceM=Math.max(maxDifferenceM,Math.abs(sample(parent,...parentUv)-sample(childPages[childIndex],...childUv)));
+ };
+ for(let k=0;k<=16;k++){
+  const t=k/32;
+  compare([t,0],0,[2*t,0]);compare([.5+t,0],1,[2*t,0]);
+  compare([1,t],1,[1,2*t]);compare([1,.5+t],2,[1,2*t]);
+  compare([0,1-t],2,[0,1-2*t]);compare([0,.5-t],0,[0,1-2*t]);
+ }
+ assert.ok(Number.isFinite(maxDifferenceM));
+ assert.ok(maxDifferenceM<25,'parent/child bilinear height mismatch is '+maxDifferenceM.toFixed(3)+' m');
+});

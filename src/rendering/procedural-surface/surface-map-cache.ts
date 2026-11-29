@@ -1,4 +1,4 @@
-import { generateSurfaceCubeMaps, surfaceProfileKey, type SurfaceCubeMaps, type SurfaceGenerationProfile } from './surface-generator.ts';
+import { generateSurfaceCubeMaps, resolveSurfaceMapResolution, surfaceProfileKey, type SurfaceCubeMaps, type SurfaceGenerationProfile } from './surface-generator.ts';
 interface Entry { maps:SurfaceCubeMaps; bytes:number; used:number; }
 interface Task { key:string; profile:SurfaceGenerationProfile; resolution:number; priority:number; order:number; resolve:(maps:SurfaceCubeMaps)=>void; reject:(error:Error)=>void; }
 type WorkerResult={id:number;maps?:SurfaceCubeMaps;generationMs?:number;error?:string};
@@ -65,6 +65,7 @@ export class SurfaceMapCache {
    .then(maps=>this.complete(task,maps),error=>this.fail(task,error instanceof Error?error:new Error(String(error))));
  }
  get(profile:SurfaceGenerationProfile,resolution:number,priority=0):Promise<SurfaceCubeMaps>{
+  resolution=resolveSurfaceMapResolution(resolution);
   const key=surfaceProfileKey(profile)+':'+resolution,hit=this.entries.get(key);
   if(hit){hit.used=++this.clock;return Promise.resolve(hit.maps);}
   const existing=this.pending.get(key);if(existing){
@@ -78,7 +79,7 @@ export class SurfaceMapCache {
   });
   this.pending.set(key,promise);this.pump();return promise;
  }
- has(profile:SurfaceGenerationProfile,resolution:number):boolean{return this.entries.has(surfaceProfileKey(profile)+':'+resolution);}
+ has(profile:SurfaceGenerationProfile,resolution:number):boolean{return this.entries.has(surfaceProfileKey(profile)+':'+resolveSurfaceMapResolution(resolution));}
  clear():void{this.entries.clear();this.bytes=0;}
  dispose():void{
   if(this.disposed)return;this.disposed=true;this.worker?.terminate();this.worker=null;

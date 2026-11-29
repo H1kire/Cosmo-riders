@@ -252,7 +252,7 @@ test('surface upload scheduling rotates visible bodies and scales per-body quota
 
 
 test('coverage shell stays behind the generated relief envelope for large planets and small moons',()=>{
- const base={seed:1,kind:'rocky' as const,massKg:1,meanRadiusM:6371000,gravityMS2:9.81,temperatureK:200,pressurePa:0,waterFraction:0,iceFraction:0,ironFraction:.3,silicateFraction:.6,volatileFraction:0,sulfurFraction:0,tectonicActivity:.5,volcanicActivity:.2,erosion:.5,age:.5,rotationPeriodSeconds:null,algorithmVersion:3};
+ const base={seed:1,kind:'rocky' as const,massKg:1,meanRadiusM:6371000,gravityMS2:9.81,temperatureK:200,pressurePa:0,waterFraction:0,iceFraction:0,ironFraction:.3,silicateFraction:.6,volatileFraction:0,sulfurFraction:0,tectonicActivity:.5,volcanicActivity:.2,erosion:.5,age:.5,lifeEnabled:false,rotationPeriodSeconds:null,algorithmVersion:3};
  const earth=surfaceHeightEnvelope({...base,bodyId:'earth'});
  const phobos=surfaceHeightEnvelope({...base,bodyId:'phobos',meanRadiusM:11266});
  const earthScale=1+earth.minHeightM/base.meanRadiusM-.0001;

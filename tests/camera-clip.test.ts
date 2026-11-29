@@ -22,7 +22,7 @@ test('focused camera adapts near and far planes to the focused body scale',()=>{
 
 test('focused camera keeps the primary star inside the far plane at close zoom',()=>{
  const starDistance=1.0002;const [,far]=calculateCameraClipPlanes(0.0002,6_371_000/AU,starDistance);
- assert.ok(far>starDistance);assert.ok(far>=70);
+ assert.ok(far>starDistance);assert.ok(far<70,'close local zoom must not force the full heliocentric depth range');
 });
 
 test('unfocused system-map camera retains the wide solar-system far plane',()=>{

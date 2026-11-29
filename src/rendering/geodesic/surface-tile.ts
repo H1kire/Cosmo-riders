@@ -95,7 +95,7 @@ function terrainVariation(d:Vec3,p:SurfaceProfile,seed:number,baseHeight:number)
  const relief=(macro-.5)*.035+(regional-.5)*.025+ridges*activity*.045-crater*p.age*.055+rim*p.age*.022
   -giantBasin*.075+giantBasin*rim*.035+(dunes-.5)*.018+cracks*activity*.012+fine*.006
   +volcanic*(1-smooth(.55,.82,regional))*.035;
- return{height:baseHeight+relief,rough:clamp((dunes-.5)*.16+(cracks-.5)*.12+.5),mask:clamp(crater*.42+giantBasin*.35+volcanic*.23)};
+ return{height:baseHeight+relief*.4,rough:clamp((dunes-.5)*.16+(cracks-.5)*.12+.5),mask:clamp(crater*.42+giantBasin*.35+volcanic*.23)};
 }
 
 interface Plate { direction:Vec3; oceanic:boolean; elevation:number; }

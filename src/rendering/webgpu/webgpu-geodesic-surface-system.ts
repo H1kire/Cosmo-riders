@@ -252,8 +252,6 @@ export class WebGPUGeodesicSurfaceSystem {
     this.active.add(body.id);
     // Спільний GPU page cache обслуговує всі планети: бюджет цього тіла
     // рахується після сторінок, уже закріплених більш пріоритетними тілами.
-    const sourceCount = topology.transition?.source.length ??
-      topology.runtime.getTileStates().filter(state => state.visible).length;
     const occupiedPageBudget = Math.max(this.pages.pinnedPages, this.frameReservedPageCount);
     const availablePageBudget = resolveAvailableSurfacePageBudget(
       this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20

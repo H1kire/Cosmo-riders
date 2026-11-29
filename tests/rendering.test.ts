@@ -291,3 +291,16 @@ test('orbit ribbon expands a closed centreline into finite triangle geometry',()
  const circle=new Float32Array(27);for(let i=0;i<9;i++){const a=i/8*Math.PI*2;circle[i*3]=Math.cos(a)*0.01;circle[i*3+1]=Math.sin(a)*0.01;}
  const ribbon=buildOrbitRibbon(circle,[0,0,0],[0,0,0.1],1080,1.7);assert.equal(ribbon.length,8*6*3);assert.ok(ribbon.every(Number.isFinite));
 });
+
+
+import { calculateCameraClipPlanes } from '../src/presentation/solar-3d.ts';
+test('focused camera clip range tightens depth precision without clipping local satellite systems',()=>{
+ const earthRadius=6371000/149597870700;
+ const [near,far]=calculateCameraClipPlanes(0.0002,earthRadius);
+ assert.ok(near>0&&near<far);
+ assert.ok(far<1,'focused Earth view must not keep a 100 AU far plane');
+ assert.ok(far>=earthRadius*4096);
+ const [mapNear,mapFar]=calculateCameraClipPlanes(38,0);
+ assert.equal(mapFar,100);
+ assert.ok(mapNear<mapFar);
+});

@@ -149,3 +149,11 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 
 
 - Added numerical page-sampling seam tests: all thirty icosahedron root edges are sampled from both faces, and a fine-child/coarse-parent boundary is compared at matching sample positions. This verifies the square-page ↔ triangular-face UV contract numerically, not only by testing a local UV round-trip.
+
+
+## Parent/child edge parameterization — 2026-11-29
+
+- Root cause candidate confirmed by geometry: normalized spherical midpoints change the edge parameterization inside child tiles. Removing odd fine-edge vertices therefore did not make the remaining vertices coincide with parent-edge vertices.
+- Quadtree subdivision now stores arithmetic midpoints in the root face's affine barycentric plane. Unit-sphere normalization occurs only when a direction is sampled for mesh/page generation.
+- Culling bounds, tile centers and neighbor-edge calculations explicitly normalize the affine vertices before angular operations.
+- Rust/WASM and TypeScript geometry must use the same midpoint convention. Automated tests compare parent edge samples against every second child edge sample for all three edge orientations.

@@ -10,7 +10,7 @@ const FACES:[[usize;3];20]=[
 [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
 [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
 fn normalize(v:Vec3)->Result<Vec3,String>{v.normalized()}
-fn midpoint(a:Vec3,b:Vec3)->Result<Vec3,String>{normalize(a.add(b).scale(0.5))}
+// Keep subdivision midpoints in the affine face plane; barycentric_direction normalizes only sampled directions.\nfn midpoint(a:Vec3,b:Vec3)->Result<Vec3,String>{Ok(a.add(b).scale(0.5))}
 fn vertices()->Result<[Vec3;12],String>{
  let raw=[(-1.0,PHI,0.0),(1.0,PHI,0.0),(-1.0,-PHI,0.0),(1.0,-PHI,0.0),(0.0,-1.0,PHI),(0.0,1.0,PHI),(0.0,-1.0,-PHI),(0.0,1.0,-PHI),(PHI,0.0,-1.0),(PHI,0.0,1.0),(-PHI,0.0,-1.0),(-PHI,0.0,1.0)];
  let mut out=[Vec3::new(0.0,0.0,0.0);12];for(i,(x,y,z))in raw.iter().enumerate(){out[i]=normalize(Vec3::new(*x,*y,*z))?;}Ok(out)
@@ -63,6 +63,21 @@ mod tests {
   let mut roots=Vec::new();for face in 0..20{roots.push(base_tile(face).unwrap());}
   assert_eq!(roots.len(),20);assert_eq!(subdivide(roots[0].triangle).unwrap().len(),4);
  }
+ #[test]
+ fn child_edge_vertices_match_every_second_parent_edge_vertex() {
+  let parent=base_tile(0).unwrap().triangle;
+  let children=subdivide(parent).unwrap();
+  let resolution=16;
+  let distance=|a:Vec3,b:Vec3|a.sub(b).norm();
+  for k in 0..=resolution/2 {
+   let t=k as f64/resolution as f64;
+   assert!(distance(barycentric_direction(parent,t,0.0).unwrap(),barycentric_direction(children[0],2.0*t,0.0).unwrap())<1e-12);
+   assert!(distance(barycentric_direction(parent,0.5+t,0.0).unwrap(),barycentric_direction(children[1],2.0*t,0.0).unwrap())<1e-12);
+   assert!(distance(barycentric_direction(parent,1.0-t,t).unwrap(),barycentric_direction(children[1],1.0-2.0*t,2.0*t).unwrap())<1e-12);
+   assert!(distance(barycentric_direction(parent,0.5-t,0.5+t).unwrap(),barycentric_direction(children[2],1.0-2.0*t,2.0*t).unwrap())<1e-12);
+  }
+ }
+
  #[test]
  fn tile_mesh_has_expected_triangular_topology() {
   let tile=resolve_tile(3,"012").unwrap();let mesh=build_tile_mesh(&tile,16,6_371_000.0).unwrap();

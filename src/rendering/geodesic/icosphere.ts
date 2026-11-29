@@ -1,5 +1,6 @@
 /** Геодезична ієрархія трикутних ділянок без глобальних UV-координат. */
 export type Vec3 = readonly [number, number, number];
+/** Triangle corners are affine barycentric coordinates in the root face plane; sampled directions are normalized onto the sphere. */
 export interface GeoTriangle { readonly a: Vec3; readonly b: Vec3; readonly c: Vec3; }
 export interface GeoTileId { readonly face: number; readonly path: string; readonly level: number; readonly key: string; }
 export interface GeoTile { readonly id: GeoTileId; readonly triangle: GeoTriangle; }

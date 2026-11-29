@@ -190,7 +190,8 @@ test('surface page edge samples coincide with the geodesic triangle vertices use
  const a=surfacePageSampleDirection(tile,0,0,resolution);
  const b=surfacePageSampleDirection(tile,resolution-1,0,resolution);
  const c=surfacePageSampleDirection(tile,resolution-1,resolution-1,resolution);
- for(const [actual,expected] of [[a,tile.triangle.a],[b,tile.triangle.b],[c,tile.triangle.c]] as const){
+ for(const [actual,raw] of [[a,tile.triangle.a],[b,tile.triangle.b],[c,tile.triangle.c]] as const){
+  const length=Math.hypot(raw[0],raw[1],raw[2]),expected=[raw[0]/length,raw[1]/length,raw[2]/length];
   assert.ok(Math.hypot(actual[0]-expected[0],actual[1]-expected[1],actual[2]-expected[2])<1e-12);
  }
  const gutter=surfacePageSampleDirection(tile,-1,0,resolution);

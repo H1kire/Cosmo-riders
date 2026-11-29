@@ -11,6 +11,19 @@ export interface CelestialBodyDefinition {
   readonly name: string;
   readonly massKg: number;
   readonly meanRadiusM: number;
+  readonly equatorialRadiusM?: number | null;
+  readonly rotationPeriodSeconds?: number | null;
+  readonly axialTiltRad?: number | null;
+  readonly poleRightAscensionRad?: number | null;
+  readonly poleDeclinationRad?: number | null;
+  readonly rotationDirection?: 1 | -1;
+  readonly primeMeridianRad?: number;
+  readonly rotationEpochSeconds?: number;
+  readonly tidalLock?: boolean;
+  readonly solarDaySeconds?: number | null;
+  readonly atmosphereComposition?: readonly string[];
+  readonly hasRings?: boolean;
+  readonly orbitalReferenceFrame?: 'ecliptic' | 'parent-equator';
   readonly mu: number;
   readonly parentId: string | null;
 }
@@ -61,4 +74,26 @@ export interface PhysicsWorldOptions {
   readonly maxSubSteps?: number;
   readonly soiEnterFactor?: number;
   readonly soiExitFactor?: number;
+}
+
+export type PlanetarySurfaceClass = 'rocky'|'oceanic'|'desert'|'icy'|'volcanic'|'dense-atmosphere'|'gas-giant'|'ice-giant'|'airless-moon'|'icy-moon'|'volcanic-moon';
+/** Optional persisted world-generation metadata consumed by the procedural renderer. */
+export interface PlanetarySurfaceParameters {
+  readonly class?: PlanetarySurfaceClass;
+  readonly temperatureK?: number;
+  readonly pressurePa?: number;
+  readonly waterFraction?: number;
+  readonly iceFraction?: number;
+  readonly ironFraction?: number;
+  readonly silicateFraction?: number;
+  readonly metalFraction?: number;
+  readonly volatileFraction?: number;
+  readonly hydrocarbonFraction?: number;
+  readonly sulfurFraction?: number;
+  readonly mineralComposition?: readonly string[];
+  readonly tectonicActivity?: number;
+  readonly volcanicActivity?: number;
+  readonly impactAge?: number;
+  readonly erosion?: number;
+  readonly rotationFactor?: number;
 }

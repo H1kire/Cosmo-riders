@@ -1,18 +1,21 @@
-import { createSolarSystemWorld, SOLAR_SYSTEM_DATA } from '../src/physics/solar-system.ts';
+import { SOLAR_SYSTEM_DATA } from '../src/physics/solar-system.ts';
+import { PhysicsWorldClient } from '../src/wasm/physics/physics-world-client.ts';
 import { AU } from '../src/physics/constants.ts';
 import { add, magnitude, normalize, scale, subtract, vector3 } from '../src/physics/vector3.ts';
-import { stateToOrbitalElements, orbitalPeriod } from '../src/physics/orbital-elements.ts';
-import { executeIdealizedBurn, thrustToWeightRatio } from '../src/physics/propulsion.ts';
-import { hohmannTransfer } from '../src/physics/maneuvers.ts';
-import { orbitalElementsToState } from '../src/physics/orbital-state.ts';
 import { Solar3DView } from '../src/presentation/solar-3d.ts';
+import { formatDisplayNumber } from './preferences.ts';
+
+const reportLoading=(id:string,complete=false)=>window.dispatchEvent(new CustomEvent('cosmo-loading-stage',{detail:{id,complete}}));
+reportLoading('application');
+// Yield once so the browser can paint the loading overlay before scene construction.
+await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+reportLoading('webgpu');
 
 const $ = (id: string): (HTMLElement & { value: string }) | null => document.getElementById(id) as (HTMLElement & { value: string }) | null;
 const canvases = { solar: $('solar-view'), lunar: $('lunar-view'), vessel: $('vessel-view') };
 let solar3D: Solar3DView | null = null;
-let fallbackCanvas: HTMLCanvasElement | null = null;
-function activateSolarFallback(error: unknown) {
-  console.error('Не удалось запустить 3D-карту:', error);
+function reportSolarRenderFailure(error: unknown) {
+  console.error('Не удалось запустить WebGPU-рендерер:', error);
   const parent = canvases.solar.parentElement;
   if (!parent) return;
   let notice = parent.querySelector<HTMLElement>('.render-error');
@@ -22,25 +25,29 @@ function activateSolarFallback(error: unknown) {
     parent.append(notice);
   }
   const message = error instanceof Error ? error.message : String(error ?? 'неизвестная ошибка');
-  notice.textContent = '3D-режим недоступен — включена резервная карта: ' + message;
-  if (!fallbackCanvas) {
-    fallbackCanvas = document.createElement('canvas');
-    fallbackCanvas.className = 'solar-fallback';
-    fallbackCanvas.setAttribute('aria-label', 'Резервная карта Солнечной системы');
-    parent.append(fallbackCanvas);
-  }
+  notice.textContent = 'WebGPU недоступен — 3D-сцена остановлена: ' + message;
+  window.dispatchEvent(new CustomEvent('graphics-diagnostics',{detail:{
+    backendPreference:'webgpu',activeBackend:'WebGPU unavailable',webgpuAvailable:Boolean((navigator as any).gpu),
+    webgpuState:'failed',webgpuError:message,webgpuFormat:null,webgpuAdapterInfo:null,
+    mode:'webgpu',active:'WebGPU unavailable',rendererState:'failed',fallbackReason:message
+  }}));
 }
 try {
   solar3D = new Solar3DView(canvases.solar);
+  await solar3D.ready;
+  reportLoading('webgpu',true);reportLoading('solar-system');reportLoading('renderer',true);
 } catch (error) {
-  activateSolarFallback(error);
+  solar3D?.dispose();solar3D=null;
+  reportSolarRenderFailure(error);
 }
 const DAY = 86400;
 const ENGINE = Object.freeze({ vacuumThrustN: 200000, seaLevelThrustN: 180000, ispSeconds: 340 });
 const SHIP_DRY_MASS_KG = 7000;
-let world, vessel, paused = false, lastFrame = 0, trail = [];
+let world:PhysicsWorldClient = null as unknown as PhysicsWorldClient, vessel, paused = false, lastFrame = 0, trail = [];
+let engineDirectionSign:1|-1=1,burnStopTimeSeconds:number|null=null,engineStopPending=false;
 let renderedBodyStates = null, renderedVesselState = null;
 let focusBodyId = null, pendingGlobalTransition = false;
+let selectedBodyId: string|null = null;
 const LOCAL_VIEW_START_ZOOM = 2500;
 const orbitPathCache = new Map();
 const cameraZoom = { solar: 1, lunar: 0.34, vessel: 1 };
@@ -53,7 +60,7 @@ let highestWindowZ = 50;
 const MIN_ZOOM = 0.08, MAX_ZOOM = 1e8, ZOOM_FACTOR = 1.22;
 const PLANET_IDS = ['mercury','venus','earth','mars','jupiter','saturn','uranus','neptune'];
 const PLANET_COLORS = { mercury:'#a6a6a6',venus:'#e5bd82',earth:'#5b9dff',mars:'#df806b',jupiter:'#d8a77c',saturn:'#d8ca9b',uranus:'#81d9dd',neptune:'#6089ed' };
-const fmt = (value,digits=2) => Number.isFinite(value) ? new Intl.NumberFormat('ru-RU',{maximumFractionDigits:digits}).format(value) : '—';
+const fmt = (value,digits=2) => formatDisplayNumber(value,digits);
 const distanceLabel = metres => metres >= 1e9 ? fmt(metres/1e9,3)+' млн км' : metres >= 1e6 ? fmt(metres/1e6,2)+' тыс. км' : fmt(metres/1e3,1)+' км';
 const speedLabel = value => fmt(value/1000,3)+' км/с';
 const getBody = id => renderedBodyStates?.get(id) ?? world.getBodyState(id);
@@ -62,29 +69,101 @@ const body = id => world.bodies.get(id);
 const currentPrimary = () => body(vessel.primaryBodyId);
 const currentPrimaryState = () => getBody(vessel.primaryBodyId);
 
-function createScenario(name) {
-  // Кеплеровская пропагация аналитическая, поэтому для лабораторной сцены
-  // используем шаг 60 с: это резко сокращает число одинаковых пересчётов эфемерид.
-  world = createSolarSystemWorld({fixedStepSeconds:60,maxSubSteps:2000});
-  const earth = getBody('earth'), moon = getBody('moon');
-  const earthMu = body('earth').mu, moonMu = body('moon').mu;
-  if (name === 'moon-approach') {
-    const moonSoi = world.getSphereOfInfluence('moon');
-    const offset = vector3(moonSoi*0.72,0,0);
-    vessel = world.addVessel({id:'test-vessel',primaryBodyId:'earth',position:add(moon.position,offset),velocity:add(moon.velocity,vector3(0,180,0)),massKg:12000});
-  } else if (name === 'moon-orbit') {
-    const radius = 2_000_000;
-    vessel = world.addVessel({id:'test-vessel',primaryBodyId:'moon',position:add(moon.position,vector3(radius,0,0)),velocity:add(moon.velocity,vector3(0,Math.sqrt(moonMu/radius),0)),massKg:12000});
-  } else {
-    const radius = 7_000_000;
-    vessel = world.addVessel({id:'test-vessel',primaryBodyId:'earth',position:add(earth.position,vector3(radius,0,0)),velocity:add(earth.velocity,vector3(0,Math.sqrt(earthMu/radius),0)),massKg:12000});
+function renderSystemNavigation(){
+  const nav=$('system-navigation');
+  if(!nav||!world)return;
+  nav.replaceChildren();
+  const roots=[...world.bodies.values()].filter(item=>!item.parentId);
+  for(const star of roots){
+    const entries=[star,...[...world.bodies.values()].filter(item=>item.parentId===star.id)];
+    for(const item of entries){
+      const button=document.createElement('button');
+      button.type='button';button.className='system-nav-item'+(item.id===selectedPlanetId?' active':'');
+      button.dataset.bodyId=item.id;
+      button.title='Перейти к '+item.name;
+      button.textContent=item.parentId?item.name:(item.id==='sun'?'☼ '+item.name:'★ '+item.name);
+      button.addEventListener('click',()=>{
+        selectedPlanetId=item.id;
+        selectedBodyId=item.id;
+        solar3D?.focusOn(item.id,world);
+        updatePlanetInformation();
+        renderSystemNavigation();
+      });
+      nav.append(button);
+    }
   }
-  trail = [];
-  renderedBodyStates=null;renderedVesselState=null;
-  updateTelemetry();
-  drawAll();
 }
-
+function updatePlanetInformation(){
+  const host=$('planet-info');
+  if(!host||!vessel||!world)return;
+  const item=(selectedBodyId?world.bodies.get(selectedBodyId):null)??world.bodies.get('earth')??currentPrimary();
+  if(!item){host.textContent='Нет данных о выбранном небесном теле.';return;}
+  const children=[...world.bodies.values()].filter(candidate=>candidate.parentId===item.id);
+  const volume=4*Math.PI*Math.pow(item.meanRadiusM,3)/3;
+  const density=item.massKg/volume;
+  const gravity=item.mu/(item.meanRadiusM*item.meanRadiusM);
+  const parent=item.parentId?body(item.parentId):null;
+  const elements=item.orbitalElements;
+  const period=world.orbitalPeriods.get(item.id)??null;
+  const environment=item.surface??null;
+  const rotationPeriod=item.rotationPeriodSeconds??(item.tidalLock&&period?period:null);
+  const formatPeriod=(seconds:number|null)=>seconds===null?'Нет достоверных данных':seconds>=DAY?fmt(seconds/DAY,4)+' суток':fmt(seconds/3600,3)+' ч';
+  const tilt=item.axialTiltRad;
+  const retrograde=tilt!==null&&tilt!==undefined?tilt>Math.PI/2:(item.tidalLock&&(elements?.inclination??0)>Math.PI/2);
+  const atmosphere=environment?.pressurePa===0?'Практически отсутствует':item.atmosphereComposition.length?item.atmosphereComposition.join(', '):'Нет достоверных данных';
+  const pressureLabel=['jupiter','saturn','uranus','neptune'].includes(item.id)?'Опорное давление (1 бар)':'Атмосферное давление';
+  const rows=[
+    ['Название',item.name],['Тип объекта',!parent?'Звезда':parent.parentId===null?'Планета':'Естественный спутник'],['Родительское тело',parent?.name??'—'],
+    ['Масса',fmt(item.massKg,4)+' кг'],['Средний радиус',distanceLabel(item.meanRadiusM)],
+    ['Экваториальный радиус',item.equatorialRadiusM?distanceLabel(item.equatorialRadiusM):'Нет данных'],
+    ['Диаметр',distanceLabel(item.meanRadiusM*2)],['Средняя плотность',fmt(density,1)+' кг/м³'],
+    ['Ускорение свободного падения',fmt(gravity,4)+' м/с²'],
+    ['Орбитальный период',period?formatPeriod(period):'Нет орбиты / данные отсутствуют'],
+    ['Большая полуось',elements?distanceLabel(elements.semiMajorAxisM):'Нет данных'],
+    ['Эксцентриситет',elements?fmt(elements.eccentricity,7):'Нет данных'],
+    ['Наклонение орбиты',elements?fmt(elements.inclination*180/Math.PI,4)+'°':'Нет данных'],
+    ['Сидерический период вращения',formatPeriod(rotationPeriod)],
+    ['Направление вращения',rotationPeriod===null?'Не определено':retrograde?'Ретроградное':'Прямое'],
+    ['Наклон оси вращения',tilt!==null&&tilt!==undefined?fmt(tilt*180/Math.PI,3)+'°':'Нет достоверных данных'],
+    ['Продолжительность солнечных суток',formatPeriod(item.solarDaySeconds??null)],
+    ['Средняя температура',environment?.temperatureK!==undefined?fmt(environment.temperatureK,1)+' K':'Нет достоверных данных'],
+    [pressureLabel,environment?.pressurePa!==undefined?fmt(environment.pressurePa,4)+' Па':'Нет достоверных данных'],
+    ['Состав атмосферы',atmosphere],['Наличие колец',item.hasRings?'Да':'Нет'],
+    ['Спутники в модели',String(children.length)]
+  ];
+  host.replaceChildren();
+  const heading=document.createElement('div');heading.className='planet-info-heading';heading.textContent=item.name;host.append(heading);
+  const grid=document.createElement('div');grid.className='data-list';
+  for(const [label,value] of rows){const row=document.createElement('div');const a=document.createElement('span'),b=document.createElement('b');a.textContent=label;b.textContent=value;row.append(a,b);grid.append(row);}
+  host.append(grid);
+}
+async function createScenario(name) {
+  if(world)await world.dispose();
+  world=new PhysicsWorldClient();
+  await world.initialize({fixedStepSeconds:60,maxSubSteps:2000});
+  selectedBodyId='earth';selectedPlanetId='earth';
+  const earth=world.getBodyState('earth'),moon=world.getBodyState('moon');
+  if(name==='moon-approach'){
+    const moonSoi=world.getSphereOfInfluence('moon')??0,offset=vector3(moonSoi*.72,0,0);
+    vessel=await world.addVessel({id:'test-vessel',primaryBodyId:'earth',position:add(moon.position,offset),velocity:add(moon.velocity,vector3(0,180,0)),massKg:7000});
+  }else if(name==='moon-orbit'){
+    const radius=2_000_000;
+    const circularSpeed=await world.circularOrbitSpeed('moon',radius);
+    vessel=await world.addVessel({id:'test-vessel',primaryBodyId:'moon',position:add(moon.position,vector3(radius,0,0)),velocity:add(moon.velocity,vector3(0,circularSpeed,0)),massKg:7000});
+  }else{
+    const radius=7_000_000;
+    const circularSpeed=await world.circularOrbitSpeed('earth',radius);
+    vessel=await world.addVessel({id:'test-vessel',primaryBodyId:'earth',position:add(earth.position,vector3(radius,0,0)),velocity:add(earth.velocity,vector3(0,circularSpeed,0)),massKg:7000});
+  }
+  await world.addEngine('test-vessel',{id:'main-r200',name:'R-200 Chemical Engine',maxThrustN:200000,ispSeconds:340,direction:[0,1,0],mountPositionM:[0,0,0],throttle:1,enabled:false,propellantKg:5000});
+  vessel=world.getVesselState('test-vessel');burnStopTimeSeconds=null;engineStopPending=false;
+  $('burn-status').textContent='Двигатель выключен · запас топлива 5 000 кг';
+  ($('engine-start') as HTMLButtonElement).disabled=false;($('engine-stop') as HTMLButtonElement).disabled=true;
+  trail=[];renderedBodyStates=world.bodyStates;renderedVesselState=vessel;
+  renderSystemNavigation();updatePlanetInformation();drawAll();
+  // Telemetry is useful but not required to make the first scene interactive.
+  void updateTelemetry().catch(error=>console.error('[Cosmo-riders] Initial telemetry failed:',error));
+}
 function resizeCanvas(canvas) {
   const rect=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);
   const width=Math.max(1,Math.round(rect.width*dpr)),height=Math.max(1,Math.round(rect.height*dpr));
@@ -105,12 +184,12 @@ function label(ctx,text,x,y,color='#9aabc2',font='10px Segoe UI,Arial') {
 }
 function getOrbitPath(id){
   if(orbitPathCache.has(id))return orbitPathCache.get(id);
-  const celestial=body(id);
-  if(!celestial?.parentId||!celestial.orbitalElements){orbitPathCache.set(id,[]);return [];}
-  const parent=body(celestial.parentId),elements=celestial.orbitalElements,points=[],segments=128;
+  const source=world.orbitPaths.get(id);
+  if(!source){orbitPathCache.set(id,[]);return [];}
+  const points=[],segments=128,sourceSegments=source.length/3-1;
   for(let i=0;i<=segments;i++){
-    const sample=orbitalElementsToState({...elements,meanAnomaly:elements.meanAnomaly+2*Math.PI*i/segments},parent.mu);
-    points.push(sample.position);
+    const o=Math.round(i*sourceSegments/segments)*3;
+    points.push(vector3(source[o],source[o+1],source[o+2]));
   }
   orbitPathCache.set(id,points);
   return points;
@@ -211,33 +290,16 @@ function drawLocalSolar(ctx,width,height){
   if(shipX>=-20&&shipX<=width+20&&shipY>=-20&&shipY<=height+20)point(ctx,shipX,shipY,3,'#fff',true);
   label(ctx,'ЛОКАЛЬНАЯ СИСТЕМА · '+focus.name.toUpperCase(),14,24,'#a9caff','10px Segoe UI,Arial');
 }
-function drawFallbackSolar() {
-  if (!fallbackCanvas) return;
-  const rect = fallbackCanvas.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const width = Math.max(1, Math.round(rect.width * dpr));
-  const height = Math.max(1, Math.round(rect.height * dpr));
-  if (fallbackCanvas.width !== width || fallbackCanvas.height !== height) {
-    fallbackCanvas.width = width;
-    fallbackCanvas.height = height;
-  }
-  const ctx = fallbackCanvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, rect.width, rect.height);
-  drawGlobalSolar(ctx, rect.width, rect.height);
-}
 function drawSolar(){
   if (solar3D) {
     try {
-      solar3D.render(world, renderedBodyStates ?? world.bodyStates, world.simulationTimeSeconds, getRenderedVessel());
+      solar3D.render(world, renderedBodyStates ?? world.bodyStates, world.simulationTimeSeconds, null);
       return;
     } catch (error) {
       solar3D = null;
-      activateSolarFallback(error);
+      reportSolarRenderFailure(error);
     }
   }
-  drawFallbackSolar();
 }
 function drawLunar() {
   const {ctx,width:w,height:h}=resizeCanvas(canvases.lunar);ctx.clearRect(0,0,w,h);
@@ -375,6 +437,7 @@ $('camera-home').addEventListener('click',()=>{
   solar3D?.home();
   trackingTargetId=null;
   selectedPlanetId=null;
+  selectedBodyId=null;
   focusBodyId=null;pendingGlobalTransition=false;
   drawAll();
 });
@@ -428,101 +491,111 @@ document.querySelectorAll<HTMLElement>('.floating-window').forEach(win=>{
   bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);
 });
 
-function updateTelemetry(){
+async function updateTelemetry(){
   if(!vessel)return;
   const primary=currentPrimary(),state=currentPrimaryState(),relativePosition=subtract(vessel.position,state.position),relativeVelocity=subtract(vessel.velocity,state.velocity);
-  const r=magnitude(relativePosition),v=magnitude(relativeVelocity),elements=stateToOrbitalElements(relativePosition,relativeVelocity,primary.mu);
-  const period=elements.trajectoryType==='elliptic'?orbitalPeriod(elements.semiMajorAxis,primary.mu):null,soi=world.getSphereOfInfluence(primary.id);
+  const r=magnitude(relativePosition),v=magnitude(relativeVelocity),mu=await world.gravitationalParameter(primary.id),raw=await world.stateToOrbitalElements(relativePosition,relativeVelocity,mu);
+  const semiMajorAxis=raw[0],eccentricity=raw[1],energy=raw[6],energyScale=Math.max(v*v/2,mu/r,Number.MIN_VALUE);
+  const parabolic=Math.abs(energy)<=1e-12*energyScale,elliptic=!parabolic&&energy<0;
+  const period=elliptic?await world.orbitalPeriod(semiMajorAxis,mu):null,soi=world.getSphereOfInfluence(primary.id);
   $('primary-badge').textContent=primary.name;$('distance-value').textContent=distanceLabel(r);$('speed-value').textContent=speedLabel(v);
-  $('period-value').textContent=period?fmt(period/DAY,3)+' суток':'не замкнута';$('eccentricity-value').textContent=fmt(elements.eccentricity,6);
+  $('period-value').textContent=period?fmt(period/DAY,3)+' суток':'не замкнута';$('eccentricity-value').textContent=fmt(eccentricity,6);
   $('soi-value').textContent=soi?distanceLabel(soi):'—';
   $('switch-value').textContent=vessel.lastPrimarySwitch?body(vessel.lastPrimarySwitch.from).name+' → '+body(vessel.lastPrimarySwitch.to).name:'Не было';
   $('clock-value').textContent='J2000.0 + '+fmt(world.simulationTimeSeconds/DAY,5)+' суток';
-  $('model-primary').textContent=primary.name;
-  $('mass-value').textContent=fmt(vessel.massKg,1)+' кг';
-  $('twr-value').textContent=fmt(thrustToWeightRatio(ENGINE.vacuumThrustN,vessel.massKg,9.80665),2)+' : 1';
+  updatePlanetInformation();$('mass-value').textContent=fmt(vessel.massKg,1)+' кг';
+  const propulsion=await world.propulsionState('test-vessel');
+  $('twr-value').textContent=fmt(await world.thrustToWeightRatio(Number(propulsion.thrustN)||0,vessel.massKg,9.80665),2)+' : 1';
+  $('engine-telemetry').textContent='Тяга: '+fmt(Number(propulsion.thrustN)||0,1)+' Н · расход: '+fmt(Number(propulsion.massFlowKgS)||0,4)+' кг/с · топливо: '+fmt(Number(propulsion.propellantRemainingKg)||0,2)+' кг · ускорение: '+fmt(Number(propulsion.accelerationMS2)||0,4)+' м/с²';
 }
-function applyPoweredBurn(deltaVMS){
+async function startContinuousBurn(){
+  if(burnStopTimeSeconds!==null)return;
+  const duration=Number(($('engine-duration') as HTMLInputElement).value),throttle=Number(($('engine-throttle') as HTMLInputElement).value);
+  if(!Number.isFinite(duration)||duration<1||duration>3600){$('burn-status').textContent='Длительность должна быть от 1 до 3600 секунд.';return;}
+  if(!Number.isFinite(throttle)||throttle<=0||throttle>1){$('burn-status').textContent='Установи дроссель выше 0%.';return;}
+  const primaryState=currentPrimaryState(),relativeVelocity=subtract(vessel.velocity,primaryState.velocity);
+  let direction=normalize(relativeVelocity);if(engineDirectionSign<0)direction=scale(direction,-1);
+  try{
+    await world.setEngineDirection('test-vessel','main-r200',[direction.x,direction.y,direction.z]);
+    await world.setEngineThrottle('test-vessel','main-r200',throttle);
+    await world.startEngineBurn('test-vessel','main-r200',duration);
+    burnStopTimeSeconds=world.simulationTimeSeconds+duration;
+    ($('engine-start') as HTMLButtonElement).disabled=true;($('engine-stop') as HTMLButtonElement).disabled=false;
+    $('burn-status').textContent='Тяга включена · '+(engineDirectionSign<0?'ретроградно':'проградно')+' · '+fmt(duration,1)+' с';
+    await updateTelemetry();
+  }catch(error){burnStopTimeSeconds=null;$('burn-status').textContent='ОТКАЗ ДВИГАТЕЛЯ: '+(error instanceof Error?error.message:String(error));}
+}
+async function stopContinuousBurn(reason='Остановлено вручную'){
+  if(burnStopTimeSeconds===null&&engineStopPending)return;
+  burnStopTimeSeconds=null;engineStopPending=true;
+  try{
+    await world.setEngineEnabled('test-vessel','main-r200',false);
+    $('burn-status').textContent=reason;($('engine-start') as HTMLButtonElement).disabled=false;($('engine-stop') as HTMLButtonElement).disabled=true;
+    await updateTelemetry();
+  }catch(error){$('burn-status').textContent='ОШИБКА ОСТАНОВКИ: '+(error instanceof Error?error.message:String(error));}
+  finally{engineStopPending=false;}
+}
+async function applyPoweredBurn(deltaVMS){
+  await world.setTimeScale(1);$('time-scale').value='1';
   const primaryState=currentPrimaryState(),relativeVelocity=subtract(vessel.velocity,primaryState.velocity);
   let direction=normalize(relativeVelocity);if(deltaVMS<0)direction=scale(direction,-1);
   try{
-    const result=executeIdealizedBurn(world,'test-vessel',{direction,deltaVMS:Math.abs(deltaVMS),engine:ENGINE,dryMassKg:SHIP_DRY_MASS_KG});
+    const result=await world.applyBurn('test-vessel',[direction.x,direction.y,direction.z],Math.abs(deltaVMS),ENGINE,SHIP_DRY_MASS_KG);
+    vessel=world.getVesselState('test-vessel');renderedVesselState=vessel;
     $('burn-status').textContent='Включение: '+fmt(result.burnDurationSeconds,2)+' с · топливо: '+fmt(result.propellantUsedKg,2)+' кг · Δv '+fmt(Math.abs(deltaVMS),1)+' м/с';
-    updateTelemetry();drawAll();
+    await updateTelemetry();drawAll();
   }catch(error){$('burn-status').textContent='ОТКАЗ ДВИГАТЕЛЯ: '+error.message;}
 }
-function updateManeuverPlanner(){
-  const transfer=hohmannTransfer({primaryMu:body('sun').mu,initialRadiusM:SOLAR_SYSTEM_DATA.earth.elements.semiMajorAxisM,targetRadiusM:SOLAR_SYSTEM_DATA.mars.elements.semiMajorAxisM});
+async function updateManeuverPlanner(){
+  const sunMu=await world.gravitationalParameter('sun');
+  const transfer=await world.hohmannTransfer(sunMu,SOLAR_SYSTEM_DATA.earth.elements.semiMajorAxisM,SOLAR_SYSTEM_DATA.mars.elements.semiMajorAxisM);
   $('hohmann-departure').textContent=fmt(transfer.departureDeltaVMS/1000,3)+' км/с';
   $('hohmann-arrival').textContent=fmt(transfer.arrivalDeltaVMS/1000,3)+' км/с';
   $('hohmann-total').textContent=fmt(transfer.totalDeltaVMS/1000,3)+' км/с';
   $('hohmann-time').textContent=fmt(transfer.transferTimeSeconds/DAY,1)+' суток';
 }
-let lastTelemetryUpdate=0;
-function animate(timestamp){
+let lastTelemetryUpdate=0,firstFrameReported=false;
+async function animate(timestamp){
   if(!lastFrame)lastFrame=timestamp;
-  const delta=Math.min((timestamp-lastFrame)/1000,.1);
-  lastFrame=timestamp;
-  const oldLength=trail.length;
+  const delta=Math.min((timestamp-lastFrame)/1000,.1);lastFrame=timestamp;
   trail=trail.filter(point=>timestamp-point.time<=1000);
-  const expired=oldLength!==trail.length;
-  let advanced=false;
   if(!paused){
-    const oldPrimary=vessel.primaryBodyId,steps=world.advance(delta);
-    if(steps>0){
+    const oldPrimary=vessel.primaryBodyId,result=await world.advance(delta);
+    vessel=world.getVesselState('test-vessel');renderedBodyStates=world.renderBodyStates;renderedVesselState=world.renderVessels.get('test-vessel')??vessel;
+    if(burnStopTimeSeconds!==null&&!engineStopPending&&(world.simulationTimeSeconds>=burnStopTimeSeconds||vessel.massKg<=SHIP_DRY_MASS_KG+1e-9)){void stopContinuousBurn(vessel.massKg<=SHIP_DRY_MASS_KG+1e-9?'Тяга остановлена: топливо исчерпано.':'Burn завершён: заданная длительность достигнута.');}
+    if(result.steps>0){
       if(vessel.primaryBodyId!==oldPrimary)trail=[];
-      const s=world.getVesselState('test-vessel'),p=world.getBodyState(vessel.primaryBodyId);
-      trail.push({x:s.position.x-p.position.x,y:s.position.y-p.position.y,time:timestamp});
-      if(timestamp-lastTelemetryUpdate>=250){updateTelemetry();lastTelemetryUpdate=timestamp;}
-      advanced=true;
+      const p=world.getBodyState(vessel.primaryBodyId);trail.push({x:vessel.position.x-p.position.x,y:vessel.position.y-p.position.y,time:timestamp});
+      if(timestamp-lastTelemetryUpdate>=250){void updateTelemetry();lastTelemetryUpdate=timestamp;}
     }
-  }
-
-  const renderTime=world.simulationTimeSeconds+(!paused?world.accumulator:0);
-  renderedBodyStates=world.getBodyStatesAt(renderTime);
-  renderedVesselState=world.getVesselStateAt('test-vessel',renderTime,renderedBodyStates);
-
-  const previousZoom=cameraZoom.solar;
-  const cameraEase=1-Math.exp(-12*delta);
-  const zoomDifference=Math.abs(cameraTargetZoom.solar-cameraZoom.solar);
+  }else{renderedBodyStates=world.bodyStates;renderedVesselState=vessel;}
+  const previousZoom=cameraZoom.solar,cameraEase=1-Math.exp(-12*delta),zoomDifference=Math.abs(cameraTargetZoom.solar-cameraZoom.solar);
   cameraZoom.solar+=(cameraTargetZoom.solar-cameraZoom.solar)*cameraEase;
-  if(focusBodyId&&previousZoom<LOCAL_VIEW_START_ZOOM&&cameraZoom.solar>=LOCAL_VIEW_START_ZOOM){
-    cameraPan.x=cameraPan.y=0;cameraTargetPan.x=cameraTargetPan.y=0;
-  }
-  if(focusBodyId&&pendingGlobalTransition&&cameraZoom.solar<LOCAL_VIEW_START_ZOOM){
-    const point=globalPointForBody(focusBodyId,cameraZoom.solar);
-    cameraTargetPan.x=canvases.solar.clientWidth*.5-point.x;
-    cameraTargetPan.y=canvases.solar.clientHeight*.5-point.y;
-    cameraPan.x=cameraTargetPan.x;cameraPan.y=cameraTargetPan.y;
-    focusBodyId=null;pendingGlobalTransition=false;
-  }
-  if(trackingTargetId){
-    const target=solarMapPoint(trackingTargetId,false,cameraTargetZoom.solar);
-    if(target){
-      cameraTargetPan.x=canvases.solar.clientWidth*.5-target.x;
-      cameraTargetPan.y=canvases.solar.clientHeight*.5-target.y;
-    }
-  }
-  cameraPan.x+=(cameraTargetPan.x-cameraPan.x)*cameraEase;
-  cameraPan.y+=(cameraTargetPan.y-cameraPan.y)*cameraEase;
+  if(focusBodyId&&previousZoom<LOCAL_VIEW_START_ZOOM&&cameraZoom.solar>=LOCAL_VIEW_START_ZOOM){cameraPan.x=cameraPan.y=0;cameraTargetPan.x=cameraTargetPan.y=0;}
+  if(focusBodyId&&pendingGlobalTransition&&cameraZoom.solar<LOCAL_VIEW_START_ZOOM){const point=globalPointForBody(focusBodyId,cameraZoom.solar);cameraTargetPan.x=canvases.solar.clientWidth*.5-point.x;cameraTargetPan.y=canvases.solar.clientHeight*.5-point.y;cameraPan.x=cameraTargetPan.x;cameraPan.y=cameraTargetPan.y;focusBodyId=null;pendingGlobalTransition=false;}
+  if(trackingTargetId){const target=solarMapPoint(trackingTargetId,false,cameraTargetZoom.solar);if(target){cameraTargetPan.x=canvases.solar.clientWidth*.5-target.x;cameraTargetPan.y=canvases.solar.clientHeight*.5-target.y;}}
+  cameraPan.x+=(cameraTargetPan.x-cameraPan.x)*cameraEase;cameraPan.y+=(cameraTargetPan.y-cameraPan.y)*cameraEase;
   for(const view of ['lunar','vessel'])cameraZoom[view]+=(cameraTargetZoom[view]-cameraZoom[view])*cameraEase;
-  const cameraMoving=zoomDifference>1e-5||Math.abs(cameraTargetPan.x-cameraPan.x)>.05||Math.abs(cameraTargetPan.y-cameraPan.y)>.05;
-  drawAll();
-
-  renderedBodyStates=null;
-  renderedVesselState=null;
-  requestAnimationFrame(animate);
+  drawAll();if(!firstFrameReported){firstFrameReported=true;reportLoading('first-frame',true);}
+  requestAnimationFrame(animate);reportLoading('solar-system',true);
 }
-$('scenario').addEventListener('change',event=>{createScenario((event.target as HTMLInputElement).value);});
-$('time-scale').addEventListener('change',event=>world.setTimeScale(Number((event.target as HTMLInputElement).value)));
-$('pause-button').addEventListener('click',()=>{paused=!paused;world.setPaused(paused);$('pause-button').textContent=paused?'▶ Продолжить':'Ⅱ Пауза';});
-$('step-button').addEventListener('click',()=>{if(!paused){paused=true;world.setPaused(true);$('pause-button').textContent='▶ Продолжить';}world.step();updateTelemetry();drawAll();});
-$('reset-button').addEventListener('click',()=>{paused=false;world.setPaused(false);$('pause-button').textContent='Ⅱ Пауза';createScenario($('scenario').value);});
-$('retro-button').addEventListener('click',()=>applyPoweredBurn(-10));
-$('pro-button').addEventListener('click',()=>applyPoweredBurn(10));
+$('scenario').addEventListener('change',event=>{void createScenario((event.target as HTMLInputElement).value);});
+$('time-scale').addEventListener('change',event=>{void world.setTimeScale(Number((event.target as HTMLInputElement).value));});
+solar3D?.canvas.addEventListener('bodyselect',event=>{
+  selectedBodyId=(event as CustomEvent<{id:string}>).detail?.id??null;
+  selectedPlanetId=selectedBodyId;
+  updatePlanetInformation();
+  renderSystemNavigation();
+});
+$('pause-button').addEventListener('click',()=>{paused=!paused;void world.setPaused(paused);$('pause-button').textContent=paused?'▶ Продолжить':'Ⅱ Пауза';});
+$('step-button').addEventListener('click',()=>{if(!paused){paused=true;void world.setPaused(true);$('pause-button').textContent='▶ Продолжить';}void world.step().then(async()=>{vessel=world.getVesselState('test-vessel');renderedBodyStates=world.bodyStates;renderedVesselState=vessel;if(burnStopTimeSeconds!==null&&(world.simulationTimeSeconds>=burnStopTimeSeconds||vessel.massKg<=SHIP_DRY_MASS_KG+1e-9))await stopContinuousBurn(vessel.massKg<=SHIP_DRY_MASS_KG+1e-9?'Тяга остановлена: топливо исчерпано.':'Burn завершён: заданная длительность достигнута.');await updateTelemetry();drawAll();});});
+$('reset-button').addEventListener('click',()=>{paused=false;$('pause-button').textContent='Ⅱ Пауза';void createScenario($('scenario').value);});
+$('retro-button').addEventListener('click',()=>{engineDirectionSign=-1;$('retro-button').classList.add('active');$('pro-button').classList.remove('active');});
+$('pro-button').addEventListener('click',()=>{engineDirectionSign=1;$('pro-button').classList.add('active');$('retro-button').classList.remove('active');});
+$('engine-throttle').addEventListener('input',event=>{const value=Number((event.target as HTMLInputElement).value);$('engine-throttle-value').textContent=Math.round(value*100)+'%';void world.setEngineThrottle('test-vessel','main-r200',value).catch(error=>{$('burn-status').textContent=String(error);});});
+$('engine-start').addEventListener('click',()=>{void startContinuousBurn();});
+$('engine-stop').addEventListener('click',()=>{void stopContinuousBurn();});
 window.addEventListener('resize',drawAll);
 
-createScenario('earth-orbit');
-world.setTimeScale(Number($('time-scale').value));
-updateManeuverPlanner();
-requestAnimationFrame(animate);
+window.addEventListener('number-format-change',()=>{void updateTelemetry().then(()=>drawAll());});
+void createScenario('earth-orbit').then(async()=>{await world.setTimeScale(Number($('time-scale').value));requestAnimationFrame(animate);void updateManeuverPlanner().catch(error=>console.error('[Cosmo-riders] Maneuver planner initialization failed:',error));}).catch(error=>{const message=error instanceof Error?error.message:String(error);console.error('[Cosmo-riders] Initial scenario setup failed:',error);window.dispatchEvent(new CustomEvent('cosmo-loading-failed',{detail:{message}}));});

@@ -5,6 +5,9 @@ import { orbitalElementsToState } from './orbital-state.ts';
 import { sphereOfInfluence } from './orbital-elements.ts';
 import type { CelestialBody } from './celestial-body.ts';
 import type { OrbitalState, PhysicsWorldOptions, VesselState } from '../types/physics.ts';
+import { relativeGravitationalParameter, rotateStateToOrbitalReferenceFrame } from './orbital-frame.ts';
+
+
 
 /** Fixed-step hierarchical ephemeris + patched-conic vessel propagation.
  * Simulation epoch is J2000.0; each orbit is a two-body Kepler segment.
@@ -46,7 +49,7 @@ export class PhysicsWorld {
    if(!body.parentId){this.bodyStates.set(body.id,{position:body.position,velocity:body.velocity});continue;}
    const parent=this.bodies.get(body.parentId);
    if(body.orbitalElements){
-    let state;try{state=orbitalElementsToState(body.orbitalElements,parent.mu);}catch(error){throw new Error('Failed to initialize orbital elements for '+body.id+': '+error.message);}
+    let state;try{state=rotateStateToOrbitalReferenceFrame(orbitalElementsToState(body.orbitalElements,relativeGravitationalParameter(body,parent)),body,parent);}catch(error){throw new Error('Failed to initialize orbital elements for '+body.id+': '+error.message);}
     this.bodyInitialRelativeStates.set(body.id,state);
     this.bodyStates.set(body.id,{position:add(this.bodyStates.get(parent.id).position,state.position),velocity:add(this.bodyStates.get(parent.id).velocity,state.velocity)});
    }else{
@@ -79,7 +82,7 @@ export class PhysicsWorld {
   for(const body of this.bodies.values()){
    if(!body.parentId){states.set(body.id,{position:body.position,velocity:body.velocity});continue;}
    const parent=this.bodies.get(body.parentId),initial=this.bodyInitialRelativeStates.get(body.id);
-   const relative=propagateKepler({position:initial.position,velocity:initial.velocity,mu:parent.mu,deltaTimeSeconds:timeSeconds});
+   const relative=propagateKepler({position:initial.position,velocity:initial.velocity,mu:relativeGravitationalParameter(body,parent),deltaTimeSeconds:timeSeconds});
    const parentState=states.get(parent.id);
    states.set(body.id,{position:add(parentState.position,relative.position),velocity:add(parentState.velocity,relative.velocity)});
   }
@@ -106,7 +109,7 @@ export class PhysicsWorld {
   for(const body of this.bodies.values()){
    if(!body.parentId)continue;
    const parent=this.bodies.get(body.parentId),initial=this.bodyInitialRelativeStates.get(body.id);
-   const relative=propagateKepler({position:initial.position,velocity:initial.velocity,mu:parent.mu,deltaTimeSeconds:this.simulationTimeSeconds});
+   const relative=propagateKepler({position:initial.position,velocity:initial.velocity,mu:relativeGravitationalParameter(body,parent),deltaTimeSeconds:this.simulationTimeSeconds});
    const parentState=this.bodyStates.get(parent.id);
    this.bodyStates.set(body.id,{position:add(parentState.position,relative.position),velocity:add(parentState.velocity,relative.velocity)});
   }

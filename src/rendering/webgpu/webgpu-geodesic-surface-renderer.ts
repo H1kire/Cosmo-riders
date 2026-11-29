@@ -1,0 +1,351 @@
+import type { GeodesicTileMesh } from '../geodesic/tile-mesh.ts';
+import type { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
+
+const USAGE = { COPY_DST: 0x0008, INDEX: 0x0010, VERTEX: 0x0020, UNIFORM: 0x0040 };
+interface GpuMesh { positions: any; normals: any; uv: any; indices: any; uniform: any; uniformData: Float32Array; bindGroup: any; indexCount: number; }
+export interface WebGPUGeodesicDraw {
+  readonly viewProjection: ArrayLike<number>;
+  readonly model: ArrayLike<number>;
+  readonly radiusM: number;
+  readonly pageLayer: number;
+  readonly heightScale?: number;
+  readonly albedoTint?: readonly [number, number, number];
+  readonly lightDirection?: readonly [number, number, number];
+  readonly lightIntensity?: number;
+  readonly cameraPosition?: readonly [number, number, number];
+  readonly pageResolution?: number;
+  readonly gutter?: number;
+  readonly sunPosition?: readonly [number, number, number];
+  readonly sunRadius?: number;
+  readonly shadowOccluders?: Float32Array;
+  readonly shadowsEnabled?: boolean;
+  readonly morph?: number;
+  /** Частка дочірнього кольору під час піксельного переходу LOD. */
+  readonly transitionAlpha?: number;
+  /** Роль проходу під час переходу між рівнями деталізації. */
+  readonly transitionRole?: 'source' | 'blend' | 'depth';
+}
+
+/** WebGPU-only indexed geodesic tile pipeline using all five generated surface channels. */
+export class WebGPUGeodesicSurfaceRenderer {
+  private readonly pipeline: any;
+  private readonly sourcePipeline: any;
+  private readonly crossfadePipeline: any;
+  private readonly depthPipeline: any;
+  private readonly layout: any;
+  private readonly sampler: any;
+  private readonly meshes = new Map<string, GpuMesh>();
+  private readonly retiredMeshes: GpuMesh[] = [];
+  private disposed = false;
+
+  private constructor(private readonly device: any, private readonly pages: WebGPUSurfacePageCache, pipeline: any, sourcePipeline: any, crossfadePipeline: any, depthPipeline: any, layout: any, sampler: any) {
+    this.pipeline = pipeline;
+    this.sourcePipeline = sourcePipeline;
+    this.crossfadePipeline = crossfadePipeline;
+    this.depthPipeline = depthPipeline;
+    this.layout = layout;
+    this.sampler = sampler;
+  }
+
+  static async create(device: any, pages: WebGPUSurfacePageCache, sampleCount: 1 | 4 = 1): Promise<WebGPUGeodesicSurfaceRenderer> {
+    const shader = device.createShaderModule({ code: WGSL });
+    const info = await shader.getCompilationInfo();
+    const errors = info.messages.filter((item: any) => item.type === 'error');
+    if (errors.length) throw new Error('Geodesic WGSL compilation failed: ' + errors.map((item: any) => item.message).join('; '));
+    const layout = device.createBindGroupLayout({ entries: [
+      { binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 336 } },
+      { binding: 1, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 2, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 3, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
+      { binding: 4, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 5, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 6, visibility: 2, sampler: { type: 'filtering' } }
+    ] });
+    const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
+    const vertex = { module: shader, entryPoint: 'vs', buffers: [
+      { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+      { arrayStride: 12, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x3' }] },
+      { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] }
+    ] };
+    const pipeline = await device.createRenderPipelineAsync({
+      layout: pipelineLayout,
+      vertex,
+      fragment: { module: shader, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      multisample: { count: sampleCount },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' }
+    });
+    // Батьківський шар задає колір, але не блокує дочірній рельєф за глибиною.
+    const sourcePipeline = await device.createRenderPipelineAsync({
+      layout: pipelineLayout,
+      vertex,
+      fragment: { module: shader, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      multisample: { count: sampleCount },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' }
+    });
+    // Дочірній шар змішується з батьківським, перевіряючи глибину лише відносно інших об'єктів сцени.
+    const crossfadePipeline = await device.createRenderPipelineAsync({
+      layout: pipelineLayout,
+      vertex,
+      fragment: { module: shader, entryPoint: 'fs', targets: [{
+        format: 'rgba16float',
+        blend: {
+          color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+        }
+      }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      multisample: { count: sampleCount },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' }
+    });
+    // Після змішування окремо записуємо глибину цільової поверхні без повторного малювання кольору.
+    const depthPipeline = await device.createRenderPipelineAsync({
+      layout: pipelineLayout,
+      vertex,
+      fragment: { module: shader, entryPoint: 'fs', targets: [{ format: 'rgba16float', writeMask: 0 }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      multisample: { count: sampleCount },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' }
+    });
+    const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    return new WebGPUGeodesicSurfaceRenderer(device, pages, pipeline, sourcePipeline, crossfadePipeline, depthPipeline, layout, sampler);
+  }
+
+  uploadMesh(mesh: GeodesicTileMesh, meshKey = mesh.tileKey): void {
+    if (this.disposed) throw new Error('Geodesic renderer is disposed.');
+    const previous = this.meshes.get(meshKey);
+    if (previous) return;
+    const make = (data: ArrayBufferView, usage: number) => {
+      const buffer = this.device.createBuffer({ label: 'Geodesic tile ' + meshKey, size: Math.max(4, (data.byteLength + 3) & ~3), usage: usage | USAGE.COPY_DST });
+      this.device.queue.writeBuffer(buffer, 0, data);
+      return buffer;
+    };
+    const uniform = this.device.createBuffer({ label: 'Geodesic tile uniforms ' + meshKey, size: 336, usage: USAGE.UNIFORM | USAGE.COPY_DST });
+    const bindGroup = this.device.createBindGroup({ layout: this.layout, entries: [
+      { binding: 0, resource: { buffer: uniform } },
+      { binding: 1, resource: this.pages.albedoView },
+      { binding: 2, resource: this.pages.normalView },
+      { binding: 3, resource: this.pages.heightView },
+      { binding: 4, resource: this.pages.roughnessView },
+      { binding: 5, resource: this.pages.materialView },
+      { binding: 6, resource: this.sampler }
+    ] });
+    this.meshes.set(meshKey, {
+      positions: make(mesh.directions, USAGE.VERTEX),
+      normals: make(mesh.normals, USAGE.VERTEX),
+      uv: make(mesh.textureCoordinates, USAGE.VERTEX),
+      indices: make(mesh.indices, USAGE.INDEX),
+      uniform, uniformData: new Float32Array(84), bindGroup, indexCount: mesh.indices.length
+    });
+  }
+
+  hasMesh(tileKey: string): boolean { return this.meshes.has(tileKey); }
+
+  meshKeysForBody(bodyId: string): string[] {
+    const prefix = bodyId + '|';
+    return [...this.meshes.keys()].filter(key => key.startsWith(prefix));
+  }
+
+  meshKeys(): string[] { return [...this.meshes.keys()]; }
+
+  releaseMesh(tileKey: string): void {
+    const mesh = this.meshes.get(tileKey);
+    if (!mesh) return;
+    // Буфери можуть бути вже записані в поточний command encoder; звільняємо їх лише після submit.
+    this.retiredMeshes.push(mesh);
+    this.meshes.delete(tileKey);
+  }
+
+  /** Викликається після queue.submit; GPU-ресурси звільняються після завершення всіх поданих команд. */
+  afterSubmit(): void {
+    if (this.retiredMeshes.length === 0) return;
+    const retired = this.retiredMeshes.splice(0);
+    const destroy = () => {
+      for (const mesh of retired) {
+        mesh.positions.destroy?.(); mesh.normals.destroy?.(); mesh.uv.destroy?.();
+        mesh.indices.destroy?.(); mesh.uniform.destroy?.();
+      }
+    };
+    const completion = this.device.queue.onSubmittedWorkDone;
+    if (typeof completion !== 'function') { destroy(); return; }
+    void completion.call(this.device.queue).then(destroy, destroy);
+  }
+
+  getMeshIndexCount(tileKey: string): number { return this.meshes.get(tileKey)?.indexCount ?? 0; }
+
+  draw(pass: any, tileKey: string, draw: WebGPUGeodesicDraw): boolean {
+    if (this.disposed) throw new Error('Geodesic renderer is disposed.');
+    const mesh = this.meshes.get(tileKey);
+    if (!mesh || !this.pages.ready || !Number.isInteger(draw.pageLayer) || draw.pageLayer < 0) return false;
+    this.uniformFor(mesh, draw);
+    const transitionAlpha = Math.max(0, Math.min(1, draw.transitionAlpha ?? 1));
+    const role = draw.transitionRole;
+    pass.setPipeline(role === 'source' ? this.sourcePipeline : role === 'depth' ? this.depthPipeline : role === 'blend' || transitionAlpha < 1 ? this.crossfadePipeline : this.pipeline);
+    pass.setBindGroup(0, mesh.bindGroup);
+    pass.setVertexBuffer(0, mesh.positions);
+    pass.setVertexBuffer(1, mesh.normals);
+    pass.setVertexBuffer(2, mesh.uv);
+    pass.setIndexBuffer(mesh.indices, 'uint32');
+    pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
+    return true;
+  }
+
+  private uniformFor(mesh: GpuMesh, draw: WebGPUGeodesicDraw): any {
+    const data = mesh.uniformData;
+    for (let index = 0; index < 16; index++) {
+      data[index] = Number(draw.model[index] ?? 0);
+      data[16 + index] = Number(draw.viewProjection[index] ?? 0);
+    }
+    data.set([draw.radiusM, draw.pageLayer, draw.heightScale ?? 1, Math.max(0, Math.min(1, draw.morph ?? 1))], 32);
+    const light = draw.lightDirection ?? [0.42, 0.76, 0.38];
+    data.set([light[0], light[1], light[2], Math.max(0, Math.min(1, draw.transitionAlpha ?? 1))], 36);
+    const camera = draw.cameraPosition ?? [0, 0, 0];
+    data.set([camera[0], camera[1], camera[2], Math.max(0, draw.lightIntensity ?? 1)], 40);
+    const resolution = draw.pageResolution ?? 1, gutter = draw.gutter ?? 0;
+    const occluders = draw.shadowOccluders;
+    let occluderCount = 0;
+    if (occluders) for (let index = 3; index < 32; index += 4) if (occluders[index] > 0) occluderCount++;
+    data.set([resolution, resolution + gutter * 2, occluderCount, 0], 44);
+    const sun = draw.sunPosition ?? [0, 0, 0];
+    data.set([sun[0], sun[1], sun[2], draw.shadowsEnabled === false ? 0 : (draw.sunRadius ?? 0)], 48);
+    if (occluders) data.set(occluders.subarray(0, 32), 52);
+    else data.fill(0, 52, 84);
+    this.device.queue.writeBuffer(mesh.uniform, 0, data);
+    return mesh.uniform;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const mesh of this.meshes.values()) this.retiredMeshes.push(mesh);
+    this.meshes.clear();
+    this.afterSubmit();
+  }
+}
+
+const WGSL = `
+struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirection: vec4<f32>, cameraPosition: vec4<f32>, pageInfo: vec4<f32>, sunPosition: vec4<f32>, shadowOccluders: array<vec4<f32>, 8>, };
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var albedoTex: texture_2d_array<f32>;
+@group(0) @binding(2) var normalTex: texture_2d_array<f32>;
+@group(0) @binding(3) var heightTex: texture_2d_array<f32>;
+@group(0) @binding(4) var roughTex: texture_2d_array<f32>;
+@group(0) @binding(5) var materialTex: texture_2d_array<f32>;
+@group(0) @binding(6) var surfaceSampler: sampler;
+
+const PI: f32 = 3.141592653589793;
+struct VIn { @location(0) direction: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, };
+struct VOut {
+  @builtin(position) clip: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+  @location(1) worldNormal: vec3<f32>,
+  @location(2) @interpolate(flat) layer: i32,
+  @location(3) worldPosition: vec3<f32>,
+};
+
+@vertex fn vs(input: VIn) -> VOut {
+  var out: VOut;
+  let layer = i32(u.params.y);
+  let resolution = max(u.pageInfo.x, 1.0);
+  let pageSize = max(u.pageInfo.y, 1.0);
+  let gutter = floor(max(pageSize - resolution, 0.0) * 0.5);
+  // Keep the page coordinate continuous. Nearest-texel height loads made adjacent
+  // geodesic patches choose different edge samples when page and mesh resolutions differ.
+  let pageCoord = input.uv * max(resolution - 1.0, 0.0) + vec2<f32>(gutter);
+  let pageSizeI = i32(pageSize);
+  let sampleCoord = clamp(pageCoord, vec2<f32>(0.0), vec2<f32>(pageSize - 1.0));
+  let p0 = vec2<i32>(floor(sampleCoord));
+  let p1 = min(p0 + vec2<i32>(1), vec2<i32>(pageSizeI - 1));
+  let blend = fract(sampleCoord);
+  let h00 = textureLoad(heightTex, p0, layer, 0).r;
+  let h10 = textureLoad(heightTex, vec2<i32>(p1.x, p0.y), layer, 0).r;
+  let h01 = textureLoad(heightTex, vec2<i32>(p0.x, p1.y), layer, 0).r;
+  let h11 = textureLoad(heightTex, p1, layer, 0).r;
+  let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);
+  let radiusRatio = 1.0 + (heightM * u.params.z * u.params.w) / max(u.params.x, 1.0);
+  let local = input.direction * radiusRatio;
+  let world = u.model * vec4<f32>(local, 1.0);
+  out.clip = u.vp * world;
+  out.uv = (pageCoord + vec2<f32>(0.5)) / pageSize;
+  out.worldNormal = normalize((u.model * vec4<f32>(input.normal, 0.0)).xyz);
+  out.worldPosition = world.xyz;
+  out.layer = layer;
+  return out;
+}
+
+fn fresnelSchlick(cosTheta: f32, f0: vec3<f32>) -> vec3<f32> {
+  return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - clamp(cosTheta, 0.0, 1.0), 5.0);
+}
+fn distributionGGX(nDotH: f32, roughness: f32) -> f32 {
+  let alpha = roughness * roughness;
+  let alpha2 = alpha * alpha;
+  let denominator = nDotH * nDotH * (alpha2 - 1.0) + 1.0;
+  return alpha2 / max(PI * denominator * denominator, 0.000001);
+}
+fn geometrySchlickGGX(nDotV: f32, roughness: f32) -> f32 {
+  let r = roughness + 1.0;
+  let k = (r * r) * 0.125;
+  return nDotV / max(nDotV * (1.0 - k) + k, 0.000001);
+}
+fn geometrySmith(nDotV: f32, nDotL: f32, roughness: f32) -> f32 {
+  return geometrySchlickGGX(nDotV, roughness) * geometrySchlickGGX(nDotL, roughness);
+}
+
+fn angularDiskOverlap(sourceRadius:f32,occluderRadius:f32,separation:f32)->f32 {
+ let r=max(sourceRadius,0.0000001);let q=max(occluderRadius,0.0000001);let d=max(0.0,separation);
+ if(d>=r+q){return 0.0;} if(d<=abs(r-q)){if(q>=r){return 1.0;}return clamp(q*q/(r*r),0.0,1.0);}
+ let x=clamp((d*d+r*r-q*q)/(2.0*d*r),-1.0,1.0);let y=clamp((d*d+q*q-r*r)/(2.0*d*q),-1.0,1.0);
+ let area=r*r*acos(x)+q*q*acos(y)-0.5*sqrt(max(0.0,(-d+r+q)*(d+r-q)*(d-r+q)*(d+r+q)));
+ return clamp(area/(PI*r*r),0.0,1.0);
+}
+fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
+ let occluderCount=u32(clamp(u.pageInfo.z,0.0,8.0));
+ if(occluderCount==0u||u.sunPosition.w<=0.0){return 1.0;}
+ let toSun=u.sunPosition.xyz-worldPosition;let sunDistance=length(toSun);
+ if(sunDistance<=0.000001){return 1.0;}
+ let sunDirection=toSun/sunDistance;let sunAngular=asin(clamp(u.sunPosition.w/sunDistance,0.0,0.999));var visibility=1.0;
+ for(var i=0u;i<occluderCount;i=i+1u){
+  let caster=u.shadowOccluders[i];if(caster.w<=0.0){continue;}
+  let toCaster=caster.xyz-worldPosition;let distance=length(toCaster);
+  if(distance<=0.000001||distance>=sunDistance){continue;}
+  let angular=asin(clamp(caster.w/distance,0.0,0.999));let separation=acos(clamp(dot(sunDirection,toCaster/distance),-1.0,1.0));
+  visibility*=1.0-angularDiskOverlap(sunAngular,angular,separation);if(visibility<0.001){return 0.0;}
+ }
+ return clamp(visibility,0.0,1.0);
+}
+
+@fragment fn fs(input: VOut) -> @location(0) vec4<f32> {
+  let layer = input.layer;
+  let baseColor = textureSample(albedoTex, surfaceSampler, input.uv, layer).rgb;
+  let encodedNormal = textureSample(normalTex, surfaceSampler, input.uv, layer).xyz * 2.0 - vec3<f32>(1.0);
+  let mapNormal = normalize((u.model * vec4<f32>(encodedNormal, 0.0)).xyz);
+  let geometricNormal = normalize(input.worldNormal);
+  let normal = normalize(mix(geometricNormal, mapNormal, 0.96 * clamp(u.params.w, 0.0, 1.0)));
+  let roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
+  let materialId = i32(round(textureSample(materialTex, surfaceSampler, input.uv, layer).r * 255.0));
+  let metallic = select(0.0, 0.12, materialId == 2);
+  let light = normalize(u.lightDirection.xyz);
+  let view = normalize(u.cameraPosition.xyz - input.worldPosition);
+  let halfVector = normalize(light + view);
+  let nDotL = max(dot(normal, light), 0.0);
+  let nDotV = max(dot(normal, view), 0.0001);
+  let nDotH = max(dot(normal, halfVector), 0.0);
+  let hDotV = max(dot(halfVector, view), 0.0);
+  let f0 = mix(vec3<f32>(0.04), baseColor, metallic);
+  let fresnel = fresnelSchlick(hDotV, f0);
+  let distribution = distributionGGX(nDotH, roughness);
+  let geometry = geometrySmith(nDotV, nDotL, roughness);
+  let specular = (distribution * geometry * fresnel) / max(4.0 * nDotV * max(nDotL, 0.0001), 0.0001);
+  let diffuseWeight = (vec3<f32>(1.0) - fresnel) * (1.0 - metallic);
+  let diffuse = diffuseWeight * baseColor / PI;
+  let direct = (diffuse + specular) * nDotL * shadowVisibility(input.worldPosition) * max(u.cameraPosition.w, 0.0);
+
+  // Небесне заповнення зберігає читабельність нічного боку без фальшивого другого джерела світла.
+  let hemisphere = mix(0.018, 0.075, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
+  let ambientDiffuse = baseColor * diffuseWeight * hemisphere * (1.0 - roughness * 0.22);
+  let ambientSpecular = fresnel * (0.012 + (1.0 - roughness) * 0.018);
+  let radiance = direct + ambientDiffuse + ambientSpecular;
+  return vec4<f32>(radiance, clamp(u.lightDirection.w, 0.0, 1.0));
+}
+`;

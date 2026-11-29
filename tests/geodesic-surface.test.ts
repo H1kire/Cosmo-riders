@@ -1,0 +1,295 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ICOSAHEDRON_FACES,ICOSAHEDRON_ADJACENCY,barycentricDirection,baseGeoTiles,childrenOf,resolveGeoTile,tileId } from '../src/rendering/geodesic/icosphere.ts';
+import { generateSurfaceTile,surfacePageSampleDirection,surfaceTileKey,squareToTriangleBarycentric,triangleToSquareUv } from '../src/rendering/geodesic/surface-tile.ts';
+import { createGeologicalProfile } from '../src/rendering/geodesic/surface-profile.ts';
+import { createSolarSystemWorld } from '../src/physics/solar-system.ts';
+import { SOLAR_SYSTEM_DATA } from '../src/physics/solar-system.ts';
+import { isSpherePotentiallyVisibleInFrustum } from '../src/rendering/geodesic/quadtree-selector.ts';
+
+const earth={id:'earth',massKg:5.9722e24,meanRadiusM:6371008.4,surfaceSeed:101,surface:{temperatureK:288,pressurePa:101325,waterFraction:.71,iceFraction:.025,ironFraction:.32,tectonicActivity:.8,volcanicActivity:.32,erosion:.78,impactAge:.18},rotationPeriodSeconds:86164};
+const profile=createGeologicalProfile(earth as never);
+
+test('icosphere starts from exactly twenty normalized triangular faces',()=>{
+ assert.equal(ICOSAHEDRON_FACES.length,20);
+ for(const face of ICOSAHEDRON_FACES)for(const vertex of [face.a,face.b,face.c])assert.ok(Math.abs(Math.hypot(...vertex)-1)<1e-12);
+});
+test('geodesic subdivision creates four children and stable hierarchical identifiers',()=>{
+ const root=baseGeoTiles()[0],children=childrenOf(root);
+ assert.equal(children.length,4);
+ assert.deepEqual(children.map(child=>child.id.key),['0:0','0:1','0:2','0:3']);
+ assert.equal(resolveGeoTile(tileId(0,'231')).id.level,3);
+ assert.throws(()=>tileId(20),/face/);assert.throws(()=>tileId(0,'4'),/path/);
+});
+test('adjacent icosahedron faces agree exactly along their shared edge',()=>{
+ const a=ICOSAHEDRON_FACES[0],b=ICOSAHEDRON_FACES[1];
+ for(let i=0;i<=32;i++){
+  const t=i/32,da=barycentricDirection(a,0,t),db=barycentricDirection(b,t,0);
+  assert.ok(Math.hypot(da[0]-db[0],da[1]-db[1],da[2]-db[2])<1e-12);
+ }
+});
+test('geological profile is stable and uses measured body properties',()=>{
+ const a=createGeologicalProfile(earth as never),b=createGeologicalProfile(earth as never);
+ assert.deepEqual(a,b);assert.equal(a.kind,'oceanic');assert.equal(a.seed,101);
+ assert.ok(Math.abs(a.gravityMS2-9.81)<.1);assert.equal(a.waterFraction,.71);
+ const jupiter=createGeologicalProfile({id:'jupiter',massKg:1.8982e27,meanRadiusM:69911000,surfaceSeed:42,surface:{temperatureK:165,pressurePa:1e5},rotationPeriodSeconds:35730} as never);
+ assert.equal(jupiter.kind,'gas-giant');
+});
+test('all 50 catalogued bodies resolve to explicit geological or atmospheric profiles',()=>{
+ const world=createSolarSystemWorld();
+ assert.equal(world.bodies.size,50);
+ const icy=['amalthea','mimas','enceladus','tethys','dione','rhea','hyperion','iapetus','phoebe','janus','epimetheus','helene','atlas','prometheus','pandora','pan','miranda','ariel','umbriel','titania','oberon','naiad','thalassa','despina','galatea','larissa','proteus','nereid'];
+ for(const body of world.bodies.values()){
+  const profile=createGeologicalProfile(body);
+  assert.notEqual(profile.kind,'unknown',body.id+' has no resolved surface class');
+  for(const value of [profile.temperatureK,profile.pressurePa,profile.gravityMS2,profile.waterFraction,profile.iceFraction,profile.ironFraction,profile.silicateFraction,profile.volatileFraction,profile.sulfurFraction,profile.tectonicActivity,profile.volcanicActivity,profile.erosion,profile.age]){
+   assert.ok(Number.isFinite(value),body.id+' has a non-finite profile parameter');
+  }
+ }
+ for(const id of icy)assert.equal(createGeologicalProfile(world.bodies.get(id)!).kind,'icy',id+' must use an icy geology profile');
+ for(const id of ['jupiter','saturn'])assert.equal(createGeologicalProfile(world.bodies.get(id)!).kind,'gas-giant');
+ for(const id of ['uranus','neptune'])assert.equal(createGeologicalProfile(world.bodies.get(id)!).kind,'ice-giant');
+});
+
+test('geodesic surface tiles are deterministic square virtual-texture pages',()=>{
+ const request={planetId:'earth',seed:profile.seed,tile:tileId(0,'2'),resolution:16,gutter:2,profile};
+ const a=generateSurfaceTile(request),b=generateSurfaceTile(request),size=20*20;
+ assert.equal(a.key,surfaceTileKey(request));assert.deepEqual(a.albedo,b.albedo);assert.deepEqual(a.height,b.height);
+ assert.equal(a.albedo.length,size*4);assert.equal(a.normal.length,size*3);assert.equal(a.height.length,size);
+ assert.equal(a.roughness.length,size);assert.equal(a.materialId.length,size);
+ assert.ok(a.generationMs>=0);assert.ok(a.height.some(value=>value!==0));
+});
+test('different physical seeds produce different geological tiles',()=>{
+ const a=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tileId(0),resolution:8,gutter:1,profile});
+ const changed={...profile,seed:profile.seed+1};
+ const b=generateSurfaceTile({planetId:'earth',seed:changed.seed,tile:tileId(0),resolution:8,gutter:1,profile:changed});
+ assert.notDeepEqual(a.albedo,b.albedo);
+});
+test('gas giants generate zonal atmospheric materials without solid relief',()=>{
+ const saturn=createGeologicalProfile({id:'saturn',massKg:5.6834e26,meanRadiusM:58232000,surfaceSeed:77,surface:{temperatureK:134,pressurePa:1e5},rotationPeriodSeconds:38362} as never);
+ const tile=generateSurfaceTile({planetId:'saturn',seed:saturn.seed,tile:tileId(4),resolution:8,gutter:1,profile:saturn});
+ assert.ok(tile.height.every(value=>value===0));
+ assert.ok(tile.materialId.every(value=>value===10));
+});
+
+
+test('surface normals derive from the same displaced height samples without resampling geology',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('const sample=sampleDirection(direction)'));
+ assert.ok(source.includes('displacedPositions'));
+ assert.ok(source.includes('Нормаль отримується з похідних уже зміщеної геометрії'));
+ assert.ok(!source.includes('const sampleHeight='));
+ assert.ok(!source.includes('oceanicHeightSample'));
+ const tile=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tileId(0,'1'),resolution:16,gutter:2,profile});
+ for(let index=0;index<tile.normal.length;index+=3){
+  const nx=tile.normal[index]/127.5-1,ny=tile.normal[index+1]/127.5-1,nz=tile.normal[index+2]/127.5-1;
+  assert.ok(Math.abs(Math.hypot(nx,ny,nz)-1)<.02,'surface normal must remain normalized');
+ }
+});
+
+test('surface relief stays inside body-specific physical elevation limits',()=>{
+ const cases=[
+  {body:earth,limit:11000},
+  {body:{id:'mars',massKg:6.4171e23,meanRadiusM:3389500,surfaceSeed:17},limit:22000},
+  {body:{id:'europa',massKg:4.8e22,meanRadiusM:1560800,surfaceSeed:18},limit:3000}
+ ];
+ for(const item of cases){
+  const p=createGeologicalProfile(item.body as never);
+  const generated=generateSurfaceTile({planetId:p.bodyId,seed:p.seed,tile:tileId(0,'1'),resolution:24,gutter:2,profile:p});
+  assert.ok(generated.height.every(value=>Number.isFinite(value)&&Math.abs(value)<=item.limit+1e-3),p.bodyId+' exceeded physical relief limits');
+  assert.ok(generated.height.some(value=>Math.abs(value)<item.limit*.8),p.bodyId+' terrain appears clamped across the whole tile');
+ }
+});
+
+test('all geodesic LODs sample one deterministic world-space relief field',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8');
+ const rootRequest={planetId:'earth',seed:profile.seed,tile:tileId(0),resolution:64,gutter:1,profile};
+ const root=generateSurfaceTile(rootRequest),repeat=generateSurfaceTile(rootRequest);
+ const child=generateSurfaceTile({...rootRequest,tile:tileId(0,'0')});
+ assert.deepEqual(root.height,repeat.height,'surface generation must remain deterministic');
+ assert.ok(root.height.every(Number.isFinite)&&child.height.every(Number.isFinite));
+ assert.notDeepEqual(root.height,child.height,'parent and child pages represent different geographic regions');
+ assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
+ assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
+ assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,4);
+});
+
+
+test('whole-body frustum culling includes diagonal rectangle corners without admitting distant outside spheres',()=>{
+ const vertical=Math.PI/3,aspect=16/9,distance=10;
+ const direction=(horizontal:number,elevation:number):[number,number,number]=>{
+  const x=Math.sin(horizontal)*Math.cos(elevation),y=Math.sin(elevation),z=-Math.cos(horizontal)*Math.cos(elevation);
+  return[-x*distance,-y*distance,-z*distance];
+ };
+ const insideCorner=direction(40*Math.PI/180,25*Math.PI/180);
+ const outsideCorner=direction(52*Math.PI/180,36*Math.PI/180);
+ assert.equal(isSpherePotentiallyVisibleInFrustum(insideCorner,[0,0,-1],.01,vertical,1600,900),true);
+ assert.equal(isSpherePotentiallyVisibleInFrustum(outsideCorner,[0,0,-1],.01,vertical,1600,900),false);
+});
+
+
+test('every satellite in the Solar System catalogue receives an explicit geological class',()=>{
+ const expected=[
+  ['moon','rocky'],['phobos','rocky'],['deimos','rocky'],['io','volcanic'],['europa','icy'],
+  ['ganymede','icy'],['callisto','icy'],['amalthea','icy'],['thebe','rocky'],['adrastea','rocky'],
+  ['metis','rocky'],['himalia','rocky'],['mimas','icy'],['enceladus','icy'],['tethys','icy'],
+  ['dione','icy'],['rhea','icy'],['titan','desert'],['hyperion','icy'],['iapetus','icy'],
+  ['phoebe','icy'],['janus','icy'],['epimetheus','icy'],['helene','icy'],['atlas','icy'],
+  ['prometheus','icy'],['pandora','icy'],['pan','icy'],['miranda','icy'],['ariel','icy'],
+  ['umbriel','icy'],['titania','icy'],['oberon','icy'],['naiad','icy'],['thalassa','icy'],
+  ['despina','icy'],['galatea','icy'],['larissa','icy'],['proteus','icy'],['triton','icy'],
+  ['nereid','icy']
+ ] as const;
+ for(const [id,kind] of expected){
+  const body=SOLAR_SYSTEM_DATA[id] as unknown as Record<string,unknown>;
+  const profile=createGeologicalProfile({...body,surfaceSeed:1} as never);
+  assert.equal(profile.kind,kind,id+' has the wrong surface renderer class');
+  assert.ok(profile.iceFraction>=0&&profile.iceFraction<=1,id+' has invalid ice fraction');
+  assert.ok(profile.waterFraction>=0&&profile.waterFraction<=1,id+' has invalid water fraction');
+ }
+});
+
+
+test('icy moons produce composition- and age-dependent albedo and relief fields',()=>{
+ const sample=(id:string)=>{
+  const body=SOLAR_SYSTEM_DATA[id] as unknown as Record<string,unknown>;
+  const profile=createGeologicalProfile(body as never);
+  return generateSurfaceTile({planetId:id,seed:profile.seed,tile:tileId(0),resolution:16,gutter:1,profile});
+ };
+ const europa=sample('europa'),enceladus=sample('enceladus'),callisto=sample('callisto');
+ assert.notDeepEqual(europa.albedo,enceladus.albedo);
+ assert.notDeepEqual(europa.albedo,callisto.albedo);
+ assert.notDeepEqual(europa.height,enceladus.height);
+ assert.notDeepEqual(europa.height,callisto.height);
+ assert.ok(enceladus.height.some(value=>Math.abs(value)>0));
+});
+
+
+test('temperature and atmospheric pressure influence polar frost and surface weathering',()=>{
+ const body={id:'environment-probe',massKg:1e22,meanRadiusM:1e6,surfaceSeed:17,rotationPeriodSeconds:null,surface:{temperatureK:100,pressurePa:0,waterFraction:0,iceFraction:1,ironFraction:.2,silicateFraction:.6,volatileFraction:0,sulfurFraction:.01,tectonicActivity:.05,volcanicActivity:0,erosion:.1,impactAge:.8}} as never;
+ const base=createGeologicalProfile(body);
+ const cold={...base,kind:'rocky' as const,temperatureK:100,iceFraction:1,waterFraction:0,pressurePa:0};
+ const hot={...cold,temperatureK:420};
+ const faces=baseGeoTiles();
+ const coldPages=faces.map(tile=>generateSurfaceTile({planetId:'environment-probe',seed:base.seed,tile:tile.id,resolution:8,gutter:1,profile:cold}));
+ const hotPages=faces.map(tile=>generateSurfaceTile({planetId:'environment-probe',seed:base.seed,tile:tile.id,resolution:8,gutter:1,profile:hot}));
+ assert.ok(coldPages.some((page,index)=>!page.albedo.every((value,i)=>value===hotPages[index].albedo[i])));
+ const vacuum={...cold,temperatureK:420,iceFraction:0,pressurePa:0};
+ const denseAtmosphere={...vacuum,pressurePa:1e7};
+ const vacuumPage=generateSurfaceTile({planetId:'environment-probe',seed:base.seed,tile:tileId(0),resolution:8,gutter:1,profile:vacuum});
+ const densePage=generateSurfaceTile({planetId:'environment-probe',seed:base.seed,tile:tileId(0),resolution:8,gutter:1,profile:denseAtmosphere});
+ assert.notDeepEqual(vacuumPage.roughness,densePage.roughness);
+});
+
+
+test('surface page edge samples coincide with the geodesic triangle vertices used by mesh displacement', () => {
+ const tile=resolveGeoTile(tileId(0,'2')),resolution=32;
+ const a=surfacePageSampleDirection(tile,0,0,resolution);
+ const b=surfacePageSampleDirection(tile,resolution-1,0,resolution);
+ const c=surfacePageSampleDirection(tile,resolution-1,resolution-1,resolution);
+ for(const [actual,raw] of [[a,tile.triangle.a],[b,tile.triangle.b],[c,tile.triangle.c]] as const){
+  const length=Math.hypot(raw[0],raw[1],raw[2]),expected=[raw[0]/length,raw[1]/length,raw[2]/length];
+  assert.ok(Math.hypot(actual[0]-expected[0],actual[1]-expected[1],actual[2]-expected[2])<1e-12);
+ }
+ const gutter=surfacePageSampleDirection(tile,-1,0,resolution);
+ assert.ok(gutter.every(Number.isFinite),'gutter samples remain valid across the spherical tile edge');
+});
+
+test('square virtual pages preserve identical linear sample spacing on all three geodesic edges',()=>{
+ const epsilon=1e-12;
+ for(const t of [0,.125,.25,.5,.75,.875,1]){
+  const bottom=squareToTriangleBarycentric(t,0);
+  const left=squareToTriangleBarycentric(0,t);
+  const right=squareToTriangleBarycentric(1,t);
+  assert.ok(Math.abs(bottom[0]-t)<epsilon&&Math.abs(bottom[1])<epsilon,'AB edge must be linear');
+  assert.ok(Math.abs(left[0])<epsilon&&Math.abs(left[1]-t)<epsilon,'AC edge must be linear');
+  assert.ok(Math.abs(right[0]-(1-t))<epsilon&&Math.abs(right[1]-t)<epsilon,'BC edge must be linear');
+  if(t<1)for(const [barycentric,expected] of [[bottom,[t,0]],[left,[0,t]],[right,[1,t]]] as const){
+   const uv=triangleToSquareUv(barycentric[0],barycentric[1]);
+   assert.ok(Math.abs(uv[0]-expected[0])<epsilon&&Math.abs(uv[1]-expected[1])<epsilon,'triangle-to-page mapping must invert each edge mapping');
+  }
+ }
+});
+
+test('all twenty base-face page borders sample identical world directions across shared edges',()=>{
+ const resolution=33,faces=baseGeoTiles();
+ const sample=(face:number,edge:number,index:number)=>{
+  const tile=faces[face];
+  if(edge===0)return surfacePageSampleDirection(tile,index,0,resolution);
+  if(edge===1)return surfacePageSampleDirection(tile,resolution-1,index,resolution);
+  return surfacePageSampleDirection(tile,0,resolution-1-index,resolution);
+ };
+ for(const adjacency of ICOSAHEDRON_ADJACENCY){
+  for(const link of adjacency.edges){
+   if(adjacency.face>link.face)continue;
+   for(let index=0;index<resolution;index++){
+    const neighborIndex=link.reversed?resolution-1-index:index;
+    const a=sample(adjacency.face,adjacency.edges.indexOf(link),index);
+    const b=sample(link.face,link.edge,neighborIndex);
+    assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<1e-12,
+      'shared page edge directions must match exactly');
+   }
+  }
+ }
+});
+
+test('generated height and albedo channels agree on every shared base-face border',()=>{
+ const resolution=16,gutter=2,tiles=baseGeoTiles();
+ const generated=tiles.map(tile=>generateSurfaceTile({
+  planetId:'earth',seed:profile.seed,tile:tile.id,resolution,gutter,profile
+ }));
+ const width=resolution+gutter*2;
+ const pixel=(edge:number,index:number)=>{
+  if(edge===0)return[(gutter+index),gutter];
+  if(edge===1)return[gutter+resolution-1,gutter+index];
+  return[gutter,gutter+resolution-1-index];
+ };
+ for(const adjacency of ICOSAHEDRON_ADJACENCY){
+  for(let edge=0;edge<3;edge++){
+   const link=adjacency.edges[edge];
+   if(adjacency.face>link.face)continue;
+   for(let index=0;index<resolution;index++){
+    const otherIndex=link.reversed?resolution-1-index:index;
+    const [ax,ay]=pixel(edge,index),[bx,by]=pixel(link.edge,otherIndex);
+    const a=generated[adjacency.face],b=generated[link.face];
+    const ai=ay*width+ax,bi=by*width+bx;
+    assert.ok(Math.abs(a.height[ai]-b.height[bi])<1e-4,'shared edge height must be continuous');
+    for(let channel=0;channel<3;channel++){
+     assert.equal(a.albedo[ai*4+channel],b.albedo[bi*4+channel],'shared edge albedo must be identical');
+    }
+   }
+  }
+ }
+});
+
+
+test('parent and child height pages stay close at stitched shared-edge vertices',()=>{
+ const root=baseGeoTiles()[0],children=childrenOf(root),resolution=64,gutter=2;
+ const parent=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:root.id,resolution,gutter,profile});
+ const childPages=children.map(tile=>generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tile.id,resolution,gutter,profile}));
+ const pageSize=resolution+2*gutter;
+ const sample=(page:typeof parent,x:number,y:number)=>{
+  const px=Math.max(0,Math.min(pageSize-1,x*(resolution-1)+gutter));
+  const py=Math.max(0,Math.min(pageSize-1,y*(resolution-1)+gutter));
+  const x0=Math.floor(px),y0=Math.floor(py),x1=Math.min(pageSize-1,x0+1),y1=Math.min(pageSize-1,y0+1);
+  const tx=px-x0,ty=py-y0;
+  const h00=page.height[y0*pageSize+x0],h10=page.height[y0*pageSize+x1];
+  const h01=page.height[y1*pageSize+x0],h11=page.height[y1*pageSize+x1];
+  return (h00+(h10-h00)*tx)*(1-ty)+(h01+(h11-h01)*tx)*ty;
+ };
+ let maxDifferenceM=0;
+ const compare=(parentUv:readonly[number,number],childIndex:number,childUv:readonly[number,number])=>{
+  maxDifferenceM=Math.max(maxDifferenceM,Math.abs(sample(parent,...parentUv)-sample(childPages[childIndex],...childUv)));
+ };
+ for(let k=0;k<=16;k++){
+  const t=k/32;
+  compare([t,0],0,[2*t,0]);compare([.5+t,0],1,[2*t,0]);
+  compare([1,t],1,[1,2*t]);compare([1,.5+t],2,[1,2*t]);
+  compare([0,1-t],2,[0,1-2*t]);compare([0,.5-t],0,[0,1-2*t]);
+ }
+ assert.ok(Number.isFinite(maxDifferenceM));
+ assert.ok(maxDifferenceM<25,'parent/child bilinear height mismatch is '+maxDifferenceM.toFixed(3)+' m');
+});

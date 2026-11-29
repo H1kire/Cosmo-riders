@@ -239,14 +239,15 @@ test('visible bodies prewarm all geodesic root faces without repeatedly regenera
  assert.ok(runtime.includes('this.rootPrefetchCompletedKeys.add(pageKey)'));
  assert.ok(system.includes('runtime.prefetchRootTiles(1)'));
 });
-test('surface upload scheduling rotates visible bodies and scales per-body quota fairly',async()=>{
+test('surface upload scheduling preserves projected-size priority and scales per-body quota fairly',async()=>{
  const {readFile}=await import('node:fs/promises');
  const [backend,system]=await Promise.all([
   readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8'),
   readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
  ]);
- assert.ok(backend.includes('this.surfaceSchedulingCursor%surfaceBodies.length'));
- assert.ok(backend.includes('this.surfaceSchedulingCursor=(offset+1)%surfaceBodies.length'));
+ assert.ok(backend.includes('Keep projected-size order deterministic: the camera-focused body gets the first surface-page allocation.'));
+ assert.ok(!backend.includes('surfaceSchedulingCursor'));
+ assert.ok(!backend.includes('const rotated='));
  assert.ok(system.includes('Math.ceil(this.uploadsRemainingThisFrame/(remainingSurfaceBodies+1))'));
 });
 

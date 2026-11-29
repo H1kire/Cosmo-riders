@@ -608,8 +608,10 @@ test('orbit rendering uses smooth visibility, adaptive tessellation and WebGPU-m
 test('WebGPU geodesic startup reserves the twenty-face root cover before selecting refinement tiles',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
- assert.ok(source.includes('const transitionBudget = Math.max(20, availablePageBudget - sourceCount)'));
+ assert.ok(source.includes('const budgetCeiling = 20 + 3 * Math.floor((rawSelectionBudget - 20) / 3)'));
  assert.ok(source.includes('maxTiles: selectionBudget'));
+ assert.ok(source.includes('minTiles: selectionTarget'));
+ assert.ok(source.includes('const selectionBudget = Math.max(currentTileCount, budgetCeiling)'));
  assert.ok(source.includes('if (!topology.transition && this.pages.capacity < 40)'));
  assert.ok(source.includes('selection = { tiles: baseGeoTiles(), stats: selection.stats }'));
  assert.ok(source.includes('visibleSignature: roots.map(tile => tile.id.key).sort().join(\',\')'));
@@ -688,7 +690,8 @@ test('WebGPU LOD transitions retain the previous complete cover until every targ
  assert.ok(source.includes('const sourceReady = sourceItems.length > 0 && sourceItems.every'));
  assert.ok(source.includes('this.drawTileStates(pass, sourceItems'));
  assert.ok(source.includes('runtime.setVisibleTiles(targetTiles)'));
- assert.ok(source.includes('const transitionBudget = Math.max(20, availablePageBudget - sourceCount)'));
+ assert.ok(source.includes('source.length + Math.max(20, selection.tiles.length) <= availablePageBudget'));
+ assert.ok(source.includes('if (source.length > 0 && !canCrossfade)'));
 });
 
 test('WebGPU LOD transition keeps source mesh variants and releases them only after target activation',async()=>{

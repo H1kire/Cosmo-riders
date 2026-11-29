@@ -263,17 +263,20 @@ export class WebGPUGeodesicSurfaceSystem {
     if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
     const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
     const previousCamera = topology.lastSelectionCamera;
-    const movementLimit = Math.max(profile.meanRadiusM * 0.0015, cameraDistance * 0.00025);
-    const moved = !previousCamera || Math.hypot(
-      localCamera[0] - previousCamera[0],
-      localCamera[1] - previousCamera[1],
-      localCamera[2] - previousCamera[2]
-    ) > movementLimit;
+    const currentRadialDistance = Math.hypot(...localCamera);
+    const previousRadialDistance = previousCamera ? Math.hypot(...previousCamera) : null;
+    // Camera azimuth/elevation is deliberately ignored. Rebuild only after a
+    // meaningful zoom change, with a 5% radial hysteresis band to prevent jitter.
+    const movementLimit = Math.max(profile.meanRadiusM * 0.01, currentRadialDistance * 0.05);
+    const moved = previousRadialDistance === null ||
+      Math.abs(currentRadialDistance - previousRadialDistance) > movementLimit;
+    // The first safe page budget becomes this body's stable tile ceiling. Other
+    // bodies becoming visible must not silently collapse an already-built cover.
+    const selectionBudget = topology.lastSelection ? topology.lastSelectionBudget : transitionBudget;
     const selectionChanged = moved ||
       topology.lastSelectionFov !== verticalFovRadians ||
       topology.lastSelectionWidth !== viewportWidthPx ||
       topology.lastSelectionHeight !== viewportHeightPx ||
-      topology.lastSelectionBudget !== transitionBudget ||
       topology.lastSelectionErrorPx !== targetErrorPx;
     let selection = topology.lastSelection;
     if (!selection || selectionChanged) {
@@ -287,7 +290,7 @@ export class WebGPUGeodesicSurfaceSystem {
         planetRadiusM: profile.meanRadiusM,
         targetErrorPx: Math.max(0.5, Math.min(8, targetErrorPx)),
         maxDepth: 12,
-        maxTiles: transitionBudget,
+        maxTiles: selectionBudget,
         previousSplitKeys: topology.splitKeys
       });
       topology.lastSelection = selection;
@@ -295,7 +298,7 @@ export class WebGPUGeodesicSurfaceSystem {
       topology.lastSelectionFov = verticalFovRadians;
       topology.lastSelectionWidth = viewportWidthPx;
       topology.lastSelectionHeight = viewportHeightPx;
-      topology.lastSelectionBudget = transitionBudget;
+      topology.lastSelectionBudget = selectionBudget;
       topology.lastSelectionErrorPx = targetErrorPx;
     }
 

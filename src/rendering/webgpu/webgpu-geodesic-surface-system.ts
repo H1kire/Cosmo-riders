@@ -41,6 +41,7 @@ interface PlanetTopology {
   lastSelectionWidth: number;
   lastSelectionHeight: number;
   lastSelectionBudget: number;
+  lastSelectionTargetTiles: number;
   lastSelectionErrorPx: number;
   transition: TopologyTransition | null;
 }
@@ -261,7 +262,6 @@ export class WebGPUGeodesicSurfaceSystem {
     // Root-page prefetch and visible geodesic LOD share the same physical range.
     if (residency.warm) runtime.setRootCpuResidencyPinned(true);
     if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
-    const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
     const previousCamera = topology.lastSelectionCamera;
     const currentRadialDistance = Math.hypot(...localCamera);
     const previousRadialDistance = previousCamera ? Math.hypot(...previousCamera) : null;
@@ -270,14 +270,29 @@ export class WebGPUGeodesicSurfaceSystem {
     const movementLimit = Math.max(profile.meanRadiusM * 0.01, currentRadialDistance * 0.05);
     const moved = previousRadialDistance === null ||
       Math.abs(currentRadialDistance - previousRadialDistance) > movementLimit;
-    // The first safe page budget becomes this body's stable tile ceiling. Other
-    // bodies becoming visible must not silently collapse an already-built cover.
-    const selectionBudget = topology.lastSelection ? topology.lastSelectionBudget : transitionBudget;
+    const focalPixels = viewportHeightPx / (2 * Math.tan(verticalFovRadians / 2));
+    const projectedRadiusPx = profile.meanRadiusM * focalPixels / Math.max(1, currentRadialDistance);
+    // A clearly resolved body receives a full 560-leaf cover. Only when it is
+    // genuinely tiny on screen do we return to the twenty canonical root faces.
+    // Separate enter/exit thresholds prevent oscillation at the transition.
+    const wasFullDetail = (topology.lastSelection?.tiles.length ?? 0) >= 560;
+    const targetTileCount = wasFullDetail
+      ? (projectedRadiusPx < 12 ? 20 : 560)
+      : (projectedRadiusPx > 20 ? 560 : 20);
+    // Keep the existing cover as a floor while other bodies compete for pages.
+    // This prevents a resident 560-tile body from collapsing when cache pins vary.
+    const currentTileCount = topology.lastSelection?.tiles.length ?? 20;
+    const rawSelectionBudget = Math.max(20, Math.min(560, availablePageBudget));
+    const budgetCeiling = 20 + 3 * Math.floor((rawSelectionBudget - 20) / 3);
+    const selectionBudget = Math.max(currentTileCount, budgetCeiling);
+    const selectionTarget = Math.min(targetTileCount, selectionBudget);
     const selectionChanged = moved ||
       topology.lastSelectionFov !== verticalFovRadians ||
       topology.lastSelectionWidth !== viewportWidthPx ||
       topology.lastSelectionHeight !== viewportHeightPx ||
-      topology.lastSelectionErrorPx !== targetErrorPx;
+      topology.lastSelectionErrorPx !== targetErrorPx ||
+      topology.lastSelectionBudget !== selectionBudget ||
+      topology.lastSelectionTargetTiles !== selectionTarget;
     let selection = topology.lastSelection;
     if (!selection || selectionChanged) {
       selection = selectGeodesicLod({
@@ -291,6 +306,7 @@ export class WebGPUGeodesicSurfaceSystem {
         targetErrorPx: Math.max(0.5, Math.min(8, targetErrorPx)),
         maxDepth: 12,
         maxTiles: selectionBudget,
+        minTiles: selectionTarget,
         previousSplitKeys: topology.splitKeys
       });
       topology.lastSelection = selection;
@@ -299,6 +315,7 @@ export class WebGPUGeodesicSurfaceSystem {
       topology.lastSelectionWidth = viewportWidthPx;
       topology.lastSelectionHeight = viewportHeightPx;
       topology.lastSelectionBudget = selectionBudget;
+      topology.lastSelectionTargetTiles = selectionTarget;
       topology.lastSelectionErrorPx = targetErrorPx;
     }
 
@@ -620,6 +637,7 @@ export class WebGPUGeodesicSurfaceSystem {
         lastSelectionWidth: 0,
         lastSelectionHeight: 0,
         lastSelectionBudget: 0,
+        lastSelectionTargetTiles: 20,
         lastSelectionErrorPx: 0,
         transition: null
       };

@@ -21,18 +21,21 @@ function sync(){if(preset)preset.value=settings.preset;if(backend){backend.value
 async function copyGraphicsDiagnostics(){
  const value=diagnostics?.textContent?.trim();
  if(!value){if(copyStatus)copyStatus.textContent='Диагностика пока не готова';return;}
- try{
-  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);
-  else{
-   const temporary=document.createElement('textarea');temporary.value=value;temporary.setAttribute('readonly','');
-   temporary.style.position='fixed';temporary.style.opacity='0';document.body.append(temporary);temporary.select();
-   const copied=document.execCommand('copy');temporary.remove();if(!copied)throw new Error('Clipboard API unavailable');
-  }
+ let copied=false;
+ try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);copied=true;}}catch{}
+ if(!copied){
+  const temporary=document.createElement('textarea');temporary.value=value;temporary.setAttribute('readonly','');
+  temporary.style.position='fixed';temporary.style.opacity='0';temporary.style.pointerEvents='none';document.body.append(temporary);
+  temporary.focus();temporary.select();
+  try{copied=document.execCommand('copy');}finally{temporary.remove();}
+ }
+ const topButton=copyDiagnostics.find(button=>button.id==='graphics-copy-diagnostics-top');
+ if(copied){
   if(copyStatus)copyStatus.textContent='Графический лог скопирован';
-  const topButton=copyDiagnostics.find(button=>button.id==='graphics-copy-diagnostics-top');if(topButton)topButton.textContent='✓ Скопировано';
- }catch{
-  if(copyStatus)copyStatus.textContent='Не удалось скопировать: разреши доступ к буферу обмена';
-  const topButton=copyDiagnostics.find(button=>button.id==='graphics-copy-diagnostics-top');if(topButton)topButton.textContent='! Ошибка';
+  if(topButton)topButton.textContent='✓ Лог скопирован';
+ }else{
+  if(copyStatus)copyStatus.textContent='Не удалось скопировать: браузер заблокировал доступ к буферу обмена';
+  if(topButton)topButton.textContent='! Ошибка копирования';
  }
 }
 for(const button of copyDiagnostics)button.addEventListener('click',()=>{void copyGraphicsDiagnostics();});

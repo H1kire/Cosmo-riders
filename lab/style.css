@@ -109,3 +109,12 @@
 .engine-button:disabled{opacity:.45;cursor:not-allowed}
 
 .topbar .diagnostics-copy{flex:0 0 auto;min-height:32px;padding:6px 10px;font-size:10px;white-space:nowrap}.topbar{gap:12px}
+
+/* Persistent diagnostics action: remains visible outside the crowded topbar layout. */
+.topbar .diagnostics-copy{position:fixed;top:68px;right:16px;z-index:90;min-height:38px;padding:8px 13px;border:1px solid #47739d;border-radius:7px;background:#10243aee;color:#e4f3ff;font-size:11px;font-weight:650;letter-spacing:.01em;box-shadow:0 8px 24px #0008;backdrop-filter:blur(12px)}
+.topbar .diagnostics-copy:hover{background:#1b3b5b;border-color:#79b9e8}
+.satellite-navigation{position:absolute;z-index:5;right:18px;bottom:122px;display:flex;align-items:center;gap:6px;max-width:min(82%,1100px);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#52799d #0b1726;padding:7px 9px;background:#091321e8;border:1px solid #36516f;border-radius:8px;backdrop-filter:blur(12px)}
+.satellite-navigation[hidden]{display:none}
+.satellite-nav-label{flex:0 0 auto;padding:0 7px;color:#83a6c9;font-size:8px;font-weight:700;letter-spacing:.12em;white-space:nowrap}
+.satellite-nav-item{flex:0 0 auto}
+@media(max-width:700px){.topbar .diagnostics-copy{top:62px;right:8px;padding:7px 9px;font-size:9px}.satellite-navigation{left:8px;right:8px;bottom:145px;max-width:none}.system-navigation{bottom:92px}}

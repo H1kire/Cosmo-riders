@@ -691,8 +691,6 @@ export class WebGPUBackend {
   private gpuTimingError: string | null = null;
   private frameMetrics: Record<string, number | boolean | null> = {};
   private previousUploadCount = 0;
-  private surfaceSchedulingCursor = 0;
-
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ready = this.initialize();
@@ -1175,16 +1173,7 @@ export class WebGPUBackend {
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
     const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant'));
-    if(surfaceBodies.length>1){
-      const offset=this.surfaceSchedulingCursor%surfaceBodies.length;
-      const rotated=[...surfaceBodies.slice(offset),...surfaceBodies.slice(0,offset)];
-      let surfaceIndex=0;
-      for(let index=0;index<visibleBodies.length;index++){
-        const body=visibleBodies[index];
-        if(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant')visibleBodies[index]=rotated[surfaceIndex++];
-      }
-      this.surfaceSchedulingCursor=(offset+1)%surfaceBodies.length;
-    }
+    // Keep projected-size order deterministic: the camera-focused body gets the first surface-page allocation.
     let remainingSurfaceBodies = surfaceBodies.length;
     for (const body of visibleBodies) {
       const usesGeodesicSurface = Boolean(body.surfaceProfile &&

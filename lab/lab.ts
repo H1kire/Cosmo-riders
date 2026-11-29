@@ -71,26 +71,50 @@ const currentPrimaryState = () => getBody(vessel.primaryBodyId);
 
 function renderSystemNavigation(){
   const nav=$('system-navigation');
+  const satelliteNav=$('satellite-navigation');
   if(!nav||!world)return;
   nav.replaceChildren();
   const roots=[...world.bodies.values()].filter(item=>!item.parentId);
-  for(const star of roots){
-    const entries=[star,...[...world.bodies.values()].filter(item=>item.parentId===star.id)];
-    for(const item of entries){
-      const button=document.createElement('button');
-      button.type='button';button.className='system-nav-item'+(item.id===selectedPlanetId?' active':'');
-      button.dataset.bodyId=item.id;
-      button.title='Перейти к '+item.name;
-      button.textContent=item.parentId?item.name:(item.id==='sun'?'☼ '+item.name:'★ '+item.name);
-      button.addEventListener('click',()=>{
-        selectedPlanetId=item.id;
-        selectedBodyId=item.id;
-        solar3D?.focusOn(item.id,world);
-        updatePlanetInformation();
-        renderSystemNavigation();
-      });
-      nav.append(button);
-    }
+  const planets=[...world.bodies.values()].filter(item=>item.parentId==='sun');
+  for(const item of [...roots,...planets]){
+    const button=document.createElement('button');
+    button.type='button';button.className='system-nav-item'+(item.id===selectedPlanetId?' active':'');
+    button.dataset.bodyId=item.id;
+    button.title='Перейти к '+item.name;
+    button.textContent=item.parentId?item.name:(item.id==='sun'?'☼ '+item.name:'★ '+item.name);
+    button.addEventListener('click',()=>{
+      selectedPlanetId=item.id;
+      selectedBodyId=item.id;
+      solar3D?.focusOn(item.id,world);
+      updatePlanetInformation();
+      renderSystemNavigation();
+    });
+    nav.append(button);
+  }
+  if(!satelliteNav)return;
+  satelliteNav.replaceChildren();
+  const focusedPlanet=selectedBodyId&&selectedBodyId===selectedPlanetId?world.bodies.get(selectedPlanetId):null;
+  const satellites=focusedPlanet?.parentId==='sun'
+    ? [...world.bodies.values()].filter(item=>item.parentId===focusedPlanet.id)
+    : [];
+  satelliteNav.hidden=satellites.length===0;
+  if(satellites.length===0)return;
+  const label=document.createElement('span');
+  label.className='satellite-nav-label';
+  label.textContent='СПУТНИКИ · '+focusedPlanet!.name.toLocaleUpperCase('ru');
+  satelliteNav.append(label);
+  for(const item of satellites){
+    const button=document.createElement('button');
+    button.type='button';button.className='system-nav-item satellite-nav-item'+(item.id===selectedBodyId?' active':'');
+    button.dataset.bodyId=item.id;button.title='Перейти к '+item.name;button.textContent=item.name;
+    button.addEventListener('click',()=>{
+      selectedBodyId=item.id;
+      selectedPlanetId=item.parentId;
+      solar3D?.focusOn(item.id,world);
+      updatePlanetInformation();
+      renderSystemNavigation();
+    });
+    satelliteNav.append(button);
   }
 }
 function updatePlanetInformation(){

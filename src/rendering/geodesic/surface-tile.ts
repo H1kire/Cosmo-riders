@@ -61,6 +61,43 @@ function fbm(p:Vec3,seed:number,octaves:number):number{
  for(let i=0;i<octaves;i++){sum+=valueNoise(q,seed+i*101)*amp;norm+=amp;q=[q[0]*2.03+17.1,q[1]*2.03+9.2,q[2]*2.03+13.7];amp*=.5;}
  return sum/norm;
 }
+
+/** Shared seeded palette transform mirrored by the active Rust/WASM tile generator. */
+function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,material:number):[number,number,number]{
+ const seed=p.seed>>>0,palette=hash((seed|0)+17,31,73,seed);
+ const regional=fbm([d[0]*2.7,d[1]*2.7,d[2]*2.7],seed+1709,3);
+ const detail=fbm([d[0]*13,d[1]*13,d[2]*13],seed+1741,3);
+ const warm=palette<.34,cool=palette>.68;
+ const shift:Vec3=warm?[.075,.018,-.025]:cool?[-.025,.018,.075]:[.018,.025,.012];
+ const saturation=1.12+palette*.12,luma=input[0]*.2126+input[1]*.7152+input[2]*.0722;
+ let color:[number,number,number]=[0,1,2].map(i=>luma+(input[i]-luma)*saturation+shift[i]*(.35+regional*.65)) as [number,number,number];
+ if(material===2||material===6){color[0]+=.025+detail*.035;color[1]+=detail*.018;}
+ else if(material===3||material===9){color[2]+=.025+regional*.035;}
+ else if(material===4){color[1]+=.018;color[2]+=.035;}
+ else if(material===5||material===11||material===12){color[0]+=.035;color[1]+=.012;}
+ else if(material===7||material===13){color[0]+=.025;color[1]+=.018;}
+ else if(material===10){color[1]+=.012;color[2]+=.025;}
+ return color.map(value=>clamp(value)) as [number,number,number];
+}
+function terrainVariation(d:Vec3,p:SurfaceProfile,seed:number,baseHeight:number):{height:number;rough:number;mask:number}{
+ const macro=fbm([d[0]*2.1,d[1]*2.1,d[2]*2.1],seed+1801,4);
+ const regional=fbm([d[0]*6.8,d[1]*6.8,d[2]*6.8],seed+1811,4);
+ const ridges=1-Math.abs(fbm([d[0]*12,d[1]*12,d[2]*12],seed+1823,4)*2-1);
+ const fine=fbm([d[0]*31,d[1]*31,d[2]*31],seed+1831,3);
+ const cells=fbm([d[0]*8.5,d[1]*8.5,d[2]*8.5],seed+1847,4);
+ const crater=1-smooth(.27,.53,cells),rim=smooth(.43,.66,cells)*(1-smooth(.72,.9,cells));
+ const giantField=fbm([d[0]*1.35,d[1]*1.35,d[2]*1.35],seed+1861,5);
+ const giantEvent=smooth(.62,.91,hash(37,41,43,seed));
+ const giantBasin=(1-smooth(.34,.56,giantField))*giantEvent*p.age;
+ const dunes=fbm([d[0]*42,d[1]*10,d[2]*42],seed+1877,3);
+ const cracks=1-Math.abs(fbm([d[0]*27,d[1]*27,d[2]*27],seed+1889,4)-.5)*2;
+ const activity=clamp(p.tectonicActivity),volcanic=clamp(p.volcanicActivity);
+ const relief=(macro-.5)*.035+(regional-.5)*.025+ridges*activity*.045-crater*p.age*.055+rim*p.age*.022
+  -giantBasin*.075+giantBasin*rim*.035+(dunes-.5)*.018+cracks*activity*.012+fine*.006
+  +volcanic*(1-smooth(.55,.82,regional))*.035;
+ return{height:baseHeight+relief,rough:clamp((dunes-.5)*.16+(cracks-.5)*.12+.5),mask:clamp(crater*.42+giantBasin*.35+volcanic*.23)};
+}
+
 interface Plate { direction:Vec3; oceanic:boolean; elevation:number; }
 function plates(seed:number,profile:SurfaceProfile):Plate[]{
  const count=10+Math.round(profile.tectonicActivity*10),out:Plate[]=[];
@@ -131,6 +168,22 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  color=color.map(value=>clamp(value*(1+microTone))) as [number,number,number];
  rough=clamp(rough+(micro-.5)*.045);
  height+=(detail-.5)*.006;
+ const varied=terrainVariation(d,p,seed,height);
+ height=varied.height;rough=clamp(rough*(1-varied.mask*.22)+varied.rough*varied.mask*.22);
+ if(p.sulfurFraction>.12&&fbm([d[0]*17,d[1]*17,d[2]*17],seed+1901,3)>.62)material=11;
+ else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)>.58)material=12;
+ else if(p.iceFraction>.35&&p.temperatureK<180&&fbm([d[0]*22,d[1]*22,d[2]*22],seed+1921,3)>.68)material=13;
+ else if(p.ironFraction>.35&&fbm([d[0]*25,d[1]*25,d[2]*25],seed+1931,3)>.72)material=14;
+ else if(p.volatileFraction>.3&&p.temperatureK<120&&fbm([d[0]*14,d[1]*14,d[2]*14],seed+1949,3)>.66)material=15;
+ else if(varied.mask>.78)material=16;
+ else if(p.volcanicActivity>.75&&fbm([d[0]*11,d[1]*11,d[2]*11],seed+1951,4)>.7)material=18;
+ else if(p.volcanicActivity>.4&&fbm([d[0]*16,d[1]*16,d[2]*16],seed+1963,4)>.66)material=19;
+ if(p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000){
+  const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);
+  const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);
+  if(forestMask>.35){color=[color[0]*(1-forestMask)+.035*forestMask,color[1]*(1-forestMask)+.22*forestMask,color[2]*(1-forestMask)+.055*forestMask];material=17;rough=clamp(rough*(1-forestMask*.25)+forestMask*.88);}
+ }
+ color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};
 }
 function atmosphereSample(d:Vec3,p:SurfaceProfile):{color:[number,number,number];height:number;rough:number;material:number}{
@@ -139,10 +192,14 @@ function atmosphereSample(d:Vec3,p:SurfaceProfile):{color:[number,number,number]
  const vortex=fbm([d[0]*8+flow,d[1]*5,d[2]*8-flow],seed+367,5);
  const jet=Math.sin((latitude*(p.kind==='gas-giant'?38:25)+flow*.13)*Math.PI*2);
  const bands=smooth(-.4,.55,jet+(flow-.5)*.8),storm=smooth(.67,.9,cloud+vortex*.18);
- if(p.bodyId==='saturn')return{color:[.48+bands*.22+storm*.08,.36+bands*.18+storm*.04,.22+bands*.12],height:0,rough:.76,material:10};
- if(p.bodyId==='jupiter')return{color:[.28+bands*.42+storm*.22,.16+bands*.28+storm*.08,.09+bands*.17],height:0,rough:.72,material:10};
- if(p.bodyId==='uranus')return{color:[.12+bands*.08+cloud*.08,.36+bands*.2+cloud*.08,.48+bands*.24+cloud*.1],height:0,rough:.7,material:10};
- return{color:[.045+bands*.1+storm*.12,.12+bands*.18+storm*.14,.32+bands*.3+storm*.2],height:0,rough:.68,material:10};
+ let color:[number,number,number],rough:number;
+ if(p.bodyId==='saturn'){color=[.48+bands*.22+storm*.08,.36+bands*.18+storm*.04,.22+bands*.12];rough=.76;}
+ else if(p.bodyId==='jupiter'){color=[.28+bands*.42+storm*.22,.16+bands*.28+storm*.08,.09+bands*.17];rough=.72;}
+ else if(p.bodyId==='uranus'){color=[.12+bands*.08+cloud*.08,.36+bands*.2+cloud*.08,.48+bands*.24+cloud*.1];rough=.7;}
+ else{color=[.045+bands*.1+storm*.12,.12+bands*.18+storm*.14,.32+bands*.3+storm*.2];rough=.68;}
+ const compositionBlue=clamp(p.volatileFraction*.42),compositionHaze=clamp(p.sulfurFraction*.35+p.volatileFraction*.18);
+ color=[color[0]*(1-compositionBlue*.18)+compositionHaze*.035,color[1]*(1-compositionHaze*.08)+compositionBlue*.045,color[2]*(1-compositionBlue*.12)+compositionBlue*.075];
+ return{color:enrichPalette(color,d,p,10),height:0,rough,material:10};
 }
 function heightLimitM(p:SurfaceProfile):{negative:number;positive:number}{
  const known:Record<string,readonly [number,number]>={

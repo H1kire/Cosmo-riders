@@ -85,7 +85,7 @@ export function createGeologicalProfile(body:BodyLike):SurfaceProfile{
   tectonicActivity:clamp(source.tectonicActivity??known.tectonicActivity??.2),
   volcanicActivity:clamp(source.volcanicActivity??known.volcanicActivity??.1),
   erosion:clamp(source.erosion??known.erosion??.25),age:clamp(source.impactAge??known.age??.5),
-  rotationPeriodSeconds:body.rotationPeriodSeconds??null,algorithmVersion:4
+  rotationPeriodSeconds:body.rotationPeriodSeconds??null,lifeEnabled:source.lifeEnabled??false,algorithmVersion:5
  };
  return Object.freeze(profile);
 }

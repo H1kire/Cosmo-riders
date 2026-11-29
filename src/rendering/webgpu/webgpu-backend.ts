@@ -468,7 +468,12 @@ fn gasGiantPalette(direction: vec3<f32>, gasType: f32, seed: f32) -> vec3<f32> {
     let polarEdge = smoothstep(0.88, 0.94, latitude) * (1.0 - smoothstep(0.96, 0.985, latitude));
     color = mix(color, vec3<f32>(0.78, 0.73, 0.57), polarEdge * (0.35 + hexagon * 0.35));
   }
-  return color * mix(1.0, 0.78 + turbulence * 0.42, 0.34) * (1.0 - polar * 0.12);
+  let luminance = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let paletteVariation = (fbm3(direction * 3.1 + vec3<f32>(seed * 0.019, 5.3, 2.1)) - 0.5) * 0.11;
+  let saturation = 1.16 + turbulence * 0.08;
+  color = vec3<f32>(luminance) + (color - vec3<f32>(luminance)) * saturation;
+  color += vec3<f32>(paletteVariation * 0.8, paletteVariation * 0.22, -paletteVariation * 0.18);
+  return clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * mix(1.0, 0.78 + turbulence * 0.42, 0.34) * (1.0 - polar * 0.12);
 }
 
 fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
@@ -558,7 +563,24 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
     return cloudVolume(input.worldPosition);
   }
   if (body.lightAndEmission.w > 0.5) {
-    return vec4<f32>(body.color.rgb * 1.7, 1.0);
+    // Stellar photosphere: coherent granulation, convective cells, faculae and starspots.
+    // The body seed remains stable; the sphere's physical rotation moves the pattern naturally.
+    let seed = body.material.y;
+    let granulation = fbm3(direction * 118.0 + vec3<f32>(seed * 0.011, 2.7, 7.1));
+    let fineCells = fbm3(direction * 247.0 + vec3<f32>(4.1, seed * 0.017, 1.9));
+    let convection = clamp(granulation * 0.72 + fineCells * 0.28, 0.0, 1.0);
+    let activeRegions = fbm3(direction * 13.0 + vec3<f32>(seed * 0.031, 11.0, 3.0));
+    let spotMask = smoothstep(0.69, 0.84, activeRegions);
+    let faculaMask = smoothstep(0.58, 0.78, fbm3(direction * 29.0 + vec3<f32>(7.0, seed * 0.023, 5.0)));
+    let viewDirection = normalize(body.cameraPosition.xyz - input.worldPosition);
+    let mu = clamp(dot(normalize(input.worldNormal), viewDirection), 0.0, 1.0);
+    let limbDarkening = 0.58 + 0.42 * pow(mu, 0.48);
+    let granuleContrast = 0.78 + convection * 0.42;
+    var photosphere = body.color.rgb * granuleContrast;
+    photosphere = mix(photosphere, body.color.rgb * vec3<f32>(0.34, 0.25, 0.19), spotMask * 0.72);
+    photosphere *= 1.0 + faculaMask * (1.0 - spotMask) * 0.16;
+    let limbTint = mix(vec3<f32>(0.92, 0.72, 0.56), vec3<f32>(1.0), mu);
+    return vec4<f32>(max(photosphere * limbTint * limbDarkening * 1.85, vec3<f32>(0.0)), 1.0);
   }
   let tectonic = clamp(body.surfaceParams.y, 0.0, 1.0);
   let volcanic = clamp(body.surfaceParams.z, 0.0, 1.0);

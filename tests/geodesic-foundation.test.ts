@@ -17,7 +17,7 @@ const profile:SurfaceProfile={
  bodyId:'earth',seed:12345,kind:'oceanic',massKg:5.9722e24,meanRadiusM:6371000,gravityMS2:9.81,
  temperatureK:288,pressurePa:101325,waterFraction:.71,iceFraction:.025,ironFraction:.32,
  silicateFraction:.62,volatileFraction:.03,sulfurFraction:.01,tectonicActivity:.8,
- volcanicActivity:.32,erosion:.78,age:.18,rotationPeriodSeconds:86164,algorithmVersion:1
+ volcanicActivity:.32,erosion:.78,age:.18,lifeEnabled:false,rotationPeriodSeconds:86164,algorithmVersion:1
 };
 const request=(overrides:Partial<SurfaceTileRequest>={}):SurfaceTileRequest=>({
  planetId:'earth',seed:profile.seed,tile:tileId(0,'123'),resolution:32,gutter:2,profile,...overrides

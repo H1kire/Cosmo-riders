@@ -298,7 +298,7 @@ test('focused camera clip range tightens depth precision without clipping local 
  const earthRadius=6371000/149597870700;
  const [near,far]=calculateCameraClipPlanes(0.0002,earthRadius);
  assert.ok(near>0&&near<far);
- assert.ok(far<1,'focused Earth view must not keep a 100 AU far plane');
+ assert.ok(far>=40,'focused views keep the planetary orbit system inside the frustum');
  assert.ok(far>=earthRadius*4096);
  const [mapNear,mapFar]=calculateCameraClipPlanes(38,0);
  assert.equal(mapFar,100);

@@ -11,6 +11,11 @@ export interface SurfaceBodyInput {
 export interface SurfaceCubeMaps {
  resolution:number; heightResolution:number; roughnessResolution:number; normalResolution:number; seed:number; generationMs:number; albedo:Uint8Array; height:Uint8Array; roughness:Uint8Array; normal:Uint8Array;
 }
+export const MAX_SURFACE_MAP_RESOLUTION=2048;
+export function resolveSurfaceMapResolution(resolution:number):number{
+ if(!Number.isInteger(resolution)||resolution<8)throw new RangeError('Surface map resolution must be an integer of at least 8.');
+ return Math.min(resolution,MAX_SURFACE_MAP_RESOLUTION);
+}
 const clamp=(v:number,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const smooth=(a:number,b:number,x:number)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const KNOWN:Record<string,Partial<SurfaceGenerationProfile>>={
@@ -291,7 +296,7 @@ async function generateCubeChannel(resolution:number,components:number,sampler:C
  return output;
 }
 export async function generateSurfaceCubeMaps(profile:SurfaceGenerationProfile,resolution=128,yieldFace?:()=>Promise<void>):Promise<SurfaceCubeMaps>{
- if(!Number.isInteger(resolution)||resolution<8||resolution>4096)throw new RangeError('Surface map resolution must be an integer from 8 to 4096.');
+ resolution=resolveSurfaceMapResolution(resolution);
  const generationStarted=performance.now();
  // Высокочастотная цветовая карта получает полный LOD; геометрические и scalar-карты ограничены независимо.
  const heightResolution=Math.min(resolution,512),roughnessResolution=Math.min(resolution,512),normalResolution=Math.min(resolution,1024);

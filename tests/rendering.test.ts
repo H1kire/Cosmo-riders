@@ -320,3 +320,13 @@ test('focused satellite labels remain available when the satellite itself is sel
  const source=await readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8');
  assert.ok(source.includes('(this.focusId===body.parentId||this.focusId===id)&&p.viewDistance>=0.004'));
 });
+
+
+test('orbit ribbon stays non-degenerate when the camera looks along the orbit tangent',()=>{
+ const line=new Float32Array([0,0,0,1,0,0,2,0,0]);
+ const ribbon=buildOrbitRibbon(line,[0,0,0],[5,0,0],1080,2);
+ assert.ok(ribbon.every(Number.isFinite));
+ const dx=ribbon[0]-ribbon[3],dy=ribbon[1]-ribbon[4],dz=ribbon[2]-ribbon[5];
+ assert.ok(Math.hypot(dx,dy,dz)>0,'ribbon sides must retain non-zero width');
+ assert.ok(Math.abs(dx)<1e-8,'fallback side must be perpendicular to the orbit tangent');
+});

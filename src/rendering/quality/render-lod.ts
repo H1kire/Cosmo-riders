@@ -48,7 +48,24 @@ export function buildOrbitRibbon(centerline:Float32Array,parentPosition:readonly
   const prev=(i-1+count)%count,next=(i+1)%count;
   const tangent=norm([centers[next*3]-centers[prev*3],centers[next*3+1]-centers[prev*3+1],centers[next*3+2]-centers[prev*3+2]]);
   const view=[eye[0]-centers[i*3],eye[1]-centers[i*3+1],eye[2]-centers[i*3+2]];
-  let side=norm([tangent[1]*view[2]-tangent[2]*view[1],tangent[2]*view[0]-tangent[0]*view[2],tangent[0]*view[1]-tangent[1]*view[0]]);
+  const viewSide:[number,number,number]=[tangent[1]*view[2]-tangent[2]*view[1],tangent[2]*view[0]-tangent[0]*view[2],tangent[0]*view[1]-tangent[1]*view[0]];
+  const viewSideLength=Math.hypot(...viewSide);
+  let side:[number,number,number];
+  if(viewSideLength>1e-12){
+   side=[viewSide[0]/viewSideLength,viewSide[1]/viewSideLength,viewSide[2]/viewSideLength];
+  }else if(previousSide){
+   const along=previousSide[0]*tangent[0]+previousSide[1]*tangent[1]+previousSide[2]*tangent[2];
+   const projected:[number,number,number]=[previousSide[0]-tangent[0]*along,previousSide[1]-tangent[1]*along,previousSide[2]-tangent[2]*along];
+   const projectedLength=Math.hypot(...projected);
+   if(projectedLength>1e-12)side=[projected[0]/projectedLength,projected[1]/projectedLength,projected[2]/projectedLength];
+   else{
+    const reference=Math.abs(tangent[0])<=Math.abs(tangent[1])&&Math.abs(tangent[0])<=Math.abs(tangent[2])?[1,0,0]:Math.abs(tangent[1])<=Math.abs(tangent[2])?[0,1,0]:[0,0,1];
+    side=norm([tangent[1]*reference[2]-tangent[2]*reference[1],tangent[2]*reference[0]-tangent[0]*reference[2],tangent[0]*reference[1]-tangent[1]*reference[0]]);
+   }
+  }else{
+   const reference=Math.abs(tangent[0])<=Math.abs(tangent[1])&&Math.abs(tangent[0])<=Math.abs(tangent[2])?[1,0,0]:Math.abs(tangent[1])<=Math.abs(tangent[2])?[0,1,0]:[0,0,1];
+   side=norm([tangent[1]*reference[2]-tangent[2]*reference[1],tangent[2]*reference[0]-tangent[0]*reference[2],tangent[0]*reference[1]-tangent[1]*reference[0]]);
+  }
   if(previousSide&&side[0]*previousSide[0]+side[1]*previousSide[1]+side[2]*previousSide[2]<0)side=[-side[0],-side[1],-side[2]];
   previousSide=side;sides.set(side,i*3);
   halfWidths[i]=Math.max(1e-9,Math.hypot(...view))*2*Math.tan(Math.PI/6)*(widthPixels*.5)/viewportHeight;

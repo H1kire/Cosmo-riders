@@ -498,8 +498,8 @@ export class Solar3DView{
    this.orbitCache.set(body.id,path);this.orbitSourceRefs.set(body.id,source);
   }
   const parentRenderPosition=[(parentState.position.x-renderOrigin.x)/AU,(parentState.position.z-renderOrigin.z)/AU,(parentState.position.y-renderOrigin.y)/AU] as const;
-  const ribbon=buildOrbitRibbon(path,parentRenderPosition,eye,viewportHeight,1.7),identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
-  this.webgpuOrbits.push({id:body.id,points:ribbon,model:identity,color:body.id==='earth'?[.32,.58,.9]:[.18,.28,.42],opacity:.68*opacity});
+  const ribbon=buildOrbitRibbon(path,parentRenderPosition,eye,viewportHeight,2.0),identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+  this.webgpuOrbits.push({id:body.id,points:ribbon,model:identity,color:body.id==='earth'?[.4,.66,1]:[.32,.47,.64],opacity:.82*opacity});
  }
  render(world,states,timeSeconds,vesselState=null){
   const frameStarted=performance.now();

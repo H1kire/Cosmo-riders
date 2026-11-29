@@ -189,3 +189,6 @@ The heliocentric orbit fade is driven by the camera's distance from the current 
 The focused camera far plane now expands to 70 AU only when the heliocentric system-map fade is active (camera distance >= 0.15 AU). At close local zoom it still includes the primary star using the measured camera-to-star distance, without forcing the full 70 AU depth range onto satellite/planet close-ups. The unfocused system map remains at 100 AU.
 
 The continuous surface base-sphere/geodesic overlay confirmed by the project owner is unchanged.
+
+
+Orbit ribbon construction now handles the degenerate camera-facing case explicitly. If the view direction is parallel (or nearly parallel) to the orbit tangent, the side vector is derived from the previous stable side or a least-aligned reference axis, then projected perpendicular to the tangent. This prevents zero-area ribbon segments and line gaps caused by a parallel fallback vector. Ribbon width is 2.0 px and orbit contrast/opacity are slightly increased; the WebGPU MSAA path remains active.

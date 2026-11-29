@@ -40,7 +40,7 @@ test('geodesic LOD retains a bounded amount of previously refined detail on the 
    positionM:[0,0,-radius*3],forward:[0,0,1],
    verticalFovRadians:Math.PI/3,viewportWidthPx:1600,viewportHeightPx:900
   },{
-   planetRadiusM:radius,targetErrorPx:2,maxDepth:10,maxTiles:256,
+   planetRadiusM:radius,targetErrorPx:1000,maxDepth:10,maxTiles:256,
    previousSplitKeys:new Set([frontRoot.id.key])
   });
   const retained=selection.tiles.filter(tile=>tile.id.face===frontRoot.id.face);

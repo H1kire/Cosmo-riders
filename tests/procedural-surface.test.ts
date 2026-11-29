@@ -166,7 +166,7 @@ test('UV fallback and geodesic pages resolve the same deterministic body seed',a
  assert.ok(profile.includes('seed=body.surfaceSeed??stableSeed(body.id)'));
 });
 
-import { SURFACE_MATERIALS, SURFACE_PALETTES, paletteForProfile } from '../src/rendering/procedural-surface/surface-catalog.ts';
+import { ATMOSPHERIC_COMPONENTS, SURFACE_MATERIALS, SURFACE_PALETTES, paletteForProfile } from '../src/rendering/procedural-surface/surface-catalog.ts';
 test('expanded surface palette and material catalog covers planetary, atmospheric and exotic families',()=>{
  assert.ok(SURFACE_PALETTES.length>=18);
  assert.ok(SURFACE_MATERIALS.length>=28);
@@ -188,4 +188,12 @@ test('surface samples expose expanded material variants without non-finite chann
   assert.ok(Number.isFinite(sample.height)&&sample.height>=-.45&&sample.height<=.45);
   assert.ok(SURFACE_MATERIALS.some(material=>material.id===sample.material)||['silicate-rock','iron-oxide','metal-rich-rock','basalt','sand','water','water-ice','volatile-ice','sulfur','hydrocarbon','cloud','lava'].includes(sample.material));
  }
+});
+
+test('atmospheric gas catalog distinguishes chemical constituents from surface pigments',()=>{
+ for(const formula of ['H2','He','N2','O2','CO2','CO','CH4','C2H6','NH3','H2O','H2S','SO2','PH3','C2H2']){
+  assert.ok(ATMOSPHERIC_COMPONENTS.some(component=>component.formula===formula),formula+' atmospheric constituent missing');
+ }
+ assert.ok(SURFACE_MATERIALS.some(material=>material.id==='liquid-hydrogen'&&material.requiresExtremeConditions===true&&material.defaultEligible===false));
+ assert.ok(SURFACE_MATERIALS.some(material=>material.id==='liquid-helium'&&material.requiresExtremeConditions===true&&material.defaultEligible===false));
 });

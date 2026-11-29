@@ -108,7 +108,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   // Stable material IDs: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice,
   // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain.
   if p.sulfur_fraction>0.12 && fbm(d.scale(17.0),seed.wrapping_add(1901),3)>0.62 { material=11; }
-  else if p.hydrocarbon_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && fbm(d.scale(9.0),seed.wrapping_add(1913),3)>0.58 { material=12; }
+  else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && fbm(d.scale(9.0),seed.wrapping_add(1913),3)>0.58 { material=12; }
   else if p.ice_fraction>0.35 && p.temperature_k<180.0 && fbm(d.scale(22.0),seed.wrapping_add(1921),3)>0.68 { material=13; }
   else if p.iron_fraction>0.35 && fbm(d.scale(25.0),seed.wrapping_add(1931),3)>0.72 { material=14; }
   else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && fbm(d.scale(14.0),seed.wrapping_add(1949),3)>0.66 { material=15; }
@@ -167,7 +167,7 @@ fn terrain_variation(d:Vec3,p:&SurfaceProfile,seed:u32,base_height:f64)->(f64,f6
   +(dunes-0.5)*0.018+cracks*activity*0.012+fine*0.006
   +volcanic*(1.0-smooth(0.55,0.82,regional))*0.035;
  let rough=clamp((dunes-0.5)*0.16+(cracks-0.5)*0.12+0.5,0.0,1.0);
- let mask=clamp((crater*0.42+giant_basin*0.35+volcanic*0.23),0.0,1.0);
+ let mask=clamp(crater*0.42+giant_basin*0.35+volcanic*0.23,0.0,1.0);
  (base_height+relief,rough,mask)
 }
 
@@ -194,8 +194,8 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
  };
  let rough=match p.body_id.as_str(){"saturn"=>0.76,"jupiter"=>0.72,"uranus"=>0.7,_=>0.68};
  let mut atmospheric=color;
- let composition_blue=clamp(p.volatile_fraction*0.42+p.hydrocarbon_fraction*0.38);
- let composition_haze=clamp(p.sulfur_fraction*0.35+p.volatile_fraction*0.18);
+ let composition_blue=clamp(p.volatile_fraction*0.42,0.0,1.0);
+ let composition_haze=clamp(p.sulfur_fraction*0.35+p.volatile_fraction*0.18,0.0,1.0);
  atmospheric[0]=atmospheric[0]*(1.0-composition_blue*0.18)+composition_haze*0.035;
  atmospheric[1]=atmospheric[1]*(1.0-composition_haze*0.08)+composition_blue*0.045;
  atmospheric[2]=atmospheric[2]*(1.0-composition_blue*0.12)+composition_blue*0.075;
@@ -297,7 +297,7 @@ mod tests {
  }
  #[test]
  fn gas_giant_palette_variation_keeps_surface_displacement_disabled(){
-  let mut giant=earth();giant.body_id="uranus".into();giant.kind="ice-giant".into();giant.temperature_k=76.0;giant.volatile_fraction=0.62;giant.hydrocarbon_fraction=0.16;
+  let mut giant=earth();giant.body_id="uranus".into();giant.kind="ice-giant".into();giant.temperature_k=76.0;giant.volatile_fraction=0.62;
   let tile=generate_tile(2,"",16,1,&giant).unwrap();
   assert!(tile.height.iter().all(|height|height.abs()<1e-6));
   assert!(tile.material.iter().all(|material|*material==10));

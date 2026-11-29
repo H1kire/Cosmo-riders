@@ -296,7 +296,7 @@ test('orbit ribbon expands a closed centreline into finite triangle geometry',()
 import { calculateCameraClipPlanes } from '../src/presentation/solar-3d.ts';
 test('focused camera clip range tightens depth precision without clipping local satellite systems',()=>{
  const earthRadius=6371000/149597870700;
- const [near,far]=calculateCameraClipPlanes(0.0002,earthRadius);
+ const [near,far]=calculateCameraClipPlanes(0.0002,earthRadius,1.0002);
  assert.ok(near>0&&near<far);
  assert.ok(far>=1,'close focused views keep the primary star inside the frustum');
  assert.ok(far>=earthRadius*4096);

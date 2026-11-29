@@ -588,8 +588,8 @@ export class Solar3DView{
   const labelCandidates=this.projected.filter(([id,p])=>{
    const body=world.bodies.get(id);if(!body)return false;
    if(body.parentId===null||body.parentId===undefined)return true;
-   if(body.parentId==='sun')return p.viewDistance>=0.16;
-   return this.focusId===body.parentId&&p.viewDistance>=0.0032;
+   if(body.parentId==='sun')return p.viewDistance>=0.2;
+   return this.focusId===body.parentId&&p.viewDistance>=0.004;
   }).sort((a,b)=>Number(Boolean(world.bodies.get(b[0])?.parentId===null))-Number(Boolean(world.bodies.get(a[0])?.parentId===null))+(b[1].projectedRadius??0)-(a[1].projectedRadius??0));
   const occupied=[] as {left:number;top:number;right:number;bottom:number}[];
   const offsets=[[12,-13],[12,5],[-12,-13],[-12,5],[0,-23],[0,15]];

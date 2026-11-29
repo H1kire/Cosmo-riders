@@ -28,12 +28,12 @@ export function planetaryLabelOpacity(cameraDistance:number,bodyRadius:number):n
 /** Smoothly introduces heliocentric labels and orbits at the system-map distance. */
 export function heliocentricVisibility(distanceAU: number): number {
  if(!Number.isFinite(distanceAU))return 0;
- const t=Math.max(0,Math.min(1,(distanceAU-0.16)/0.04));return t*t*(3-2*t);
+ const t=Math.max(0,Math.min(1,(distanceAU-0.2)/0.04));return t*t*(3-2*t);
 }
 /** Satellite detail becomes available at 0.004 AU from the satellite. */
 export function satelliteDetailVisibility(distanceAU: number): number {
  if(!Number.isFinite(distanceAU))return 0;
- const t=Math.max(0,Math.min(1,(distanceAU-0.0032)/0.0008));return t*t*(3-2*t);
+ const t=Math.max(0,Math.min(1,(distanceAU-0.004)/0.0008));return t*t*(3-2*t);
 }
 /** Expands an orbit centreline into camera-facing triangles for stable MSAA lines. */
 export function buildOrbitRibbon(centerline:Float32Array,parentPosition:readonly [number,number,number],eye:readonly [number,number,number],viewportHeight:number,widthPixels=1.7):Float32Array {

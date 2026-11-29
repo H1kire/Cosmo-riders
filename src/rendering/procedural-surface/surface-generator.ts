@@ -1,9 +1,10 @@
 import { stableSeed, fbm3, fbmPerlin3, ridged3, worley3, domainWarp3 } from './noise.ts';
+import { applySurfacePalette } from './surface-catalog.ts';
 
 export type SurfaceClass =
  | 'rocky' | 'oceanic' | 'desert' | 'icy' | 'volcanic' | 'dense-atmosphere'
  | 'gas-giant' | 'ice-giant' | 'airless-moon' | 'icy-moon' | 'volcanic-moon';
-export type SurfaceMaterial = 'silicate-rock' | 'iron-oxide' | 'metal-rich-rock' | 'basalt' | 'sand' | 'water' | 'water-ice' | 'volatile-ice' | 'sulfur' | 'hydrocarbon' | 'cloud' | 'lava';
+export type SurfaceMaterial = 'silicate-rock' | 'iron-oxide' | 'metal-rich-rock' | 'basalt' | 'sand' | 'water' | 'water-ice' | 'volatile-ice' | 'sulfur' | 'hydrocarbon' | 'cloud' | 'lava' | 'magma' | 'obsidian' | 'ammonia-ice' | 'nitrogen-ice' | 'methane-ice' | 'ethane-ice' | 'dry-ice' | 'brine' | 'ammonia-water' | 'sulfur-melt' | 'sulfur-dioxide-frost' | 'organic-tholin' | 'vegetation' | 'salt-deposit' | 'carbon-graphite' | 'crystal' | 'metallic-crust' | 'fractured-crust';
 export interface SurfaceMineralFlags { ironOxides:boolean; sulfides:boolean; silicates:boolean; organics:boolean; salts:boolean; carbon:boolean; }
 export interface SurfaceGenerationProfile {
  id:string; seed:number; class:SurfaceClass; gravityMS2:number; temperatureK:number; pressurePa:number;
@@ -107,7 +108,7 @@ function atmosphereSample(x:number,y:number,z:number,p:SurfaceGenerationProfile)
  const polar=smooth(.72,.98,Math.abs(latitude));
  const haze=clamp(p.volatileFraction*.25+p.pressurePa/1e7*.15+thermal*.08);
  base=base.map((v,i)=>v*(1-haze*.12)+polar*(i===0?.12:.16)) as [number,number,number];
- return {height:0,albedo:base,roughness:clamp(.72-cloud*.18,.35,.9),material:'cloud'};
+ return {height:0,albedo:applySurfacePalette(base,p,'cloud'),roughness:clamp(.72-cloud*.18,.35,.9),material:'cloud'};
 }
 export function sampleSurfaceHeight(direction:[number,number,number],profile:SurfaceGenerationProfile):number {
  const [x,y,z]=normalize(direction);
@@ -252,10 +253,21 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
  }
  const mineralContrast=clamp(profile.mineralComposition.length/8,.15,1);
  albedo=albedo.map(v=>clamp(v*(.92+mineralContrast*.12))) as [number,number,number];
+ const deposit=fbm3(x*21,y*21,z*21,seed+907,4);
+ const frostType=profile.temperatureK<65?'nitrogen-ice':profile.temperatureK<110?(profile.hydrocarbonFraction>.08?'methane-ice':'ammonia-ice'):'dry-ice';
+ if(profile.sulfurFraction>.12&&deposit>.68&&material==='sulfur')material='sulfur-dioxide-frost';
+ else if(profile.hydrocarbonFraction>.12&&methaneLiquid&&deposit>.58&&material==='water-ice')material='hydrocarbon';
+ else if(profile.mineralFlags.salts&&deposit>.72)material='salt-deposit';
+ else if(profile.mineralFlags.carbon&&deposit>.78)material='carbon-graphite';
+ else if(profile.iceFraction>.35&&profile.temperatureK<180&&deposit>.76)material=frostType;
+ else if(profile.volcanicActivity>.72&&lava>.72)material='magma';
+ else if(profile.volcanicActivity>.35&&lava>.58&&material==='lava')material='obsidian';
+ else if(profile.tectonicActivity>.55&&cells>.78)material='fractured-crust';
+ albedo=applySurfacePalette(albedo,profile,material);
  height=clamp(height,-.45,.45);
  return {height,albedo,roughness,material};
 }
-export const SURFACE_GENERATION_VERSION='4.0.0';
+export const SURFACE_GENERATION_VERSION='4.1.0';
 export function surfaceProfileKey(profile:SurfaceGenerationProfile):string{const {id: _bodyId,...generationProfile}=profile;const fingerprint=JSON.stringify(generationProfile);return SURFACE_GENERATION_VERSION+':'+stableSeed(fingerprint).toString(16)+':'+fingerprint;}
 export function surfaceResolutionForProjectedRadius(projectedRadius:number,surfaceClass:SurfaceClass='rocky'):number {
  if(!Number.isFinite(projectedRadius)||projectedRadius<0)throw new RangeError('Projected radius must be finite and non-negative.');

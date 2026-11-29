@@ -37,7 +37,6 @@ interface PlanetTopology {
   lastStats: GeodesicLodStats | null;
   lastSelection: { readonly tiles: readonly GeoTile[]; readonly stats: GeodesicLodStats } | null;
   lastSelectionCamera: Vec3 | null;
-  lastSelectionAt: number;
   lastSelectionFov: number;
   lastSelectionWidth: number;
   lastSelectionHeight: number;
@@ -263,7 +262,6 @@ export class WebGPUGeodesicSurfaceSystem {
     if (residency.warm) runtime.setRootCpuResidencyPinned(true);
     if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
     const transitionBudget = Math.max(20, availablePageBudget - sourceCount);
-    const selectionTime = clockNow();
     const previousCamera = topology.lastSelectionCamera;
     const movementLimit = Math.max(profile.meanRadiusM * 0.0015, cameraDistance * 0.00025);
     const moved = !previousCamera || Math.hypot(
@@ -271,8 +269,7 @@ export class WebGPUGeodesicSurfaceSystem {
       localCamera[1] - previousCamera[1],
       localCamera[2] - previousCamera[2]
     ) > movementLimit;
-    const selectionStale = selectionTime - topology.lastSelectionAt >= 120;
-    const selectionChanged = moved || selectionStale ||
+    const selectionChanged = moved ||
       topology.lastSelectionFov !== verticalFovRadians ||
       topology.lastSelectionWidth !== viewportWidthPx ||
       topology.lastSelectionHeight !== viewportHeightPx ||
@@ -295,7 +292,6 @@ export class WebGPUGeodesicSurfaceSystem {
       });
       topology.lastSelection = selection;
       topology.lastSelectionCamera = [...localCamera];
-      topology.lastSelectionAt = selectionTime;
       topology.lastSelectionFov = verticalFovRadians;
       topology.lastSelectionWidth = viewportWidthPx;
       topology.lastSelectionHeight = viewportHeightPx;
@@ -617,7 +613,6 @@ export class WebGPUGeodesicSurfaceSystem {
         lastStats: null,
         lastSelection: null,
         lastSelectionCamera: null,
-        lastSelectionAt: 0,
         lastSelectionFov: 0,
         lastSelectionWidth: 0,
         lastSelectionHeight: 0,

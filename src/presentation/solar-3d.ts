@@ -101,7 +101,9 @@ function loadGraphicsSettings():GraphicsSettings{
   const base=createGraphicsSettings(preset);
   // Migrate the old 128/256 MiB page-cache override. Cache capacity follows the
   // selected quality preset; stale localStorage values must not silently cap Ultra.
-  const geodesic={...base.geodesic,...(saved?.geodesic??{}),cpuBudgetBytes:base.geodesic.cpuBudgetBytes};
+  // Worker count is a runtime policy, not a user cache setting. Ignore stale
+  // values persisted by older builds (which commonly pinned the pool to one worker).
+  const geodesic={...base.geodesic,...(saved?.geodesic??{}),workerCount:base.geodesic.workerCount,cpuBudgetBytes:base.geodesic.cpuBudgetBytes};
   return saved?{...base,...saved,preset,geodesic}: {...base,geodesic};
  }catch{return createGraphicsSettings('high');}
 }

@@ -162,3 +162,12 @@ The worker pool remains unchanged in this phase. The planned increase to three w
 ## Geometry mapping cache invalidation — 2026-11-29
 
 - Bumped the procedural surface algorithm identity from version 3 to version 4. The affine quadtree midpoint convention changes the world-direction sampled by existing child tile keys, so prior IndexedDB payloads must not be reused with the new geometry.
+
+
+## Persistent base sphere beneath geodesic surface pages — 2026-11-29
+
+Solid-body surface rendering now draws a continuous base-colour sphere before submitting geodesic surface tiles. The base sphere is scaled below the conservative minimum generated terrain height and writes depth; resident geodesic tiles are then rendered in front of it and replace its colour with generated albedo/normal/height/roughness/material data. Missing, delayed, or transitioning pages therefore reveal the planet-colour base instead of the cleared black scene background. If geodesic rendering is not ready, the normal full-size sphere fallback is still drawn.
+
+Heliocentric labels and planetary orbit opacity now use a quintic fade from 0.15 AU to full visibility at 0.2 AU. Satellite visibility thresholds are unchanged. Focused camera far clipping retains a 40 AU minimum scene range so Neptune's orbit and the primary star are not cut off; the unfocused map retains 100 AU. The focused near plane is allowed to move farther from the camera while remaining inside the camera-to-surface clearance, improving depth precision.
+
+Visual confirmation still requires a browser/GPU run on the target machine; CI verifies code, tests, build, and deployment but cannot confirm the rendered surface appearance.

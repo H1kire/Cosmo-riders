@@ -609,7 +609,7 @@ test('WebGPU geodesic startup reserves the twenty-face root cover before selecti
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const transitionBudget = Math.max(20, availablePageBudget - sourceCount)'));
- assert.ok(source.includes('maxTiles: transitionBudget'));
+ assert.ok(source.includes('maxTiles: selectionBudget'));
  assert.ok(source.includes('if (!topology.transition && this.pages.capacity < 40)'));
  assert.ok(source.includes('selection = { tiles: baseGeoTiles(), stats: selection.stats }'));
  assert.ok(source.includes('visibleSignature: roots.map(tile => tile.id.key).sort().join(\',\')'));

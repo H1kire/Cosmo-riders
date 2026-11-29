@@ -29,8 +29,10 @@ async function copyGraphicsDiagnostics(){
    const copied=document.execCommand('copy');temporary.remove();if(!copied)throw new Error('Clipboard API unavailable');
   }
   if(copyStatus)copyStatus.textContent='Графический лог скопирован';
+  const topButton=copyDiagnostics.find(button=>button.id==='graphics-copy-diagnostics-top');if(topButton)topButton.textContent='✓ Скопировано';
  }catch{
   if(copyStatus)copyStatus.textContent='Не удалось скопировать: разреши доступ к буферу обмена';
+  const topButton=copyDiagnostics.find(button=>button.id==='graphics-copy-diagnostics-top');if(topButton)topButton.textContent='! Ошибка';
  }
 }
 for(const button of copyDiagnostics)button.addEventListener('click',()=>{void copyGraphicsDiagnostics();});

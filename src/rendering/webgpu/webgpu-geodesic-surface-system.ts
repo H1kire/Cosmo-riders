@@ -81,6 +81,7 @@ export class WebGPUGeodesicSurfaceSystem {
   private readonly meshLastUsedAt = new Map<string, number>();
   private renderer: WebGPUGeodesicSurfaceRenderer | null = null;
   private rendererPromise: Promise<void> | null = null;
+  private rendererGeneration = 0;
   private rendererInitializationError: string | null = null;
   private disposed = false;
   private frameShadowOccluders = new Float32Array(32);
@@ -126,11 +127,17 @@ export class WebGPUGeodesicSurfaceSystem {
     try {
       if (!this.pages.ready) this.pages.initializeStep();
       if (this.pages.ready && !this.renderer && !this.rendererPromise) {
+        const generation=this.rendererGeneration;
         this.rendererPromise = WebGPUGeodesicSurfaceRenderer.create(this.device, this.pages, this.sampleCount)
-          .then(renderer => { if (this.disposed) renderer.dispose(); else this.renderer = renderer; })
+          .then(renderer => {
+            if (this.disposed || generation!==this.rendererGeneration) renderer.dispose();
+            else this.renderer = renderer;
+          })
           .catch(error => {
-            this.rendererInitializationError = error instanceof Error ? error.message : String(error);
-            this.rendererPromise = null;
+            if(generation===this.rendererGeneration){
+              this.rendererInitializationError = error instanceof Error ? error.message : String(error);
+              this.rendererPromise = null;
+            }
           });
       }
     } catch (error) {
@@ -138,6 +145,18 @@ export class WebGPUGeodesicSurfaceSystem {
       this.rendererInitializationError = error instanceof Error ? error.message : String(error);
       this.rendererPromise = null;
     }
+  }
+
+  /** Rebuilds only sample-count-dependent pipelines; generated pages and GPU page arrays stay resident. */
+  reconfigureSampleCount(sampleCount:1|4):void{
+    if(this.disposed||sampleCount===this.sampleCount)return;
+    this.sampleCount=sampleCount;
+    this.rendererGeneration++;
+    this.renderer?.dispose();
+    this.renderer=null;
+    this.rendererPromise=null;
+    this.rendererInitializationError=null;
+    this.initializeStep();
   }
 
   recordFrameError(error: unknown): void {
@@ -368,7 +387,7 @@ export class WebGPUGeodesicSurfaceSystem {
           sourceKeys.has(tile.id.key) ? 10_000 : 10 + tile.id.level
         )
           .then(mesh => {
-            if (!this.disposed && this.desiredMeshes.get(body.id)?.has(meshKey)) {
+            if (!this.disposed && this.renderer===renderer && this.desiredMeshes.get(body.id)?.has(meshKey)) {
             renderer.uploadMesh(mesh, meshKey);
           }
           })

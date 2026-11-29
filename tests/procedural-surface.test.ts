@@ -165,3 +165,27 @@ test('UV fallback and geodesic pages resolve the same deterministic body seed',a
  assert.ok(source.includes('seed:body.surfaceSeed??surfaceSeedForId(body.id)'));
  assert.ok(profile.includes('seed=body.surfaceSeed??stableSeed(body.id)'));
 });
+
+import { SURFACE_MATERIALS, SURFACE_PALETTES, paletteForProfile } from '../src/rendering/procedural-surface/surface-catalog.ts';
+test('expanded surface palette and material catalog covers planetary, atmospheric and exotic families',()=>{
+ assert.ok(SURFACE_PALETTES.length>=18);
+ assert.ok(SURFACE_MATERIALS.length>=28);
+ for(const category of ['mineral','volcanic','sand','ice','liquid','atmosphere','organic','exotic']){
+  assert.ok(SURFACE_MATERIALS.some(material=>material.category===category),category+' material family is missing');
+ }
+ const earth=createSurfaceProfile(bodies.earth),giant=createSurfaceProfile(bodies.jupiter),iceGiant=createSurfaceProfile(bodies.neptune);
+ assert.ok(paletteForProfile(earth).id.length>0);
+ assert.ok(paletteForProfile(giant).id.length>0);
+ assert.ok(paletteForProfile(iceGiant).id.length>0);
+ assert.equal(new Set(SURFACE_PALETTES.map(palette=>palette.id)).size,SURFACE_PALETTES.length);
+ assert.equal(new Set(SURFACE_MATERIALS.map(material=>material.id)).size,SURFACE_MATERIALS.length);
+});
+test('surface samples expose expanded material variants without non-finite channels',()=>{
+ const profiles=[createSurfaceProfile(bodies.earth),createSurfaceProfile(bodies.io),createSurfaceProfile(bodies.europa),createSurfaceProfile(bodies.titan),createSurfaceProfile(bodies.jupiter)];
+ for(const profile of profiles){
+  const sample=sampleSurface([.31,.72,-.44],profile);
+  assert.ok(sample.albedo.every(value=>Number.isFinite(value)&&value>=0&&value<=1));
+  assert.ok(Number.isFinite(sample.height)&&sample.height>=-.45&&sample.height<=.45);
+  assert.ok(SURFACE_MATERIALS.some(material=>material.id===sample.material)||['silicate-rock','iron-oxide','metal-rich-rock','basalt','sand','water','water-ice','volatile-ice','sulfur','hydrocarbon','cloud','lava'].includes(sample.material));
+ }
+});

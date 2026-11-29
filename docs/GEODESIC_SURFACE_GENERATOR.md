@@ -1,102 +1,292 @@
-# Geodesic Surface Generator
+# Geodesic Planet, Gas-Giant and Star Surface Generator
 
-## Status
+## Purpose and design rules
 
-The geodesic renderer is integrated into Solar3DView for Earth. It prepares the twenty icosahedron root meshes and their procedural surface pages through the shared module Worker pool, uploads them incrementally into five WebGL2 texture arrays, and draws them with indexed geometry. Until all twenty pages are ready—or whenever initialization fails—the existing UV sphere renderer remains active as a real fallback. HDR, atmosphere, clouds, rings, shadows and body rotation remain in the shared scene.
+The generator must create visually distinct celestial bodies across different star systems. Earth is one possible procedural outcome, not the template for every terrestrial planet. A new body is generated from a deterministic seed and a physical/environmental profile; it must not be a recolored copy of Earth.
 
-## Geodesic hierarchy
+The generator is responsible for surface appearance and geological fields. Atmospheric rendering, volumetric clouds, star lighting and post-processing remain renderer systems and must not be confused with solid surface materials.
 
-Planet → 20 icosahedron base faces → four children per face → recursive triangular patches.
+Core rules:
 
-icosphere.ts stores twelve normalized icosahedron vertices and twenty triangular faces. A tile is identified by a base-face index and a child path consisting of digits 0..3. Each subdivision normalizes edge midpoints onto the unit sphere and creates four child triangles.
+- Keep the geodesic icosphere topology, twenty root faces, tile gutters, deterministic direction-space sampling, worker generation and five-channel page contract intact.
+- Do not regress the currently working surface coverage, seam behavior, LOD transitions, cache/residency or loading behavior.
+- Every new procedural field must be evaluated in global normalized body-space directions, not tile-local UV space. Neighboring tiles must produce identical values at shared directions.
+- Generation must be deterministic for the same body seed, physical profile, algorithm version and tile coordinates.
+- Physical parameters influence the result, but artistic variation is allowed within explicitly defined plausible or fictional profile ranges.
+- Earth-like oceans, continents and vegetation are optional combinations, never universal defaults.
+- Do not claim scientific simulation where the system only uses visual heuristics.
 
-For triangle vertices A, B, C and barycentric coordinates (u, v), the spherical direction is:
+## Current architecture
 
- D(u,v) = normalize((1-u-v)A + uB + vC)
+Planet surface hierarchy:
 
-There is no global equirectangular UV map and no cube-face projection. Shared edge directions are evaluated from the same endpoint pair and agree geometrically.
+Planet → 20 icosahedron root faces → four children per face → recursive triangular patches.
 
+The geodesic topology uses twelve normalized icosahedron vertices and twenty triangular faces. A tile is identified by its root face and child path. Spherical directions are derived from barycentric coordinates over the root triangle. There is no global equirectangular UV projection or cube-face projection in the geodesic page path.
 
-## Geodesic topology and edge neighbors
+The active surface pipeline is:
 
-The base icosahedron now exposes its twelve indexed vertices, twenty indexed faces and a reciprocal face-edge adjacency table. An edge is identified by the unordered pair of original vertex indices; the table records the neighboring face, its local edge index (AB, BC or CA), and edge orientation. Construction validates that every one of the thirty undirected edges has exactly two incident faces.
+1. Celestial body data and optional explicit surface metadata.
+2. Deterministic surface profile construction.
+3. Worker request with body/profile/tile identity.
+4. Rust/WASM surface tile generation in the worker.
+5. Typed-array payload returned to the TypeScript worker client.
+6. CPU cache and bounded GPU page residency.
+7. WebGPU geodesic surface renderer samples the five page channels.
 
-For active patches, `tile-neighbors.ts` compares only tiles belonging to the same base face or to topologically adjacent base faces. It detects coincident great-circle edge intervals, including a fine edge contained in a coarser neighbor edge. Neighbor links are returned in both directions and preserve the local edge indices. This is a geometric interval query over the active leaf set, not a persistent O(1) edge-addressing structure; the current implementation still performs pairwise candidate comparisons within each adjacent face group.
+The TypeScript `surface-generator.ts` remains a reference/legacy generator and provides profile/sample helpers and cube-map utilities. The Rust core `crates/cosmo-core/src/surface.rs` is the active geodesic tile generator called by the worker. Changes to the generation contract must be kept consistent across the profile adapter, Rust generator, TypeScript reference where applicable, worker protocol, cache versioning and tests.
 
-## Extended triangular grid and gutter allocation
+## Five-channel page contract
 
-`buildTileDirections()` visits rows from `-g` through `n+g` and columns from `-g` through `n+g-row`. The exact vertex count is therefore:
+| Channel | Representation | Meaning |
+|---|---|---|
+| Albedo | RGBA8 | Base surface colour/material appearance |
+| Normal | RGB8 | Encoded normal derived from displaced geometry |
+| Height | Float32 | Physical elevation in metres |
+| Roughness | R8 | Micro-surface roughness |
+| Material ID | R8 | Stable material-family lookup identifier |
 
-```text
-(n + 2g + 1) * (n/2 + 2g + 1)
-```
+Height is converted from dimensionless procedural relief to metres using body radius and body-specific physical limits. Earth's existing asymmetric elevation range (−11 km to +9 km) must remain preserved. Other known bodies may have explicit bounds; unknown bodies use conservative radius-relative limits.
 
-The output allocation uses this derived count and verifies the final write offset. This is deliberately not the ordinary triangular-lattice count: the gutter loop includes rows and columns outside the original triangle. Tests exercise gutter widths 0, 1, 2, 3 and 8 and validate every written direction.
+Gas and ice giants are not solid terrain. Their generated pages represent atmospheric/cloud appearance, have no solid terrain displacement, and use the cloud/atmosphere material path.
 
-## Conservative planetary horizon culling\n\n`quadtree-selector.ts` now evaluates the maximum possible camera-direction dot product over the tile's spherical cap. For center angle \\(\\theta\\) and cap radius \\(\\alpha\\), the upper bound is 1 when \\(\\theta\\le\\alpha\\), otherwise \\(\\cos(\\theta-\\alpha)\\). A tile is rejected only when this upper bound is below \\(R/D\\), where \\(R\\) is body radius and \\(D\\) is camera distance from the body center. The test suite covers front/back, tangent, large caps, low/high altitude and camera positions at or inside the body.\n\n## Adaptive geodesic LOD
+## Generation profile
 
-`quadtree-selector.ts` evaluates each candidate patch in body-local coordinates. It estimates angular patch radius from the normalized triangle centroid, computes spherical sagitta error, projects that error using the viewport focal length and camera-to-patch distance, and applies a pixel-error threshold. It also performs conservative view-frustum and planetary-horizon rejection. A previous split-key set provides split/merge hysteresis; when the camera moves away, the recursive selection naturally returns parent leaves. Maximum depth and active leaf budget are explicit limits.
+The profile should describe physical inputs and procedural controls, not hard-code a finished image. Existing inputs include:
 
-`quadtree-balancer.ts` checks actual neighboring edge intervals and splits the coarse side until adjacent active leaves differ by at most one level, subject to maximum depth and tile budget. Diagnostics report checked neighbor pairs, split operations, maximum remaining level difference, violations, iterations and budget limitation. The present balancer recomputes the active neighbor map after each refinement pass; it is correct for the current bounded patch sets but is not yet an incremental per-edge update queue.
+- body identity and deterministic surface seed;
+- mass, mean radius and surface gravity;
+- temperature and pressure;
+- water, ice, iron, silicate, metal and volatile fractions;
+- hydrocarbon and sulfur fractions where available;
+- tectonic activity, volcanic activity, impact history/age, erosion and rotation;
+- mineral/volatile composition metadata.
 
-## Persistent per-planet active leaf state\n\n`geodesic-surface-runtime.ts` introduces independent CPU state per planet. It owns active leaves, visibility flags, priorities, current neighbor links and computed stitch masks. Split replaces a parent with its four children and applies 2:1 balancing; Merge requires all four active children and rejects a replacement that would violate 2:1. Visibility is stored separately and never removes leaves from the topology. Reconciliation accepts a complete desired leaf cover and validates that it is an antichain before balancing.\n\nThe runtime currently rebuilds the complete neighbor map after a mutation. Its statistics expose updated tile count, changed links, edge comparisons, recomputed masks, full rebuild count and elapsed CPU time. This is a persistent state manager, but it is **not yet an incremental edge-index implementation**; the counters deliberately make full rebuilds visible rather than presenting them as incremental work.\n\n## Stitching and indexed mesh construction
+The current profile system has explicit Solar System presets and coarse heuristics for unknown bodies. These are visual classification heuristics, not a complete thermodynamic, atmospheric, geochemical or climate model. Explicit body metadata takes precedence over inferred values.
 
-`tile-stitching.ts` defines three edge bits (AB=1, BC=2, CA=4) and caches all eight coarse-neighbor masks per even mesh resolution. For each mask it omits odd boundary samples on coarse-neighbor edges, then incrementally inserts every retained triangular-grid point into a planar triangulation. Points lying on an existing edge split all incident triangles, avoiding T-junctions. The algorithm preserves the complete triangular domain rather than collapsing boundary vertices into the interior.
+Future profile expansion should add normalized composition fractions, state/phase information and process parameters only when their meaning is clear. Do not infer that a gas is a solid surface material solely from its chemical name.
 
-`tile-mesh.ts` uses the resulting index template with normalized geodesic directions and physical positions `direction * radiusM`. Radius and positions are expressed in SI metres. Stitch templates are currently limited to even resolutions from 2 through 64 to bound one-time CPU work and are cached by resolution and mask.
+## 1. Palette system — planned expansion
 
-Automated tests validate all eight masks for in-range indices, positive winding, non-degenerate triangles, boundary parity, edge incidence counts and preservation of the full triangular area. They also validate outward winding and physical radius for generated sphere meshes.
+Palettes are reusable colour families, independent from the physical material identity and independent from terrain shape. Add a data-driven palette catalogue rather than scattering RGB constants throughout sampling functions.
 
-## Geological profiles
+Each palette definition should support:
 
-surface-profile.ts converts CelestialBody physical inputs into an immutable generation profile. It uses surfaceSeed when present and otherwise derives a deterministic seed from body ID. The profile carries mass, radius, calculated gravity, temperature, pressure, water/ice/iron/silicate/volatile fractions, tectonic and volcanic activity, erosion, age and rotation period.
+- stable palette ID and human-readable name;
+- target body families (rocky, desert, icy, volcanic, oceanic, gas/ice giant, stellar);
+- multiple colour ramps or stops, not just one base RGB value;
+- dominant, secondary, accent, shadow and highlight colours;
+- allowed saturation/value ranges and controlled contrast;
+- optional temperature, pressure, composition and illumination response;
+- deterministic per-body variation derived from the body seed;
+- blending rules and masks for transitions between materials.
 
-Known Solar System bodies have explicit starting presets. Unknown bodies are classified using coarse physical heuristics (density, radius, temperature, pressure and volatile fractions), with explicit body surface metadata taking precedence. These are procedural visual profiles, not a full geochemical or climate simulation.
+Palette families to support include, at minimum:
 
-## Geological tile generation
+- silicate/rock: charcoal, basalt grey, warm grey, ochre, copper, rust, red oxide, pale mineral, dark volcanic rock;
+- sand/desert: golden, cream, white, red, orange, copper, pink, purple, black/basaltic, salt-bright and mixed mineral sands;
+- ice/frost: clean blue-white, cyan, turquoise, pale blue, grey ice, dirty ice, ammonia/volatile ice and dark fractured ice;
+- ocean/liquid: deep navy, blue, cyan, turquoise, greenish, black hydrocarbon and other phase-appropriate liquid colours;
+- volcanic: dark crust, glowing orange/yellow/red lava, sulfur yellow, sulfur-orange, cooled basalt and glassy obsidian;
+- gas/ice giants: warm cream, ochre, amber, rust, rose, grey, cyan, blue, deep indigo and unusual but controlled atmospheric palettes;
+- stars: temperature/spectral-class colour response from blue-white through white/yellow to orange/red, with emission kept separate from surface albedo.
 
-surface-tile.ts evaluates a direction-space geological field. The current implementation includes deterministic spherical plate centers, plate identity and boundary distance, continental/oceanic elevation contrast, tectonic uplift and trench depression, erosion and gravity scaling, and distinct rocky, oceanic, desert, icy and volcanic material families.
+Saturation and contrast must be increased enough that planets do not look like flat, muddy or uniformly desaturated texture patches. This is not a global saturation multiplier applied blindly to every pixel: retain physically plausible dark regions, polar frost, shadows and subtle materials while making the palette itself richer and giving regions enough chromatic separation. Avoid clipping channels to pure white or pure primary colours.
 
-Jupiter, Saturn, Uranus and Neptune use dedicated zonal atmosphere fields. Atmospheric giants return zero solid height and a cloud material ID.
+Palette variation must be deterministic and bounded. Two bodies with similar physical profiles may still receive different palettes through seed-driven palette selection and controlled parameter variation. The seed must not override explicit user/body palette metadata.
 
-Each tile produces independent typed-array channels: RGBA8 albedo, RGB8 normal, Float32 height in metres (the dimensionless geological relief amplitude is converted using the body's physical mean radius), R8 roughness and R8 material ID. A square page is mapped to the complete triangle with the bijective interior mapping q = sqrt(x), u = q(1-y), v = qy; the inverse is x = (u+v)^2, y = v/(u+v), with the triangle apex handled as a single limiting point. Gutter texels continue the same parameterization outside the page and evaluate the same global direction-space field rather than clamping samples to the nearest point of the triangle. Height-derived normals use central differences in a local spherical tangent basis, so the normal field is evaluated from the same direction-space height function on every tile.
+## 2. Material catalogue — planned expansion
 
-## Worker pool and caches
+Materials describe what a region is made of or what phase it is in. They must remain separate from palettes: one material can have many palettes, and one palette can be used by multiple materials.
 
-surface-worker-pool.ts runs both triangular mesh construction and surface-page generation in module Workers. Both task kinds share one priority queue and one bounded pool; concurrency defaults to a conservative cap derived from navigator.hardwareConcurrency and is limited to four. Requests are keyed by a stable JSON serialization of the body identity, request seed, every physical/profile field, algorithm version, tile face/path/level, resolution and gutter. This avoids reusing a page after physical profile changes under the same seed. The serialized identity is intentionally retained rather than relying on a lossy short hash. Higher-priority queued work is scheduled first, duplicate pending tasks share one result, and the pending queue has a fixed upper bound. Mesh arrays and all five surface-page channels are returned with Transferable Objects. An unavailable Worker produces a controlled error; it does not run mesh or surface generation synchronously on the UI thread.
+### Mineral and rocky materials
 
-virtual-surface-manager.ts tracks request states and maintains a bounded CPU LRU cache. Its GPU page cache uses WebGL2 TEXTURE_2D_ARRAY resources and LRU layer reuse for albedo, normal, height, roughness and material ID. The five arrays are allocated one per frame; mesh-buffer creation and page uploads share a per-frame operation budget. Memory is bounded by the requested budget and MAX_ARRAY_TEXTURE_LAYERS. Visible layers are pinned for the draw and released afterward.
+- silicate rock, granite-like and feldspar-rich rock;
+- basalt, volcanic basalt, anorthosite, olivine/pyroxene-rich rock;
+- iron oxides (hematite/magnetite-like), metal-rich deposits;
+- carbon/graphite-rich deposits;
+- carbonate, sulfate, chloride and other salt deposits;
+- metallic and sulfide-rich regions.
 
-## Active renderer integration and remaining limits
+### Volcanic and magmatic materials
 
-The active Earth path now uses `GeodesicPlanetRenderer`. `setPlanetSurface()` only creates root-page records and submits mesh/page jobs; it does not synchronously build twenty meshes. CPU mesh construction runs in the same Worker pool as texture generation. The renderer creates a bounded number of GPU buffers and uploads a bounded number of texture pages per frame. The GPU texture arrays themselves are allocated incrementally, one array per frame.
+- molten lava flows and lava lakes;
+- cooled lava, basaltic crust and obsidian/glassy crust;
+- exposed magma only where the visual model intentionally represents an exposed molten reservoir or fissure;
+- magma/lava fissures, vents, calderas and glowing fracture networks;
+- sulfur and sulfur-dioxide frost/deposits;
+- cryovolcanic deposits and icy volcanic extrusions.
 
-The UV sphere path remains intact and is used while the geodesic renderer prepares, when the user selects UV, or after a geodesic failure. Failure diagnostics retain the reason and the pre-cleanup allocation snapshot while current GPU allocation counters correctly return to zero after resources are released.
+Magma is subsurface molten rock; lava is molten material exposed at the surface. They must not be treated as interchangeable material labels. Emissive glow belongs to a renderer/material effect and must not be baked into albedo as the only source of light.
 
-Quality presets use even stitch-compatible mesh resolutions: Low 32, Medium 48, High 64 and Ultra 64. The stitcher remains explicitly limited to even resolutions 2–64; Ultra no longer requests an unsupported 96. Each preset's GPU budget is checked against the minimum memory needed for twenty root pages.
+### Sand, dust and regolith
 
-The active renderer currently draws the twenty root faces. The adaptive selector, persistent active-leaf runtime, neighbor search and 2:1 balancer exist as CPU components but are not yet connected to the active renderer's draw list. The following are therefore still limitations:
+- yellow/golden, cream, white, red, orange, copper, pink, purple, black and dark mineral sand;
+- basaltic/regolith dust, iron-rich dust, salt flats and mixed mineral sediment;
+- dunes, ripples, wind streaks and yardang-like erosion forms as terrain/structure generators, not separate chemical materials.
 
-1. Adaptive quadtree refinement and merge are not yet driving the active Earth renderer; it currently draws the twenty root faces.
-2. UV and Geodesic paths now share the same deterministic body seed and body-local normalized direction convention, but their procedural material algorithms are still different. Exact pixel-for-pixel texture continuity when switching modes is not yet guaranteed.
-3. Paired cross-face seam tests cover index topology and direction continuity, but displaced GPU seam behavior and rendered texture filtering have not been visually verified.
-4. The active geodesic draw path has not been benchmarked in a browser on GTX 1650; no measured frame-time or VRAM telemetry is claimed.
-5. Context-loss recovery and asynchronous shader compilation are not yet implemented.
+### Ice and frozen volatiles
 
-## Подготовка GPU-страниц и атрибутов меша (аудит 2026-11-24)
+- water ice, dry ice (solid CO2), nitrogen ice, methane ice, ethane ice;
+- ammonia ice/hydrates, carbon-monoxide ice and mixed volatile frost where environmental conditions permit;
+- dirty/radiation-darkened ice, fractured ice, layered ice and high-albedo frost.
 
-- GeodesicTileMesh тепер формує радіальні нормалі та textureCoordinates для кожної вершини. UV обчислюються через обернене перетворення triangleToSquareUv, обернене до squareToTriangleBarycentric генератора сторінок.
-- SurfaceGpuPageCache враховує 13 байт на тексель для п'яти каналів (RGBA8, RGB8, R32F, R8, R8), встановлює UNPACK_ALIGNMENT=1 на час завантаження та відновлює попереднє значення навіть у разі помилки.
-- Додано pin, unpin та isPinned. LRU пропускає закріплені шари та повідомляє про вичерпання доступних шарів, якщо всі вони закріплені.
-- Runtime тепер розрізняє стан «видимість ще не задавалася» та явний порожній набір видимих листків.
+### Liquids and surface reservoirs
 
-Обмеження: mesh normals залишаються радіальними; фінальне освітлення використовує normal texture сторінки. Pin/unpin вже прив'язані до життєвого циклу кадру. Worker → CPU cache → GPU texture arrays → GLSL → drawElements pipeline підключений. Adaptive leaf runtime ще не керує активним draw list; точна процедурна ідентичність UV/Geodesic та візуальна перевірка швів залишаються незавершеними.
+- liquid water and brines;
+- liquid methane and ethane;
+- ammonia-water mixtures and other plausible cryogenic liquids;
+- hydrocarbon lakes and seas;
+- molten silicate lava and sulfur-rich melts.
 
+Liquid stability must be checked against the body's surface temperature and pressure range. Do not display liquid hydrogen, helium or another cryogen as a stable open surface ocean without a profile that supports the required extreme conditions. Such materials may be represented for theoretical/exotic bodies only with explicit conditions and clear fictional/scientific classification.
 
-## Procedural surface generator v2 — LOD detail and physical relief
+### Atmospheric gases and cloud condensates
 
-The geodesic surface generator now reveals additional deterministic microdetail as tile level increases. The microdetail field remains in global normalized direction space, so neighboring tiles evaluate the same field at the same direction; higher LOD levels add progressively finer octaves rather than changing the large-scale geological layout.
+Potential atmospheric constituents include molecular hydrogen (H2), helium (He), nitrogen (N2), oxygen (O2), carbon dioxide (CO2), carbon monoxide (CO), methane (CH4), ethane (C2H6), ammonia (NH3), water vapour (H2O), hydrogen sulfide (H2S), sulfur dioxide (SO2), phosphine (PH3), and trace hydrocarbons or photochemical haze compounds.
 
-Height values are treated as dimensionless geological relief and scaled into body-specific metre limits before storage. Known Solar System bodies have explicit relief bounds (including Earth's asymmetric ocean/ocean-floor range); unknown bodies use a conservative radius-relative bound. The same scaled height function is used for the stored Height channel and finite-difference normal generation. This removes the former oceanic-only alternate height sampler, which could produce normals inconsistent with the actual displacement.
+These are atmospheric composition inputs, not automatically solid surface materials. They influence cloud/haze colour, absorption, scattering, banding and condensate formation. Their visible colour is not determined by the pure gas name: it depends on pressure, temperature, phase, cloud particles, aerosols, optical depth, illumination and spectral response. For example, CO2 gas is not inherently a grey surface and molecular hydrogen is not inherently blue. Blue/cyan giant-planet appearance can arise from atmospheric absorption and scattering (including methane absorption), not from a simple blue hydrogen pigment.
 
-The TypeScript reference generator and the active Rust/WASM worker generator implement the same v2 field, LOD octave schedule, physical elevation scaling, albedo microvariation and roughness modulation. The profile algorithm version is incremented so cached pages generated by the previous field are not reused.
+Cloud condensates may include water, ammonia, ammonium hydrosulfide, methane and other phase-appropriate particles. Gas-giant bands, jets, vortices and storms are atmospheric field structures, not terrain height maps.
+
+### Organic and exotic materials
+
+- vegetation/biological cover where a body profile explicitly supports it;
+- microbial mats, dark organic deposits and tholin-like photochemical organics;
+- sulfur compounds, crystalline deposits, metallic crusts and unusual mineral mixtures;
+- fictional/exotic materials only through explicitly marked procedural presets, without presenting them as confirmed real-world surface substances.
+
+## 3. Terrain, biome and procedural variation catalogue — planned expansion
+
+Terrain generators define shape and spatial arrangement. Biome generators define regional combinations of materials, palette, moisture/volatile state and terrain. They must be composable rather than a single mutually exclusive planet class.
+
+### Biomes and broad regions
+
+- oceans, seas, lakes and coast/shore transitions;
+- forests, woodland, forest-steppe, grassland, plains and sparse vegetation;
+- deserts and semi-arid regions;
+- polar frost, glaciers and ice sheets;
+- volcanic provinces, lava plains and sulfurous regions;
+- rocky highlands, mineral plains and regolith-covered terrain;
+- mixed and transitional biomes with gradual boundaries.
+
+Vegetation must be optional and should not appear merely because a planet has liquid water. It requires an explicit life/biome profile or an artistic preset.
+
+### Terrain families
+
+- plains, basins, lowlands, plateaus and highlands;
+- rolling hills, ridges, mountain ranges, peaks, summits and deep valleys;
+- rocky hills, escarpments, cliffs, mesas and high mountain regions;
+- dunes, sand seas, wind-carved ridges and desert plains;
+- ice plains, ice ridges, fractured ice, ice mountains, crevasse fields and cryovolcanic domes;
+- volcanic cones, shield volcanoes, calderas, fissures, lava channels and lava plains;
+- tectonic rifts, trenches, folded terrain and uplifted plateaus.
+
+### Impact craters and giant impact structures
+
+Support a broad scale distribution:
+
+- small simple craters;
+- medium complex craters with rims, central peaks and ejecta;
+- large multi-ring basins;
+- overlapping and degraded crater fields;
+- very large impact basins whose diameter is defined as a fraction of the body's radius/circumference and can occupy a substantial visible portion of a planet.
+
+Crater dimensions must be specified in physical metres or normalized fractions of body radius, never arbitrary texture pixel sizes. Include rim uplift, bowl depth, central peak/ring structure, ejecta blanket, degradation/erosion and age-dependent visibility. Giant impacts may create basin-scale deformation and global/regional resurfacing, but should not be generated as an ordinary small crater scaled up without changing the structural model.
+
+### Height and geological process variation
+
+- broad low-frequency elevation fields;
+- regional relief and mountain belts;
+- local hills, ridges, valleys and fine detail;
+- tectonic uplift, rifting, trenches and fault-like fracture networks;
+- volcanic construction and resurfacing;
+- impact excavation, ejecta and basin deformation;
+- erosion, sediment transport, dune formation and weathering;
+- ice loading, flow, fracture, ridges and cryovolcanism;
+- layered deposits and material transitions.
+
+Mixing must happen through spatial masks and physically/artistically meaningful process weights. Avoid random independent noise layers that look like television static or produce incoherent terrain. Large-scale structure should remain recognizable as LOD increases; higher LOD adds detail without changing the macro layout.
+
+## Procedural composition model
+
+The target model is a composition of independent, deterministic layers:
+
+1. Body profile and environment constraints.
+2. Palette selection and bounded colour variation.
+3. Material composition and phase eligibility.
+4. Macro geological provinces and biome masks.
+5. Tectonic/volcanic/impact/erosion process fields.
+6. Terrain shape and physical height.
+7. Regional material transitions and deposits.
+8. Microdetail for albedo, roughness and normal.
+9. Optional emissive/material response metadata for renderer-side effects.
+
+Each layer has a stable seed offset or named sub-seed. A change to one family should not reshuffle unrelated fields. Every layer must be evaluated in global normalized direction space to preserve cross-tile continuity.
+
+## Gas giants and ice giants
+
+Gas giants and ice giants use atmospheric surface fields rather than solid terrain:
+
+- zonal bands and jet streams;
+- latitude-dependent cloud decks;
+- storms, vortices and turbulence;
+- cloud/haze colour influenced by atmospheric composition and temperature/pressure profile;
+- multiple cloud condensate layers where supported by the atmospheric renderer;
+- controlled palette variation between bodies, not only fixed Jupiter/Saturn/Uranus/Neptune colours.
+
+Their height channel remains zero for solid displacement. Atmospheric depth, cloud altitude, scattering and emissive/thermal effects belong to atmospheric/rendering systems.
+
+## Stars
+
+Stars are not rocky planets and must not use the terrestrial terrain generator. Their visual system should be a dedicated stellar surface/atmosphere model with:
+
+- spectral class and effective temperature;
+- temperature-driven photosphere palette;
+- granulation/convection patterns;
+- starspots and magnetic active regions;
+- faculae and limb darkening;
+- flares/prominence-like events as optional animated effects;
+- physically separated emitted radiance from albedo/material colour.
+
+The palette should cover blue/blue-white, white, yellow-white, yellow, orange and red stellar appearances, with appropriate spectral/temperature mapping. Compact objects and exotic stellar remnants require their own visual classes rather than being treated as ordinary photospheres.
+
+## Earth and known Solar System bodies
+
+Known bodies may use recognizable but not pixel-perfect procedural approximations. Earth should retain broad familiar structure (oceans, continents, polar ice and varied terrain) without reproducing the real-world elevation map 1:1. Other known bodies may use characteristic geological cues, but their deterministic seed and profile should still allow controlled variation.
+
+The goal is plausible resemblance and recognizable planetary character, not exact cartographic duplication.
+
+## Compatibility, determinism and cache versioning
+
+Any change to profile fields, palette selection, material IDs, sampling algorithms, height scaling or channel interpretation must:
+
+- update the generation/profile algorithm version;
+- update cache keys so stale pages cannot be reused;
+- keep TypeScript and Rust profile contracts aligned;
+- preserve stable material ID meanings or version the material lookup table;
+- add deterministic repeatability and channel-range tests;
+- add cross-tile shared-direction continuity tests;
+- validate finite heights, valid normals, roughness bounds and valid material IDs;
+- test all supported body classes and representative physical extremes.
+
+Do not invalidate caches for documentation-only changes.
+
+## Current implementation versus planned work
+
+The current implementation already has deterministic seeded profiles, broad body classes, a limited set of surface materials, procedural noise/tectonic/volcanic/impact fields, gas/ice-giant atmospheric banding, five output channels and physical height scaling.
+
+The expanded palette catalogue, full material catalogue, composable biome system, physically constrained liquid/phase selection, multi-scale giant impact structures and dedicated stellar surface generator are design targets documented here. They must not be described as implemented until code, tests and renderer integration exist.
+
+## Protected systems and non-goals
+
+This work must not silently replace or destabilize:
+
+- the twenty-face geodesic topology and its edge/gutter parameterization;
+- the current working surface coverage guard;
+- quadtree/LOD, stitching, morphing and crossfade behavior;
+- worker scheduling, progressive page uploads and loading progress;
+- CPU/GPU/IndexedDB cache residency and memory budgets;
+- WebGPU-only active renderer integration.
+
+No switch back to WebGL2 or UV/cube-map surface path as the final solution. Existing fallback/reference code may remain only where it is already required and documented.

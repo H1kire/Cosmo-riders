@@ -126,6 +126,15 @@ function isRenderSphereVisible(
   );
 }
 
+/** Builds the persistent base-colour sphere just below the lowest allowed generated relief. */
+export function createSurfaceCoverageModel(model:ArrayLike<number>,profile:SurfaceProfile):Float32Array{
+ const coverageModel=Float32Array.from(Array.from(model).slice(0,16));
+ const envelope=surfaceHeightEnvelope(profile),radiusM=Math.max(1,profile.meanRadiusM);
+ const coverageScale=Math.max(0.1,Math.min(0.99,1+envelope.minHeightM/radiusM-0.0001));
+ for(const index of [0,1,2,4,5,6,8,9,10])coverageModel[index]*=coverageScale;
+ return coverageModel;
+}
+
 const ZERO_SHADOW_OCCLUDERS = new Float32Array(32);
 const BUFFER_USAGE = { COPY_DST: 0x0008, INDEX: 0x0010, VERTEX: 0x0020, UNIFORM: 0x0040 };
 const TEXTURE_USAGE = { TEXTURE_BINDING: 0x0004, RENDER_ATTACHMENT: 0x0010 };
@@ -1181,6 +1190,10 @@ export class WebGPUBackend {
       };
       if (usesGeodesicSurface) {
         remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1);
+        // Draw the base-colour sphere FIRST, slightly below the minimum possible terrain.
+        // It writes depth; all generated geodesic tiles sit in front and paint over it.
+        // Any missing, delayed or transitioning tile reveals this sphere, never black.
+        drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!));
         let surfaceDrawn = false;
         try {
           surfaceDrawn = this.geodesicSystem?.drawBody(
@@ -1196,17 +1209,7 @@ export class WebGPUBackend {
           surfaceDrawn = false;
         }
         if (surfaceDrawn) {
-          // A shallow inner shell is a coverage safety net: geodesic terrain (whose
-          // configured relief is limited to <=0.3% of radius) writes nearer depth.
-          // The shell only passes depth where a surface patch leaves a real hole.
-          const coverageModel = Float32Array.from(Array.from(body.model).slice(0, 16));
-          const envelope=surfaceHeightEnvelope(body.surfaceProfile!);
-          const radiusM=Math.max(1,body.surfaceProfile!.meanRadiusM);
-          // Place the guard below the most negative generated terrain, not at a
-          // hard-coded percentage that can intersect the relief of small moons.
-          const coverageScale=Math.max(0.1,Math.min(0.99,1+envelope.minHeightM/radiusM-0.0001));
-          for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) coverageModel[index] *= coverageScale;
-          drawBodySphere(coverageModel);
+          // The pre-drawn base-colour sphere remains underneath the generated texture.
           continue;
         }
         // Same WebGPU scene sphere remains visible until geodesic pages/meshes are ready.

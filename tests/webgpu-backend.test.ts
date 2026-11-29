@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSphereGeometry, resolveSurfacePageAllocation } from '../src/rendering/webgpu/webgpu-backend.ts';
+import { createSphereGeometry, resolveSurfacePageAllocation, createSurfaceCoverageModel } from '../src/rendering/webgpu/webgpu-backend.ts';
 import { surfaceHeightEnvelope } from '../src/rendering/geodesic/surface-tile.ts';
 import { resolveMsaaSamples, resolveRenderScale, resolveUploadsPerFrame, createGraphicsSettings } from '../src/rendering/quality/quality-settings.ts';
 import { summarizeFrameTimes } from '../src/rendering/webgpu/webgpu-backend.ts';
@@ -59,10 +59,11 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(backend, /const levels: Array<\[number, number\]> = \[\[10, 14\], \[22, 30\], \[44, 60\], \[128, 192\]\]/);
   assert.match(backend, /const usesGeodesicSurface = Boolean\(body\.surfaceProfile/);
   assert.match(backend, /if \(usesGeodesicSurface\) \{/);
-  assert.match(backend, /const coverageModel = Float32Array\.from\(Array\.from\(body\.model\)\.slice\(0, 16\)\)/);
+  assert.match(backend, /createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\)/);
   assert.match(backend, /surfaceHeightEnvelope\(body\.surfaceProfile!\)/);
-  assert.match(backend, /coverageModel\[index\] \*= coverageScale/);
-  assert.match(backend, /if \(surfaceDrawn\) \{[\s\S]*?drawBodySphere\(coverageModel\);[\s\S]*?continue;/);
+  assert.match(backend, /coverageModel\[index\]\*=coverageScale/);
+  assert.match(backend, /drawBodySphere\(createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\)\);[\s\S]*?this\.geodesicSystem\?\.drawBody\(/);
+  assert.match(backend, /if \(surfaceDrawn\) \{[\s\S]*?continue;/);
   assert.match(backend, /depthWriteEnabled: true, depthCompare: 'less'/);
   assert.match(backend, /body\.lod/);
   assert.match(solar, /lod:level/);
@@ -254,6 +255,10 @@ test('coverage shell stays behind the generated relief envelope for large planet
  const earth=surfaceHeightEnvelope({...base,bodyId:'earth'});
  const phobos=surfaceHeightEnvelope({...base,bodyId:'phobos',meanRadiusM:11266});
  const earthScale=1+earth.minHeightM/base.meanRadiusM-.0001;
+ const model=new Float32Array([2,0,0,0,0,2,0,0,0,0,2,0,1,2,3,1]);
+ const coverage=createSurfaceCoverageModel(model,{...base,bodyId:'earth'});
+ assert.ok(coverage[0]<model[0]&&coverage[5]<model[5]&&coverage[10]<model[10]);
+ assert.deepEqual(Array.from(coverage.slice(12,16)),[1,2,3,1]);
  const phobosScale=1+phobos.minHeightM/11266-.0001;
  assert.ok(earthScale<1&&earthScale>0.99);
  assert.ok(phobosScale<0.56&&phobosScale>0.5);

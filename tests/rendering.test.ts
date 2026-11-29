@@ -281,8 +281,8 @@ test('orbit path resampling interpolates source vertices instead of duplicating 
 
 
 test('heliocentric labels and orbits fade in at the 0.2 AU system-map threshold',()=>{
- assert.equal(heliocentricVisibility(0.19),0);assert.ok(heliocentricVisibility(0.22)>0&&heliocentricVisibility(0.22)<1);
- assert.equal(heliocentricVisibility(0.2),0,'0.2 AU is the fade-in start, not full opacity');assert.equal(heliocentricVisibility(0.25),1,'the fade-in is complete beyond 0.24 AU');
+ assert.equal(heliocentricVisibility(0.15),0);assert.ok(heliocentricVisibility(0.175)>0&&heliocentricVisibility(0.175)<1);
+ assert.ok(heliocentricVisibility(0.19)>0&&heliocentricVisibility(0.19)<1);assert.equal(heliocentricVisibility(0.2),1,'all heliocentric labels and orbits are fully visible at 0.2 AU');
 });
 test('satellite detail fades in at 0.004 AU',()=>{
  assert.equal(satelliteDetailVisibility(0.0039),0);assert.ok(satelliteDetailVisibility(0.0044)>0&&satelliteDetailVisibility(0.0044)<1);assert.equal(satelliteDetailVisibility(0.004),0,'0.004 AU is the fade-in start, not full opacity');assert.equal(satelliteDetailVisibility(0.005),1,'satellite detail is fully visible beyond 0.0048 AU');

@@ -106,16 +106,15 @@ function loadGraphicsSettings():GraphicsSettings{
  }catch{return createGraphicsSettings('high');}
 }
 /** Обчислює ближню та дальню площини так, щоб близький рельєф не відсікався near plane. */
-export function calculateCameraClipPlanes(cameraRadiusAU:number,focusRadiusAU:number):readonly [number,number]{
+export function calculateCameraClipPlanes(cameraRadiusAU:number,focusRadiusAU:number,stellarDistanceAU=0):readonly [number,number]{
  const cameraRadius=Math.max(0,Number.isFinite(cameraRadiusAU)?cameraRadiusAU:0);
  const radius=Math.max(0,Number.isFinite(focusRadiusAU)?focusRadiusAU:0);
  if(radius<=0)return[Math.max(1e-10,cameraRadius*.01),100];
  const clearance=Math.max(0,cameraRadius-radius);
- const near=Math.max(1e-12,Math.min(cameraRadius*.01,clearance>0?clearance*.1:cameraRadius*.001));
- // A fixed 100 AU far plane wastes depth24plus precision when the camera is
- // focused on a planet or moon. Keep the local system in range while tightening
- // the depth interval by several orders of magnitude for close surface views.
- const far=radius>0?Math.max(0.05,cameraRadius*64,radius*4096):100;
+ const near=Math.max(1e-12,Math.min(cameraRadius*.05,clearance>0?clearance*.1:cameraRadius*.001));
+ // Keep Neptune's orbit and the primary star inside the frustum during close focus.
+ // This prevents a moving far-plane wall from cutting the orbital scene into a black edge.
+ const far=radius>0?Math.max(40,cameraRadius*64,radius*4096,Math.max(0,stellarDistanceAU)+0.01):100;
  return[near,far];
 }
 
@@ -521,7 +520,8 @@ export class Solar3DView{
   else{this.cameraOrigin=[0,0,0];this.target=[0,0,0];}
   const eye=[this.target[0]+this.distance*Math.cos(this.pitch)*Math.sin(this.yaw),this.target[1]+this.distance*Math.sin(this.pitch),this.target[2]+this.distance*Math.cos(this.pitch)*Math.cos(this.yaw)];
   const focusRadius=focus?focus.meanRadiusM/AU:0;
-  const [near,far]=calculateCameraClipPlanes(Math.hypot(...eye),focusRadius);
+  const stellarDistance=focusState?Math.hypot((sun.x-focusState.position.x)/AU-eye[0],(sun.z-focusState.position.z)/AU-eye[1],(sun.y-focusState.position.y)/AU-eye[2]):0;
+  const [near,far]=calculateCameraClipPlanes(Math.hypot(...eye),focusRadius,stellarDistance);
   const vp=multiply(createPerspectiveMatrix(Math.PI/3,w/h,near,far),lookAt(eye,this.target,[0,1,0]));
   this.projected=[];
   const webgpuBodies:WebGPUBodyDraw[]=[];this.webgpuOrbits=[];this.webgpuRings=[];
@@ -588,13 +588,13 @@ export class Solar3DView{
   const labelCandidates=this.projected.filter(([id,p])=>{
    const body=world.bodies.get(id);if(!body)return false;
    if(body.parentId===null||body.parentId===undefined)return true;
-   if(body.parentId==='sun')return p.viewDistance>=0.2;
+   if(body.parentId==='sun')return p.viewDistance>=0.15;
    return this.focusId===body.parentId&&p.viewDistance>=0.004;
   }).sort((a,b)=>Number(Boolean(world.bodies.get(b[0])?.parentId===null))-Number(Boolean(world.bodies.get(a[0])?.parentId===null))+(b[1].projectedRadius??0)-(a[1].projectedRadius??0));
   const occupied=[] as {left:number;top:number;right:number;bottom:number}[];
   const offsets=[[12,-13],[12,5],[-12,-13],[-12,5],[0,-23],[0,15]];
   const visibleLabels=new Set<string>();
-  for(const [id,p] of labelCandidates){const body=world.bodies.get(id);if(!body)continue;let node=this.labelNodes.get(id);if(!node){node=document.createElement('span');node.className='body-label';this.labels.append(node);this.labelNodes.set(id,node);}node.textContent=body.name;const width=Math.max(34,body.name.length*6.4),height=14;let chosen=null;for(const [dx,dy] of offsets){const left=p.x+dx-(dx<0?width:0),top=p.y+dy,rect={left:left-4,top:top-3,right:left+width+4,bottom:top+height+3};if(rect.left<4||rect.top<4||rect.right>w/dpr-4||rect.bottom>h/dpr-4)continue;if(occupied.every(other=>rect.right<other.left||rect.left>other.right||rect.bottom<other.top||rect.top>other.bottom)){chosen=[left,top];occupied.push(rect);break;}}const labelOpacity=body.parentId==='sun'?heliocentricVisibility(p.viewDistance):body.parentId?satelliteDetailVisibility(p.viewDistance):1;if(chosen&&labelOpacity>0.005){node.hidden=false;node.style.opacity=String(labelOpacity);node.style.transform='translate3d('+Math.round(chosen[0])+'px,'+Math.round(chosen[1])+'px,0)';visibleLabels.add(id);}else node.hidden=true;}
+  for(const [id,p] of labelCandidates){const body=world.bodies.get(id);if(!body)continue;let node=this.labelNodes.get(id);if(!node){node=document.createElement('span');node.className='body-label';this.labels.append(node);this.labelNodes.set(id,node);}node.textContent=body.name;const width=Math.max(34,body.name.length*6.4),height=14;let chosen=null;for(const [dx,dy] of offsets){const left=p.x+dx-(dx<0?width:0),top=p.y+dy,rect={left:left-4,top:top-3,right:left+width+4,bottom:top+height+3};if(rect.left<4||rect.top<4||rect.right>w/dpr-4||rect.bottom>h/dpr-4)continue;if(occupied.every(other=>rect.right<other.left||rect.left>other.right||rect.bottom<other.top||rect.top>other.bottom)){chosen=[left,top];occupied.push(rect);break;}}const labelOpacity=body.id==='sun'?1:body.parentId==='sun'?heliocentricVisibility(p.viewDistance):body.parentId?satelliteDetailVisibility(p.viewDistance):1;if(chosen&&labelOpacity>0.005){node.hidden=false;node.style.opacity=String(labelOpacity);node.style.transform='translate3d('+Math.round(chosen[0])+'px,'+Math.round(chosen[1])+'px,0)';visibleLabels.add(id);}else node.hidden=true;}
   for(const [id,node] of this.labelNodes)if(!visibleLabels.has(id))node.hidden=true;
   const sunScreen=this.project(vp,sunRenderPosition,w/dpr,h/dpr);
   let sunVisible=Boolean(sunScreen&&sunScreen.z>=0&&sunScreen.z<=1&&sunScreen.x>=0&&sunScreen.x<=w/dpr&&sunScreen.y>=0&&sunScreen.y<=h/dpr);

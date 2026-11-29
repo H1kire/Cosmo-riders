@@ -28,7 +28,9 @@ export function planetaryLabelOpacity(cameraDistance:number,bodyRadius:number):n
 /** Smoothly introduces heliocentric labels and orbits at the system-map distance. */
 export function heliocentricVisibility(distanceAU: number): number {
  if(!Number.isFinite(distanceAU))return 0;
- const t=Math.max(0,Math.min(1,(distanceAU-0.2)/0.04));return t*t*(3-2*t);
+ // Fade begins at 0.15 AU and reaches full opacity exactly at 0.2 AU.
+ const t=Math.max(0,Math.min(1,(distanceAU-0.15)/0.05));
+ return t*t*t*(t*(t*6-15)+10);
 }
 /** Satellite detail becomes available at 0.004 AU from the satellite. */
 export function satelliteDetailVisibility(distanceAU: number): number {

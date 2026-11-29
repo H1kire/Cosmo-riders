@@ -105,7 +105,8 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   let (varied_height,terrain_rough,terrain_mask)=terrain_variation(d,p,seed,height);
   height=varied_height;
   rough=clamp(rough*(1.0-terrain_mask*0.22)+terrain_rough*terrain_mask*0.22,0.0,1.0);
-  // Distinct procedural deposits are represented by stable appended material IDs.
+  // Stable material IDs: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice,
+  // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain.
   if p.sulfur_fraction>0.12 && fbm(d.scale(17.0),seed.wrapping_add(1901),3)>0.62 { material=11; }
   else if p.hydrocarbon_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && fbm(d.scale(9.0),seed.wrapping_add(1913),3)>0.58 { material=12; }
   else if p.ice_fraction>0.35 && p.temperature_k<180.0 && fbm(d.scale(22.0),seed.wrapping_add(1921),3)>0.68 { material=13; }
@@ -154,14 +155,15 @@ fn terrain_variation(d:Vec3,p:&SurfaceProfile,seed:u32,base_height:f64)->(f64,f6
  let crater=1.0-smooth(0.27,0.53,cells);
  let rim=smooth(0.43,0.66,cells)*(1.0-smooth(0.72,0.9,cells));
  let giant_field=fbm(d.scale(1.35),seed.wrapping_add(1861),5);
- let giant_basin=(1.0-smooth(0.34,0.56,giant_field))*p.age;
+ let giant_event=smooth(0.62,0.91,hash(37,41,43,seed));
+ let giant_basin=(1.0-smooth(0.34,0.56,giant_field))*giant_event*p.age;
  let dunes=fbm(Vec3::new(d.x*42.0,d.y*10.0,d.z*42.0),seed.wrapping_add(1877),3);
  let cracks=1.0-(fbm(d.scale(27.0),seed.wrapping_add(1889),4)-0.5).abs()*2.0;
  let activity=clamp(p.tectonic_activity,0.0,1.0);
  let volcanic=clamp(p.volcanic_activity,0.0,1.0);
  let relief=(macro_field-0.5)*0.035+(regional-0.5)*0.025
   +ridges*activity*0.045-crater*p.age*0.055+rim*p.age*0.022
-  -giant_basin*0.11+giant_basin*rim*0.025
+  -giant_basin*0.075+giant_basin*rim*0.035
   +(dunes-0.5)*0.018+cracks*activity*0.012+fine*0.006
   +volcanic*(1.0-smooth(0.55,0.82,regional))*0.035;
  let rough=clamp((dunes-0.5)*0.16+(cracks-0.5)*0.12+0.5,0.0,1.0);

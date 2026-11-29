@@ -96,4 +96,6 @@ export interface PlanetarySurfaceParameters {
   readonly impactAge?: number;
   readonly erosion?: number;
   readonly rotationFactor?: number;
+  /** Enables procedural vegetation only for explicitly life-bearing worlds. */
+  readonly lifeEnabled?: boolean;
 }

@@ -282,4 +282,23 @@ mod tests {
   }
   assert!(output.height.iter().any(|height|height.abs()>1.0));
  }
+
+ #[test]
+ fn expanded_material_ids_and_palette_output_are_deterministic_and_bounded(){
+  let mut volcanic=earth();volcanic.body_id="io".into();volcanic.kind="volcanic".into();volcanic.sulfur_fraction=0.42;volcanic.volcanic_activity=1.0;
+  let a=generate_tile(4,"",32,2,&volcanic).unwrap();
+  let b=generate_tile(4,"",32,2,&volcanic).unwrap();
+  assert_eq!(a.albedo,b.albedo);assert_eq!(a.material,b.material);assert_eq!(a.height,b.height);
+  assert!(a.material.iter().all(|id|*id<=16));
+  assert!(a.albedo.iter().all(|channel|*channel<=255));
+  assert!(a.roughness.iter().all(|value|*value<=255));
+ }
+ #[test]
+ fn gas_giant_palette_variation_keeps_surface_displacement_disabled(){
+  let mut giant=earth();giant.body_id="uranus".into();giant.kind="ice-giant".into();giant.temperature_k=76.0;giant.volatile_fraction=0.62;giant.hydrocarbon_fraction=0.16;
+  let tile=generate_tile(2,"",16,1,&giant).unwrap();
+  assert!(tile.height.iter().all(|height|height.abs()<1e-6));
+  assert!(tile.material.iter().all(|material|*material==10));
+  assert!(tile.albedo.chunks_exact(4).any(|rgba|rgba[2]>rgba[0]));
+ }
 }

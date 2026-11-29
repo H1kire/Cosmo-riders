@@ -290,3 +290,18 @@ This work must not silently replace or destabilize:
 - WebGPU-only active renderer integration.
 
 No switch back to WebGL2 or UV/cube-map surface path as the final solution. Existing fallback/reference code may remain only where it is already required and documented.
+
+
+## Implementation update — first graphics stage
+
+Implemented in the active generator/renderer:
+
+- A data-driven TypeScript catalogue now contains 20 named palette definitions covering rocky, desert, mineral, ice, ocean, volcanic, gas/ice-giant and stellar colour families.
+- The reference procedural sampler applies deterministic, bounded palette saturation/contrast and seeded material accents.
+- The active Rust/WASM geodesic tile generator now applies deterministic chromatic variation, coherent multi-scale terrain fields, crater/rim structures, rare seed-gated giant impact basins, dunes, fractures, volcanic deposits and phase-aware material variants.
+- Stable appended geodesic material IDs are: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice, 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain, 17 vegetation, 18 exposed magma and 19 cooled obsidian. Existing IDs 1–10 retain their previous meanings.
+- Vegetation is explicitly opt-in through `lifeEnabled`; water or an Earth-like temperature alone never creates forests. The Rust field defaults to false for older serialized profiles.
+- The WebGPU sphere shader now renders seeded stellar photosphere granulation, convective variation, starspots, faculae and limb darkening. The gas-giant shader palette has bounded saturation and seed-driven colour variation.
+- The geodesic profile algorithm version is now 5 so prior generated page data is not treated as output from the updated generator.
+
+Still intentionally not claimed as implemented: physically simulated atmospheric chemistry, real thermodynamic phase equilibria, volumetric magma reservoirs, full vegetation ecology, and photometrically calibrated stellar spectra. These remain visual/procedural approximations. The WebGPU renderer still requires runtime visual inspection on representative bodies.

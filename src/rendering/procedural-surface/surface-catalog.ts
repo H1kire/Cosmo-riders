@@ -75,7 +75,7 @@ export function paletteForProfile(profile:SurfaceGenerationProfile):SurfacePalet
 export function applySurfacePalette(color:readonly [number,number,number],profile:SurfaceGenerationProfile,material:SurfaceMaterial):[number,number,number]{
  const palette=paletteForProfile(profile),seed=stableSeed(profile.seed+':'+material),variation=((seed%1001)/1000-.5)*.12;
  const luma=color[0]*.2126+color[1]*.7152+color[2]*.0722;
- const ramp=profile.class==='gas-giant'||profile.class==='ice-giant'?.22:.12;
+ const ramp=(profile.class==='gas-giant'||profile.class==='ice-giant') ? .22 : .12;
  return color.map((channel,index)=>{
   const chroma=(channel-luma)*palette.saturation;
   const tint=(palette.base[index]-0.35)*ramp+variation*(index===0?1:index===1?.35:-.45);

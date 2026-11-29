@@ -491,8 +491,11 @@ export class WebGPUGeodesicSurfaceSystem {
     const idle = allKeys
       .filter(key => !desired.has(key))
       .sort((a, b) => (this.meshLastUsedAt.get(a) ?? 0) - (this.meshLastUsedAt.get(b) ?? 0));
-    const overBudget = Math.max(0, allKeys.length - 192);
-    const staleBefore = now - 1500;
+    // Camera reversals are common during planetary inspection. Keep a bounded
+    // mesh working set warm for eight seconds so turning back does not immediately
+    // rebuild thousands of vertices; visible meshes are never evicted here.
+    const overBudget = Math.max(0, allKeys.length - 384);
+    const staleBefore = now - 8000;
     let evicted = 0;
     for (const key of idle) {
       const lastUsed = this.meshLastUsedAt.get(key) ?? 0;

@@ -245,7 +245,8 @@ test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are 
   assert.ok(source.includes('createSurfaceCoverageModel(body.model,body.surfaceProfile!)'));
   assert.ok(source.includes('coverageModel[index]*=coverageScale'));
   assert.ok(source.includes('metrics.surfaceFallbackBodies++;'));
-  assert.ok(source.includes('drawBodySphere(body.model);'));
+  assert.ok(!source.includes('drawBodySphere(body.model);'));
+  assert.ok(source.includes('The already-drawn coverage sphere is the permanent full-body fallback.'));
   assert.ok(source.includes('pass.setPipeline(this.pipeline);'));
 });
 

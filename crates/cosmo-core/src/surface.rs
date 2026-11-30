@@ -239,6 +239,7 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
  atmospheric[0]=atmospheric[0]*(1.0-composition_blue*0.18)+composition_haze*0.035;
  atmospheric[1]=atmospheric[1]*(1.0-composition_haze*0.08)+composition_blue*0.045;
  atmospheric[2]=atmospheric[2]*(1.0-composition_blue*0.12)+composition_blue*0.075;
+ atmospheric=enrich_terrain_detail(atmospheric,d,p,10);
  atmospheric=enrich_palette(atmospheric,d,p,10);
  Sample{color:atmospheric,height:0.0,rough,material:10}
 }

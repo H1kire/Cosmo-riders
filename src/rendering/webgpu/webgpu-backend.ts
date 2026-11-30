@@ -1,8 +1,6 @@
 import { surfaceHeightEnvelope, type SurfaceProfile } from '../geodesic/surface-tile.ts';
 import { resolveBloomIterations } from './post-processing.ts';
 import { resolveMsaaSamples, resolveRenderScale } from '../quality/quality-settings.ts';
-import { WebGPUGeodesicSurfaceSystem, type WebGPUGeodesicSurfaceSettings } from './webgpu-geodesic-surface-system.ts';
-import type { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.ts';
 import { isSpherePotentiallyVisibleInFrustum } from '../geodesic/quadtree-selector.ts';
 import { WEBGPU_ATMOSPHERE_WGSL } from './atmosphere-scattering.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
@@ -734,12 +732,9 @@ export class WebGPUBackend {
   private recoveryPromise: Promise<boolean> | null = null;
   private readonly maxRecoveryAttempts = 3;
   private timestampGeneration = 0;
-  private geodesicSystem: WebGPUGeodesicSurfaceSystem | null = null;
-  private retainedSurfaceManager: VirtualSurfaceManager | null = null;
   private renderScale = 1;
   private sceneWidth = 1;
   private sceneHeight = 1;
-  private geodesicSettingsKey = '';
   private msaaSamples: 1 | 4 = 1;
   private msaaColorTexture: any = null;
   private timestampQuerySet: any = null;
@@ -750,7 +745,6 @@ export class WebGPUBackend {
   private gpuFrameMs: number | null = null;
   private gpuTimingError: string | null = null;
   private frameMetrics: Record<string, number | boolean | null> = {};
-  private previousUploadCount = 0;
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ready = this.initialize();
@@ -1104,16 +1098,13 @@ export class WebGPUBackend {
   get activeSceneSize(): readonly [number, number] { return [this.sceneWidth, this.sceneHeight]; }
   get activeMsaaSamples(): number { return this.msaaSamples; }
   get maxTextureArrayLayers(): number { return Number(this.device?.limits?.maxTextureArrayLayers ?? 0); }
-  get surfaceCacheDiagnostics() { return this.geodesicSystem?.getCacheDiagnostics() ?? null; }
+  get surfaceCacheDiagnostics() { return null; }
 
   private async reconfigureMsaa(requested: 1 | 4): Promise<void> {
     if (this.disposed || this.state !== 'ready') return;
     this.state = 'initializing';
-    // MSAA changes only require rebuilding render pipelines and targets. Keep the
-    // geodesic system alive so its GPU page arrays, CPU pages and worker pool survive.
-    this.disposeGpuResources(true);
+    this.disposeGpuResources();
     this.msaaSamples = requested;
-    this.geodesicSystem?.reconfigureSampleCount(requested);
     try {
       this.configure(this.renderScale);
       await this.createPipeline();
@@ -1125,7 +1116,6 @@ export class WebGPUBackend {
       if (requested === 4 && !this.disposed) {
         this.disposeGpuResources(true);
         this.msaaSamples = 1;
-        this.geodesicSystem?.reconfigureSampleCount(1);
         try {
           this.configure(this.renderScale);
           await this.createPipeline();
@@ -1138,7 +1128,6 @@ export class WebGPUBackend {
         }
       } else this.error = message;
       this.disposeGpuResources();
-      this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
       this.state = 'failed';
     }
   }
@@ -1372,14 +1361,12 @@ export class WebGPUBackend {
     }
     pass.end();
     const postPasses=this.encodePost(encoder,frame);metrics.postProcessingPasses=postPasses;metrics.renderPasses+=postPasses;
-    const uploads=Number(this.geodesicSystem?.getCacheDiagnostics().uploadCount??this.previousUploadCount);
-    metrics.surfaceUploadsPerFrame=Math.max(0,uploads-this.previousUploadCount);this.previousUploadCount=uploads;
     const slot=this.activeTimestampSlot,queryCount=this.timestampQueryCursor;
     if(slot&&this.timestampQuerySet&&queryCount>0){
       encoder.resolveQuerySet(this.timestampQuerySet,0,queryCount,slot.resolve,0);
       encoder.copyBufferToBuffer(slot.resolve,0,slot.readback,0,queryCount*8);slot.busy=true;
-      this.device.queue.submit([encoder.finish()]);this.geodesicSystem?.afterSubmit();this.readTimestampResults(slot,queryCount);
-    }else { this.device.queue.submit([encoder.finish()]);this.geodesicSystem?.afterSubmit(); }
+      this.device.queue.submit([encoder.finish()]);this.readTimestampResults(slot,queryCount);
+    }else { this.device.queue.submit([encoder.finish()]); }
     metrics.backendEncodeMs=performance.now()-frameStarted;this.frameMetrics=metrics;this.activeTimestampSlot=null;
   }
 
@@ -1398,9 +1385,6 @@ export class WebGPUBackend {
       const previousDevice = this.device;
       this.state = 'initializing';
       this.disposeTimestampResources();
-      // GPU arrays and meshes must be rebuilt for the new device, but generated CPU
-      // pages and the worker pool remain valid and are reused by the replacement system.
-      this.retainedSurfaceManager=this.geodesicSystem?.releaseManagerForRecovery()??this.retainedSurfaceManager;
       this.disposeGpuResources();
       previousDevice?.destroy?.();
       this.device = null;
@@ -1408,10 +1392,8 @@ export class WebGPUBackend {
       try {
         await this.initialize();
         const recovered=!this.disposed && this.isBackendReady();
-        if(!recovered){this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;}
         return recovered;
       } catch {
-        this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
         return false;
       } finally {
         this.recoveryPromise = null;
@@ -1420,10 +1402,7 @@ export class WebGPUBackend {
     return this.recoveryPromise;
   }
 
-  private disposeGpuResources(preserveGeodesicSurface = false): void {
-    if(!preserveGeodesicSurface){
-      this.geodesicSystem?.dispose(); this.geodesicSystem = null; this.geodesicSettingsKey = '';
-    }
+  private disposeGpuResources(): void {
     for (const resources of this.bodyResources.values()) resources.uniform.destroy();
     this.bodyResources.clear();
     for (const resources of this.orbitResources.values()) { resources.vertex.destroy(); resources.uniform.destroy(); }
@@ -1453,7 +1432,6 @@ export class WebGPUBackend {
     this.lifecycleGeneration++;
     this.disposeTimestampResources();
     this.disposeGpuResources();
-    this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
     this.device?.destroy();
     this.state = 'disposed';
   }

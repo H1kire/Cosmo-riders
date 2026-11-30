@@ -66,6 +66,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'Draw calls: '+(perf.drawCalls??0)+' · render passes: '+(perf.renderPasses??0)+' · post FX: '+(perf.postProcessingPasses??0),
   'Bodies: '+(perf.bodyCount??0)+' · surface: '+(perf.surfaceBodyCount??0)+' · atmosphere: '+(perf.atmosphereBodyCount??0)+' · clouds: '+(perf.cloudBodyCount??0)+' ('+(perf.cloudLayerCount??0)+' layers)',
   'Geodesic: '+(perf.visibleGeodesicTiles??0)+' visible tiles · '+(perf.geodesicDrawCalls??0)+' draw calls',
+  'LOD tile pipeline: selected '+(value.selectedGeodesicTiles??0)+' · GPU pages '+(value.targetResidentPages??0)+' · GPU meshes '+(value.targetResidentMeshes??0)+' · ready '+(value.targetReadyTiles??0)+' · pending '+(value.targetPendingTiles??0)+' · actually drawn '+(perf.visibleGeodesicTiles??0),
   'Surface fallback: '+(perf.surfaceFallbackBodies??0)+' base spheres · attempted '+(perf.surfaceBodiesAttempted??0)+' · out of range '+(perf.surfaceBodiesOutOfRange??0)+' · budget blocked '+(perf.surfaceBodiesBudgetBlocked??0),
   'Surface readiness: waiting source '+(perf.surfaceBodiesWaitingSource??0)+' · waiting target '+(perf.surfaceBodiesWaitingTarget??0)+' · waiting renderer '+(perf.surfaceBodiesWaitingRenderer??0)+' · missing pages/meshes '+(perf.surfaceMissingPageTiles??0)+'/'+(perf.surfaceMissingMeshTiles??0),
   'Topology audit: '+(topology.valid?'VALID':'INVALID / not ready')+' · bodies '+(topology.bodyCount??0)+' · invalid '+(topology.invalidBodies??0)+' · uncovered edges '+(topology.uncoveredEdges??0)+' · overcovered '+(topology.overcoveredEdges??0)+' · 2:1 violations '+(topology.balanceViolations??0)+' · transitions '+(topology.transitionBodies??0),
@@ -98,6 +99,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'Residency bodies: '+(residency.warmingBodies??0)+' warming · '+(residency.residentBodies??0)+' resident · '+(residency.graceBodies??0)+' grace · '+(residency.outOfRangeBodies??0)+' out of range',
   'Страницы: создано '+value.generatedPages+' · visible '+value.visiblePages+' · queued '+value.queuedPages+' · generating '+value.generatingPages+' · failed '+value.failedPages,
   'Worker: '+value.workerActive+'/'+value.workerCount+' активно · hardwareConcurrency '+(value.workerHardwareConcurrency??'—')+' · очередь '+value.workerQueued+' · перезапуски '+(value.workerRestarts??0),
+  'Surface page retries: '+(value.tileRetryAttempts??0)+' attempts · '+(value.tileRetrySuccesses??0)+' recovered,
   'Root prefetch: '+(value.rootPrefetchCompleted??0)+' обработано · '+(value.rootPrefetchPending??0)+' ожидает, по 20 граней на тело, одна за кадр, если диапазон активен',
   'Подготовка нового renderer: '+(value.pendingRendererState??'—'),
   'Ошибка новой конфигурации: '+(value.pendingRendererError??'нет'),
@@ -112,7 +114,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'Причина UV fallback: '+value.fallbackReason
  ];
  for(const body of (Array.isArray(topology.bodies)?topology.bodies:[]).slice(0,20)){
-  lines.push('Topology '+body.bodyId+': '+(body.valid?'valid':'INVALID')+' · tiles '+body.visibleTiles+'/'+body.activeTiles+' · neighbors '+body.neighborPairs+' · edge gaps '+body.uncoveredEdges+' · LOD Δ '+body.maxNeighborLevelDifference+' · face error '+(typeof body.faceCoverageError==='number'?body.faceCoverageError.toExponential(2):'—')+' · transition '+(body.transitionActive?'yes':'no'));
+  lines.push('Topology '+body.bodyId+': '+(body.valid?'valid':'INVALID')+' · selected '+(body.selectedTiles??body.activeTiles)+' · ready '+(body.targetReadyTiles??0)+' · drawn '+(body.drawnTiles??0)+' · pages '+(body.targetResidentPages??0)+' · meshes '+(body.targetResidentMeshes??0)+' · neighbors '+body.neighborPairs+' · edge gaps '+body.uncoveredEdges+' · LOD Δ '+body.maxNeighborLevelDifference+' · face error '+(typeof body.faceCoverageError==='number'?body.faceCoverageError.toExponential(2):'—')+' · transition '+(body.transitionActive?'yes':'no'));
  }
  diagnostics.textContent=lines.join('\n');
 });

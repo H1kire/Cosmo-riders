@@ -66,6 +66,20 @@ The current profile system has explicit Solar System presets and coarse heuristi
 
 Future profile expansion should add normalized composition fractions, state/phase information and process parameters only when their meaning is clear. Do not infer that a gas is a solid surface material solely from its chemical name.
 
+## Active derived geology controls — algorithm version 11
+
+The active geodesic generator now derives additional deterministic controls from the existing physical profile. They reuse existing profile fields and noise samples; they do not add new FBM evaluations per texel:
+
+- **Impact retention** — body age reduced by erosion and atmospheric weathering.
+- **Crustal complexity** — tectonic activity weighted by silicate and iron composition.
+- **Mineral diversity** — iron, sulfur, volatile and silicate fractions drive regional colour variation.
+- **Wind activity** — erosion weighted by atmospheric weathering and reduced by ice coverage; it controls dune relief and roughness.
+- **Cryovolcanic activity** — volcanic and tectonic activity weighted by ice and volatile content.
+
+The declared surface kind is authoritative for phase selection. A high bulk water fraction on an icy body must not route it into the liquid-ocean/continental biome: water ice belongs to the icy material family. Only profiles classified as `oceanic` use the liquid-ocean terrain branch.
+
+Pan has no modeled liquid surface ocean. Its profile is ice-dominated, and a dedicated global-direction equatorial ridge represents ring material accreted around its equator. The Moon's dedicated impact-weathering and detail path is intentionally kept unchanged by these additional controls.
+
 ## 1. Palette system — planned expansion
 
 Palettes are reusable colour families, independent from the physical material identity and independent from terrain shape. Add a data-driven palette catalogue rather than scattering RGB constants throughout sampling functions.

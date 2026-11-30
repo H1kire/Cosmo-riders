@@ -65,7 +65,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  // One world-space relief field at every LOD; varying octaves per tile creates parent/child edge cracks.
  let micro=fbm(d.scale(24.0),seed.wrapping_add(401),3);
  let mut height:f64;let mut color:[f64;3];let mut rough:f64;let mut material:u8;
- if p.kind=="oceanic"||p.water_fraction>0.45{
+ if p.kind=="oceanic"{
   let continental=smooth(-0.08,0.13,macro_n-0.48+plate.elevation+tectonic*0.09);let trench=boundary*boundary*p.tectonic_activity*0.11;let mountains=boundary.powf(0.7)*p.tectonic_activity*0.16;
   height=(macro_n-0.5)*0.18+(regional-0.5)*0.065+mountains-trench+volcanic*0.035;
   let land=[0.12+detail*0.12,0.22+detail*0.14,0.075+detail*0.05];let ocean=[0.006+regional*0.012,0.035+regional*0.035,0.12+regional*0.075];
@@ -75,20 +75,20 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   let crater_field=fbm(d.scale(7.5),seed.wrapping_add(163),5);
   let crater_basin=1.0-smooth(0.28,0.62,crater_field);let crater_rim=smooth(0.48,0.72,crater_field)*(1.0-smooth(0.76,0.94,crater_field));
   let ridge=1.0-(fbm(d.scale(38.0),seed.wrapping_add(173),4)*2.0-1.0).abs();
-  let cryovolcanic=fbm(d.scale(16.0),seed.wrapping_add(181),4)*p.volcanic_activity;
+  let cryovolcanic=fbm(d.scale(16.0),seed.wrapping_add(181),4)*(p.volcanic_activity+cryovolcanic_activity*0.2);
   let ice=clamp(p.ice_fraction,0.0,1.0);let rock=clamp(p.silicate_fraction*0.72+p.iron_fraction*0.55,0.0,1.0);
-  height=(macro_n-0.5)*(0.045+rock*0.05)+fracture*p.tectonic_activity*0.045+ridge*p.tectonic_activity*0.035
-   -crater_basin*p.age*0.055+crater_rim*p.age*0.018+cryovolcanic*0.04;
+  height=(macro_n-0.5)*(0.045+rock*0.05)+fracture*crustal_complexity*0.045+ridge*crustal_complexity*0.035
+   -crater_basin*impact_retention*0.055+crater_rim*impact_retention*0.018+cryovolcanic*0.04;
   let ice_tone=0.24+ice*0.48+detail*0.1;
   color=[ice_tone*(0.78+rock*0.22),ice_tone*(0.9-rock*0.18),ice_tone*(1.02-rock*0.3)];
   color=color.map(|value|value*(1.0-rock*0.38)+0.085*rock);
   color[0]=color[0]+(0.075-0.085)*rock;
   color[2]=color[2]+(0.095-0.085)*rock;
-  let fracture_shade=clamp(fracture*p.tectonic_activity*0.42,0.0,1.0);
+  let fracture_shade=clamp(fracture*crustal_complexity*0.42,0.0,1.0);
   color=color.map(|value|value*(1.0-fracture_shade*0.3)+0.035*fracture_shade);
   let cryo_blend=clamp(cryovolcanic*0.16,0.0,1.0);
   color=[color[0]+(0.72-color[0])*cryo_blend,color[1]+(0.82-color[1])*cryo_blend,color[2]+(0.94-color[2])*cryo_blend];
-  rough=clamp(0.24+(1.0-ice)*0.58+p.age*0.08,0.0,1.0);material=4;
+  rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04,0.0,1.0);material=4;
  }else if p.kind=="volcanic"{
   let lava_frequency=if io_like_volcanism{7.0}else{13.0};
   let lava=smooth(0.62,0.86,fbm(d.scale(lava_frequency),seed.wrapping_add(181),5)+volcanic*0.4);let sulfur=clamp(p.sulfur_fraction*1.4,0.0,1.0);
@@ -97,12 +97,12 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  }else{
   let mountains=(1.0-(fbm(d.scale(8.0),seed.wrapping_add(211),5)-0.5).abs()*2.0).powi(2);
   let crater=1.0-smooth(0.18,0.42,fbm(d.scale(9.0),seed.wrapping_add(223),4));
-  height=(macro_n-0.5)*0.13+mountains*p.tectonic_activity*0.16-crater*p.age*(0.075-0.018*atmospheric_weathering)+volcanic*0.035;
+  height=(macro_n-0.5)*0.13+mountains*crustal_complexity*0.16-crater*impact_retention*(0.075-0.018*atmospheric_weathering)+volcanic*0.035;
   let oxide=clamp(p.iron_fraction*0.75+detail*0.2,0.0,1.0);let hydration=clamp(p.water_fraction*0.16+p.volatile_fraction*0.12,0.0,1.0);
   color=[0.22+oxide*0.35+regional*0.08+hydration*0.035,0.19+oxide*0.12+detail*0.05+hydration*0.045,0.16+detail*0.04+hydration*0.055];
   rough=clamp(0.82-atmospheric_weathering*0.18,0.0,1.0);material=1;
  }
- if p.kind=="desert"{let dune=fbm(Vec3::new(d.x*55.0,d.y*13.0,d.z*55.0),seed.wrapping_add(241),3);height+=(dune-0.5)*0.055;color=[0.48+dune*0.2,0.27+dune*0.13,0.12+dune*0.07];rough=0.94;material=6;}
+ if p.kind=="desert"{let dune=fbm(Vec3::new(d.x*55.0,d.y*13.0,d.z*55.0),seed.wrapping_add(241),3);height+=(dune-0.5)*(0.04+wind_activity*0.06);color=[0.48+dune*(0.16+wind_activity*0.08),0.27+dune*(0.11+wind_activity*0.04),0.12+dune*0.07];rough=clamp(0.90+wind_activity*0.1,0.0,1.0);material=6;}
  if p.kind!="gas-giant"&&p.kind!="ice-giant"&&frost>0.02{
   color=[color[0]+(0.84-color[0])*frost,color[1]+(0.9-color[1])*frost,color[2]+(0.96-color[2])*frost];
   height*=1.0-frost*0.3;rough=rough*(1.0-frost)+0.32*frost;material=4;
@@ -182,6 +182,22 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   let aged_patina=clamp(terrain_mask*p.age*0.16,0.0,1.0);
   let aged_tone=if p.kind=="icy"{[0.035,0.045,0.06]}else if p.kind=="volcanic"{[0.04,0.018,0.008]}else{[0.035,0.024,0.016]};
   color=[0,1,2].map(|index|clamp(color[index]*(1.0-aged_patina*0.18)+aged_tone[index]*aged_patina,0.0,1.0));
+ }
+ if p.body_id!="moon"&&mineral_diversity>0.0{
+  let mineral_tone=(material_province-0.5)*mineral_diversity*0.10;
+  color=[clamp(color[0]+mineral_tone*0.85,0.0,1.0),clamp(color[1]+mineral_tone*0.35,0.0,1.0),clamp(color[2]-mineral_tone*0.25,0.0,1.0)];
+  rough=clamp(rough+wind_activity*0.035,0.0,1.0);
+ }
+ // Pan's broad equatorial ice-and-dust ridge is formed by ring accretion.
+ if p.body_id=="pan"{
+  let ridge=(-((d.y/0.11).powi(2))).exp();
+  let ring_dust=(-(((d.y.abs()-0.19)/0.055).powi(2))).exp();
+  height+=ridge*0.55-ring_dust*0.025;
+  let ridge_blend=clamp(ridge*0.34,0.0,1.0);
+  color=[color[0]+(0.68-color[0])*ridge_blend,color[1]+(0.59-color[1])*ridge_blend,color[2]+(0.47-color[2])*ridge_blend];
+  color=color.map(|value|clamp(value*(1.0-ring_dust*0.06),0.0,1.0));
+  rough=clamp(rough+ridge*0.04,0.0,1.0);
+  material=4;
  }
  color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}
@@ -270,7 +286,7 @@ fn height_limits(p:&SurfaceProfile)->(f64,f64){
   "earth"=>(11000.0,9000.0),"mars"=>(22000.0,22000.0),"moon"=>(11000.0,11000.0),
   "mercury"=>(10000.0,10000.0),"venus"=>(12000.0,12000.0),"io"=>(17000.0,17000.0),
   "europa"=>(3000.0,3000.0),"ganymede"=>(10000.0,10000.0),"callisto"=>(10000.0,10000.0),
-  "titan"=>(5000.0,5000.0),"triton"=>(2000.0,2000.0),"phobos"=>(5000.0,5000.0),"deimos"=>(3000.0,3000.0),
+  "titan"=>(5000.0,5000.0),"triton"=>(2000.0,2000.0),"phobos"=>(5000.0,5000.0),"deimos"=>(3000.0,3000.0),"pan"=>(1800.0,1800.0),
   _=>{let generic=(p.mean_radius_m*0.003).max(10.0).min(50000.0);(generic,generic)}
  }
 }

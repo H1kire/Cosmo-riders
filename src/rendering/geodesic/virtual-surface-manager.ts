@@ -1,10 +1,27 @@
 import { surfaceTileKey, type SurfaceTileData, type SurfaceTileRequest } from './surface-tile.ts';
-import { SurfaceTileWorkerPool } from './surface-worker-pool.ts';
+import { SurfaceTileWorkerPool, SurfaceWorkerTaskError } from './surface-worker-pool.ts';
 import { IndexedDbSurfaceTileStore, type SurfaceTileStore } from './surface-tile-store.ts';
 
 export type SurfaceTileState='Unrequested'|'Queued'|'Generating'|'CPU Ready'|'Upload Pending'|'GPU Ready'|'Visible'|'Evicted'|'Failed';
-export interface SurfaceTileStatus { readonly key:string; state:SurfaceTileState; error?:string; lastUsed:number; priority:number; }
+export interface SurfaceTileStatus { readonly key:string; state:SurfaceTileState; error?:string; lastUsed:number; priority:number; retryAttempts?:number; }
 interface CpuEntry { tile:SurfaceTileData; bytes:number; used:number; }
+
+
+const TILE_GENERATION_MAX_RETRIES=2;
+function retryableTileFailure(error:unknown):boolean{
+ if(error instanceof DOMException&&error.name==='AbortError')return false;
+ if(!(error instanceof SurfaceWorkerTaskError))return false;
+ if(error.phase==='runtime'||error.phase==='startup')return true;
+ return /queue reached|postMessage failed|returned no data|invalid task response|could not be deserialized/i.test(error.message);
+}
+function retryDelay(ms:number,signal:AbortSignal):Promise<void>{
+ if(signal.aborted)return Promise.reject(new DOMException('Surface retry aborted.','AbortError'));
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
+  const abort=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort);reject(new DOMException('Surface retry aborted.','AbortError'));};
+  signal.addEventListener('abort',abort,{once:true});
+ });
+}
 
 /** Керує станами тайлів та обмеженим CPU LRU-кешем. */
 export class VirtualSurfaceManager {
@@ -23,6 +40,7 @@ export class VirtualSurfaceManager {
  private cpuHitsValue=0; private persistentHitsValue=0; private generatedPagesValue=0;
  private persistentWritesValue=0; private persistentErrorsValue=0;
  private lastMeshGenerationMsValue=0; private lastSurfaceGenerationMsValue=0;
+ private tileRetryAttemptsValue=0; private tileRetrySuccessesValue=0;
 
  constructor(options:{cpuBudgetBytes?:number;workerCount?:number;pool?:SurfaceTileWorkerPool;store?:SurfaceTileStore}={}){
   this.cpuBudgetBytes=Math.max(1,options.cpuBudgetBytes??1024*1024*1024);
@@ -105,10 +123,25 @@ export class VirtualSurfaceManager {
      this.persistentHitsValue++;this.remember(stored);state.state='CPU Ready';return stored;
     }
     const combinedSignal=signal?AbortSignal.any([this.abortController.signal,signal]):this.abortController.signal;
-    state.state='Generating';
-    const tile=await this.pool.request(request,priority,combinedSignal);
+    let tile:SurfaceTileData|undefined;
+    for(let attempt=0;attempt<=TILE_GENERATION_MAX_RETRIES;attempt++){
+     state.state=attempt===0?'Generating':'Queued';
+     try{
+      tile=await this.pool.request(request,priority,combinedSignal);
+      if(attempt>0)this.tileRetrySuccessesValue++;
+      break;
+     }catch(error){
+      if(attempt>=TILE_GENERATION_MAX_RETRIES||!retryableTileFailure(error))throw error;
+      state.retryAttempts=(state.retryAttempts??0)+1;
+      this.tileRetryAttemptsValue++;
+      state.error=error instanceof Error?error.message:String(error);
+      await retryDelay(40*(2**attempt),combinedSignal);
+     }
+    }
+    if(!tile)throw new Error('Surface worker completed without a tile payload.');
     if(this.disposed)throw new DOMException('Surface manager is disposed.','AbortError');
     this.generatedPagesValue++;this.lastSurfaceGenerationMsValue=tile.generationMs;
+    state.error=undefined;
     // Start durable storage before allowing this page to be selected for CPU LRU eviction.
     this.pendingPersistKeys.add(key);
     this.remember(tile);state.state='CPU Ready';
@@ -153,12 +186,15 @@ export class VirtualSurfaceManager {
  get cpuCacheHits():number{return this.cpuHitsValue;}
  get persistentCacheHits():number{return this.persistentHitsValue;}
  get generatedPages():number{return this.generatedPagesValue;}
+ get tileRetryAttempts():number{return this.tileRetryAttemptsValue;}
+ get tileRetrySuccesses():number{return this.tileRetrySuccessesValue;}
  get persistentWrites():number{return this.persistentWritesValue;}
  get persistentErrors():number{return this.persistentErrorsValue;}
  get persistencePendingWrites():number{return this.pendingWrites.size;}
  get persistenceAvailable():boolean{return this.store.available;}
  get residencyDiagnostics(){return{
   cpuHits:this.cpuHitsValue,persistentHits:this.persistentHitsValue,generatedPages:this.generatedPagesValue,
+  tileRetryAttempts:this.tileRetryAttemptsValue,tileRetrySuccesses:this.tileRetrySuccessesValue,
   persistentWrites:this.persistentWritesValue,persistentErrors:this.persistentErrorsValue,
   persistencePendingWrites:this.pendingWrites.size,cpuPinnedPages:this.pinnedCpuKeys.size,persistenceAvailable:this.store.available,store:this.store.diagnostics
  };}

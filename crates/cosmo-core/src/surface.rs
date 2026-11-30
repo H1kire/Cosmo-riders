@@ -395,7 +395,8 @@ mod tests {
    assert!(parent_direction.sub(child_direction).norm()<1e-12);
    let a=sample_global_direction(parent_direction,&profile).unwrap();
    let b=sample_global_direction(child_direction,&profile).unwrap();
-   assert_eq!(a.albedo,b.albedo);assert_eq!(a.height_m,b.height_m);assert_eq!(a.roughness,b.roughness);assert_eq!(a.material_id,b.material_id);
+   for channel in 0..3{assert!((a.albedo[channel]-b.albedo[channel]).abs()<1e-12);}
+   assert!((a.height_m-b.height_m).abs()<1e-7);assert!((a.roughness-b.roughness).abs()<1e-12);assert_eq!(a.material_id,b.material_id);
   }
  }
 

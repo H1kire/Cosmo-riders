@@ -570,6 +570,8 @@ export class WebGPUGeodesicSurfaceSystem {
       cpuCacheBudgetBytes: this.manager.cpuBudgetBytes,
       cpuCachePages: this.manager.cacheSize,
       generatedPages: this.manager.generatedPages,
+      tileRetryAttempts:this.manager.tileRetryAttempts,
+      tileRetrySuccesses:this.manager.tileRetrySuccesses,
       cpuCacheHits: this.manager.cpuCacheHits,
       persistentCacheHits: this.manager.persistentCacheHits,
       persistentWrites: this.manager.persistentWrites,

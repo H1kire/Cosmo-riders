@@ -12,20 +12,6 @@ import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
  * body transforms are supplied by Solar3DView so physics remains single-source.
  * It intentionally does not wrap or call WebGL.
  */
-/** Computes a shared VT allocation that can hold all visible solid-body root faces plus a bounded LOD reserve. */
-export function resolveSurfacePageAllocation(pageResolution:number,solidBodyCount:number,maxArrayLayers:number,minimumBudgetBytes=0){
- const resolution=Number.isFinite(pageResolution)?Math.max(8,Math.floor(pageResolution)):128;
- const bodies=Number.isFinite(solidBodyCount)?Math.max(0,Math.floor(solidBodyCount)):0;
- const layers=Number.isFinite(maxArrayLayers)?Math.max(1,Math.min(1024,Math.floor(maxArrayLayers))):256;
- const pageSize=resolution+4;
- // Keep a meaningful shared detail pool even when many bodies exist.
- // The root-face reserve protects every visible body; this extra pool serves LOD refinement.
- const detailReserve=Math.min(128,Math.max(96,bodies*8));
- const maxPages=Math.min(layers,Math.max(20,bodies*20+detailReserve));
- const gpuBudgetBytes=Math.max(Number.isFinite(minimumBudgetBytes)?Math.max(0,minimumBudgetBytes):0,pageSize*pageSize*14*maxPages);
- return{maxPages,gpuBudgetBytes,requiredRootPages:bodies*20,pageBytes:pageSize*pageSize*14};
-}
-
 /** Підсумовує обмежене ковзне вікно часу кадру. */
 export function summarizeFrameTimes(samples: readonly number[]) {
   const valid=samples.filter(value=>Number.isFinite(value)&&value>=0).slice().sort((a,b)=>a-b);
@@ -1235,7 +1221,6 @@ export class WebGPUBackend {
         drawBodySphere(body.model, false);
         metrics.proceduralSurfaceBodies++;
         continue;
-      }
       }
     }
     pass.setPipeline(this.effectPipeline);

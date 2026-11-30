@@ -107,8 +107,17 @@ export function selectVisibleGeodesicTiles(
  if(!Number.isFinite(planetRadiusM)||planetRadiusM<=0)throw new RangeError('Planet radius must be positive metres.');
  return tiles.filter(tile=>{
   const geometry=tileGeometry(tile);
+  const tileOffset:Vec3=[
+   geometry.center[0]*planetRadiusM-camera.positionM[0],
+   geometry.center[1]*planetRadiusM-camera.positionM[1],
+   geometry.center[2]*planetRadiusM-camera.positionM[2]
+  ];
+  const distanceToTile=Math.hypot(...tileOffset);
+  const projectedRadius=distanceToTile>1e-6
+   ?Math.asin(Math.min(1,planetRadiusM*Math.sin(geometry.angularRadius)/distanceToTile))
+   :Math.PI;
   return isAngularCapPotentiallyVisibleInFrustum(
-   geometry.center,geometry.angularRadius,camera.forward,
+   normalize(tileOffset),projectedRadius,camera.forward,
    camera.verticalFovRadians,camera.viewportWidthPx,camera.viewportHeightPx
   )&&isTilePotentiallyVisibleFromHorizon(
    geometry.center,geometry.angularRadius,camera.positionM,planetRadiusM

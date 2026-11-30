@@ -1,5 +1,5 @@
 import { GeodesicSurfaceRuntime, type GeodesicTileState } from '../geodesic/geodesic-surface-runtime.ts';
-import { selectGeodesicLod, type GeodesicLodStats } from '../geodesic/quadtree-selector.ts';
+import { selectGeodesicLod, selectVisibleGeodesicTiles, type GeodesicLodStats } from '../geodesic/quadtree-selector.ts';
 import { baseGeoTiles, type GeoTile, type Vec3 } from '../geodesic/icosphere.ts';
 import { createProgressiveRefinementGroups } from '../geodesic/progressive-lod-transition.ts';
 import { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.ts';
@@ -287,13 +287,21 @@ export class WebGPUGeodesicSurfaceSystem {
     const bodyMorph = Math.min(1, Math.max(0, (clockNow() - bodyMorphStart) / 280));
     const topology = this.topologyFor(body.id);
     this.active.add(body.id);
-    // Спільний GPU page cache обслуговує всі планети: бюджет цього тіла
-    // рахується після сторінок, уже закріплених більш пріоритетними тілами.
+    const lodCamera = {
+      positionM: localCamera, forward: localForward, verticalFovRadians,
+      viewportWidthPx, viewportHeightPx
+    };
+    // Only the front-facing root pages need GPU layers. The complete 20-face
+    // topology remains intact; the permanent coverage sphere fills the hidden side.
+    const visibleRootCount = Math.max(1, selectVisibleGeodesicTiles(
+      baseGeoTiles(), lodCamera, profile.meanRadiusM
+    ).length);
+    // Shared page budget reserves the actual visible root footprint for later bodies.
     const occupiedPageBudget = Math.max(this.pages.pinnedPages, this.frameReservedPageCount);
     const availablePageBudget = resolveAvailableSurfacePageBudget(
-      this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20
+      this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, visibleRootCount
     );
-    if (availablePageBudget < 20) { this.frameBodiesBudgetBlocked++; return false; }
+    if (availablePageBudget < visibleRootCount) { this.frameBodiesBudgetBlocked++; return false; }
     // Root-page prefetch and visible geodesic LOD share the same physical range.
     if (residency.warm) runtime.setRootCpuResidencyPinned(true);
     if (residency.shouldPrefetchRoots) runtime.prefetchRootTiles(1);
@@ -317,7 +325,11 @@ export class WebGPUGeodesicSurfaceSystem {
     // Keep the existing cover as a floor while other bodies compete for pages.
     // This prevents a resident 560-tile body from collapsing when cache pins vary.
     const currentTileCount = topology.lastSelection?.tiles.length ?? 20;
-    const rawSelectionBudget = Math.max(20, Math.min(560, availablePageBudget));
+    // LOD topology is a complete sphere, while only a camera-visible fraction
+    // needs GPU pages. Scale the full-cover leaf budget by the visible root ratio.
+    const visibleRatio = Math.max(1 / 20, visibleRootCount / 20);
+    const rawSelectionBudget = Math.max(20, Math.min(560, this.pages.capacity,
+      Math.floor(availablePageBudget / visibleRatio)));
     const budgetCeiling = 20 + 3 * Math.floor((rawSelectionBudget - 20) / 3);
     const selectionBudget = Math.max(currentTileCount, budgetCeiling);
     const selectionTarget = Math.min(targetTileCount, selectionBudget);
@@ -359,13 +371,17 @@ export class WebGPUGeodesicSurfaceSystem {
       selection = { tiles: baseGeoTiles(), stats: selection.stats };
     }
 
+    const visibleSelectionTiles = selectVisibleGeodesicTiles(
+      selection.tiles, lodCamera, profile.meanRadiusM
+    );
+    const visibleSelectionKeys = new Set(visibleSelectionTiles.map(tile => tile.id.key));
     const signature = selection.tiles.map(tile => tile.id.key).sort().join(',');
     if (signature !== topology.visibleSignature && !topology.transition) {
       const source = topology.runtime.getTileStates().filter(state => state.visible);
       // availablePageBudget already excludes pinned/reserved pages. Count only target
       // pages that must be uploaded; source pages are already resident and must not be
       // charged twice, otherwise large moon LODs stall at the twenty root faces.
-      const additionalTargetPages = selection.tiles.reduce(
+      const additionalTargetPages = visibleSelectionTiles.reduce(
         (count, tile) => count + (runtime.hasResidentPage(tile) ? 0 : 1), 0
       );
       const canCrossfade = source.length > 0 && additionalTargetPages <= availablePageBudget;
@@ -383,7 +399,7 @@ export class WebGPUGeodesicSurfaceSystem {
           // публікувати до успішної балансировки та перевірки бюджету сторінок.
           topology.runtime.reconcile(
             selection.tiles,
-            new Set(selection.tiles.map(tile => tile.id.key)),
+            visibleSelectionKeys,
             selectionBudget
           );
           topology.transition = nextTransition;
@@ -397,11 +413,21 @@ export class WebGPUGeodesicSurfaceSystem {
         }
       }
     }
+    // Camera azimuth/elevation does not rebuild the full topology, but it must
+    // update which of its leaves actually request and pin GPU texture pages.
+    topology.runtime.setVisible(visibleSelectionKeys);
     // Поки поточний LOD crossfade не завершений, не замінюємо його цільовий набір новим.
     // Це не дозволяє руху камери нескінченно скидати blendStartedAt і закріплювати обидва набори сторінок.
 
+    let sourceStates = topology.transition?.source ?? [];
+    if (topology.transition && sourceStates.length) {
+      const visibleSourceKeys = new Set(selectVisibleGeodesicTiles(
+        sourceStates.map(state => state.tile), lodCamera, profile.meanRadiusM
+      ).map(tile => tile.id.key));
+      sourceStates = sourceStates.filter(state => visibleSourceKeys.has(state.tile.id.key));
+      if (sourceStates.length === 0) topology.transition = null;
+    }
     const states = topology.runtime.getTileStates().filter(state => state.visible);
-    const sourceStates = topology.transition?.source ?? [];
     const targetTiles = states.map(state => state.tile);
     const unionByKey = new Map<string, GeoTile>();
     for (const state of sourceStates) unionByKey.set(state.tile.id.key, state.tile);

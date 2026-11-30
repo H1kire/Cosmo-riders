@@ -299,3 +299,16 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
  assert.ok(shader.includes('emissive = baseColor * vec3<f32>(2.8, 0.78, 0.18)'));
  assert.ok(shader.includes('direct + ambientDiffuse + ambientSpecular + emissive'));
 });
+
+
+test('surface diagnostics distinguish selected topology from ready and actually drawn tiles', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('selectedGeodesicTiles:'));
+  assert.ok(source.includes('targetResidentPages:'));
+  assert.ok(source.includes('targetResidentMeshes:'));
+  assert.ok(source.includes('targetReadyTiles:'));
+  assert.ok(source.includes('targetPendingTiles:'));
+  assert.ok(source.includes('drawnTiles,'));
+  assert.ok(source.includes('this.frameVisibleTiles.add(item.key)'));
+});

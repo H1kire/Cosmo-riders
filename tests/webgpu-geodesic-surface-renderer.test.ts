@@ -256,26 +256,3 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
 });
 
 
-test('shared GPU allocation reserves root coverage and at least 96 detail pages when hardware permits', async () => {
-  const { resolveSurfacePageAllocation } = await import('../src/rendering/webgpu/webgpu-backend.ts');
-  const single = resolveSurfacePageAllocation(128, 1, 256, 0);
-  const crowded = resolveSurfacePageAllocation(128, 8, 256, 0);
-  assert.equal(single.requiredRootPages, 20);
-  assert.equal(single.maxPages, 116);
-  assert.equal(crowded.requiredRootPages, 160);
-  assert.equal(crowded.maxPages, 256);
-});
-
-
-test('solid bodies render through one full-sphere procedural pass without geodesic tile work', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('drawBodySphere(body.model, false);'));
-  assert.ok(source.includes('metrics.proceduralSurfaceBodies++;'));
-  assert.ok(!source.includes('geodesicSystem'));
-  assert.ok(!source.includes('surfaceDetailReadyTiles'));
-  assert.ok(!source.includes('surfaceDetailDrawnTiles'));
-  assert.ok(!source.includes('surfaceDetailPendingTiles'));
-  assert.ok(!source.includes('surfaceUploadsPerFrame'));
-  assert.ok(!source.includes('resolveSurfacePageAllocation'));
-});

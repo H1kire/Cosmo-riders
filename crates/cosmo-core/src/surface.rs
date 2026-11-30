@@ -128,44 +128,52 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    if forest_mask>0.35 { color=[color[0]*(1.0-forest_mask)+0.035*forest_mask,color[1]*(1.0-forest_mask)+0.22*forest_mask,color[2]*(1.0-forest_mask)+0.055*forest_mask]; material=17; rough=clamp(rough*(1.0-forest_mask*0.25)+forest_mask*0.88,0.0,1.0); }
   }
  }
- // Body-space impact weathering shared by every geodesic face and LOD.
- let impact_scale=clamp(520000.0/p.mean_radius_m.max(1.0),2.5,72.0);
- let impact_field=fbm(d.scale(impact_scale),seed.wrapping_add(2203),5);
- let impact_basin=1.0-smooth(0.28,0.52,impact_field);
- let impact_rim=smooth(0.43,0.61,impact_field)*(1.0-smooth(0.70,0.88,impact_field));
- let ejecta_field=fbm(d.scale(impact_scale*2.3),seed.wrapping_add(2213),3);
- let ejecta_rays=clamp((ejecta_field-0.43)*2.1,0.0,1.0);
- let fracture_field=1.0-(fbm(d.scale(impact_scale*1.65),seed.wrapping_add(2221),4)-0.5).abs()*2.0;
- let fracture_mask=smooth(0.70,0.91,fracture_field);
- let resurfacing=clamp(p.tectonic_activity*0.62+p.volcanic_activity*0.9+p.erosion*0.18,0.0,1.0);
- let impact_strength=clamp(p.age,0.0,1.0)*(1.0-resurfacing*0.72);
- let icy_crust=p.kind=="icy";
- let basin_shade=impact_basin*impact_strength*(if icy_crust{0.12}else{0.22});
- let rim_lift=impact_rim*impact_strength*(if icy_crust{0.14}else{0.105});
- let ejecta_tint=ejecta_rays*impact_strength*(if icy_crust{0.035}else{0.075});
- color=[
-  clamp(color[0]*(1.0-basin_shade)+rim_lift*0.82+ejecta_tint*0.9,0.0,1.0),
-  clamp(color[1]*(1.0-basin_shade*0.78)+rim_lift*0.9+ejecta_tint*0.82,0.0,1.0),
-  clamp(color[2]*(1.0-basin_shade*0.55)+rim_lift+ejecta_tint*0.72,0.0,1.0)
- ];
- let fracture_strength=impact_strength*(p.ice_fraction*0.48+p.tectonic_activity*0.52);
- height+=-impact_basin*impact_strength*(if icy_crust{0.052}else{0.068})
-  +impact_rim*impact_strength*(if icy_crust{0.036}else{0.046})
-  +(ejecta_field-0.5)*impact_strength*0.012
-  +fracture_mask*fracture_strength*(if icy_crust{0.028}else{0.009});
- if icy_crust {
+ if p.body_id=="moon" {
+  // Body-space impact weathering shared by every geodesic face and LOD.
+  let impact_scale=clamp(520000.0/p.mean_radius_m.max(1.0),2.5,72.0);
+  let impact_field=fbm(d.scale(impact_scale),seed.wrapping_add(2203),5);
+  let impact_basin=1.0-smooth(0.28,0.52,impact_field);
+  let impact_rim=smooth(0.43,0.61,impact_field)*(1.0-smooth(0.70,0.88,impact_field));
+  let ejecta_field=fbm(d.scale(impact_scale*2.3),seed.wrapping_add(2213),3);
+  let ejecta_rays=clamp((ejecta_field-0.43)*2.1,0.0,1.0);
+  let fracture_field=1.0-(fbm(d.scale(impact_scale*1.65),seed.wrapping_add(2221),4)-0.5).abs()*2.0;
+  let fracture_mask=smooth(0.70,0.91,fracture_field);
+  let resurfacing=clamp(p.tectonic_activity*0.62+p.volcanic_activity*0.9+p.erosion*0.18,0.0,1.0);
+  let impact_strength=clamp(p.age,0.0,1.0)*(1.0-resurfacing*0.72);
+  let icy_crust=p.kind=="icy";
+  let basin_shade=impact_basin*impact_strength*(if icy_crust{0.12}else{0.22});
+  let rim_lift=impact_rim*impact_strength*(if icy_crust{0.14}else{0.105});
+  let ejecta_tint=ejecta_rays*impact_strength*(if icy_crust{0.035}else{0.075});
   color=[
-   clamp(color[0]+fracture_mask*fracture_strength*0.012,0.0,1.0),
-   clamp(color[1]+fracture_mask*fracture_strength*0.025,0.0,1.0),
-   clamp(color[2]+fracture_mask*fracture_strength*0.04,0.0,1.0)
+   clamp(color[0]*(1.0-basin_shade)+rim_lift*0.82+ejecta_tint*0.9,0.0,1.0),
+   clamp(color[1]*(1.0-basin_shade*0.78)+rim_lift*0.9+ejecta_tint*0.82,0.0,1.0),
+   clamp(color[2]*(1.0-basin_shade*0.55)+rim_lift+ejecta_tint*0.72,0.0,1.0)
   ];
- }else{
-  let regolith=fbm(d.scale(impact_scale*4.1),seed.wrapping_add(2243),3);
-  let weathered_tone=(regolith-0.5)*impact_strength*0.075;
-  color=color.map(|value|clamp(value+weathered_tone,0.0,1.0));
+  let fracture_strength=impact_strength*(p.ice_fraction*0.48+p.tectonic_activity*0.52);
+  height+=-impact_basin*impact_strength*(if icy_crust{0.052}else{0.068})
+   +impact_rim*impact_strength*(if icy_crust{0.036}else{0.046})
+   +(ejecta_field-0.5)*impact_strength*0.012
+   +fracture_mask*fracture_strength*(if icy_crust{0.028}else{0.009});
+  if icy_crust {
+   color=[
+    clamp(color[0]+fracture_mask*fracture_strength*0.012,0.0,1.0),
+    clamp(color[1]+fracture_mask*fracture_strength*0.025,0.0,1.0),
+    clamp(color[2]+fracture_mask*fracture_strength*0.04,0.0,1.0)
+   ];
+  }else{
+   let regolith=fbm(d.scale(impact_scale*4.1),seed.wrapping_add(2243),3);
+   let weathered_tone=(regolith-0.5)*impact_strength*0.075;
+   color=color.map(|value|clamp(value+weathered_tone,0.0,1.0));
+  }
+  rough=clamp(rough+impact_strength*(if icy_crust{0.08}else{0.12})+impact_basin*impact_strength*0.06,0.0,1.0);
+  color=enrich_terrain_detail(color,d,p,material);
+ 
+ } else {
+  // Reuse the existing crater/erosion mask instead of adding another FBM height field.
+  let aged_patina=clamp(varied.mask*p.age*0.16,0.0,1.0);
+  let aged_tone=if p.kind=="icy"{[0.035,0.045,0.06]}else if p.kind=="volcanic"{[0.04,0.018,0.008]}else{[0.035,0.024,0.016]};
+  color=[0,1,2].map(|index|clamp(color[index]*(1.0-aged_patina*0.18)+aged_tone[index]*aged_patina,0.0,1.0));
  }
- rough=clamp(rough+impact_strength*(if icy_crust{0.08}else{0.12})+impact_basin*impact_strength*0.06,0.0,1.0);
- color=enrich_terrain_detail(color,d,p,material);
  color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}
 }
@@ -276,7 +284,6 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
  atmospheric[0]=atmospheric[0]*(1.0-composition_blue*0.18)+composition_haze*0.035;
  atmospheric[1]=atmospheric[1]*(1.0-composition_haze*0.08)+composition_blue*0.045;
  atmospheric[2]=atmospheric[2]*(1.0-composition_blue*0.12)+composition_blue*0.075;
- atmospheric=enrich_terrain_detail(atmospheric,d,p,10);
  atmospheric=enrich_palette(atmospheric,d,p,10);
  Sample{color:atmospheric,height:0.0,rough,material:10}
 }

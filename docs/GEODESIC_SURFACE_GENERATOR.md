@@ -75,6 +75,7 @@ The active geodesic generator now derives additional deterministic controls from
 - **Mineral diversity** — iron, sulfur, volatile and silicate fractions drive regional colour variation.
 - **Wind activity** — erosion weighted by atmospheric weathering and reduced by ice coverage; it controls dune relief and roughness.
 - **Cryovolcanic activity** — volcanic and tectonic activity weighted by ice and volatile content.
+- **Shared material detail** — every non-Moon solid body receives stronger regional, mineral and grain-scale albedo/roughness variation from noise fields already sampled by the generator. It adds no FBM evaluations and does not add geometric spikes; the Moon's dedicated visual path remains unchanged.
 
 The declared surface kind is authoritative for phase selection. A high bulk water fraction on an icy body must not route it into the liquid-ocean/continental biome: water ice belongs to the icy material family. Only profiles classified as `oceanic` use the liquid-ocean terrain branch.
 

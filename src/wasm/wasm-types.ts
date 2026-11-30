@@ -24,3 +24,15 @@ export interface WasmPropagationSnapshot {
   readonly velocity: Float64Array;
   readonly iterations: number;
 }
+
+/** Output of the Rust/WASM global spherical surface sampler. */
+export interface WasmGlobalSurfaceSample {
+  /** Linear RGB values in [0, 1]. */
+  readonly albedo: readonly [number, number, number];
+  readonly heightM: number;
+  readonly roughness: number;
+  readonly materialId: number;
+}
+
+/** Rust/WASM atlas lookup result: [face index, barycentric B, barycentric C]. */
+export type WasmGlobalSurfaceCoordinate = readonly [number, number, number];

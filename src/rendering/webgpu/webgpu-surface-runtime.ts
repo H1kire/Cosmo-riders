@@ -27,6 +27,7 @@ export class WebGPUSurfaceRuntime {
   private readonly pageKeyCache = new Map<string, string>();
   private readonly pinned = new Set<string>();
   private readonly retainedPageKeys = new Set<string>();
+  private retainingSystemPages = false;
   private readonly inFlight = new Map<string, Promise<number | undefined>>();
   private readonly meshInFlight = new Map<string, Promise<GeodesicTileMesh>>();
   private readonly rootPrefetchInFlight = new Set<string>();
@@ -111,8 +112,9 @@ export class WebGPUSurfaceRuntime {
       this.visible.set(key, tile);
       const pageKey = this.pageKeyFor(tile);
       this.manager.markVisible(pageKey, true);
-      if (this.pages.getLayer(pageKey) !== undefined && !this.pinned.has(pageKey) && this.pages.pin(pageKey)) {
-        this.pinned.add(pageKey);
+      if (this.pages.getLayer(pageKey) !== undefined) {
+        if (!this.pinned.has(pageKey) && this.pages.pin(pageKey)) this.pinned.add(pageKey);
+        if (this.retainingSystemPages) this.retainedPageKeys.add(pageKey);
       }
     }
   }
@@ -120,6 +122,7 @@ export class WebGPUSurfaceRuntime {
   /** Pins every page already uploaded for this body while its parent system remains focused. */
   retainResidentPages(): number {
     if (this.disposed) return 0;
+    this.retainingSystemPages = true;
     let retained = 0;
     for (const key of this.pageKeyCache.values()) {
       if (this.retainedPageKeys.has(key)) continue;
@@ -136,7 +139,8 @@ export class WebGPUSurfaceRuntime {
 
   /** Releases system-level pins; currently visible leaves stay protected by the visible set. */
   clearRetainedPages(): void {
-    if (this.disposed || this.retainedPageKeys.size === 0) return;
+    if (this.disposed || this.retainedPageKeys.size === 0) { this.retainingSystemPages = false; return; }
+    this.retainingSystemPages = false;
     const visibleKeys = new Set([...this.visible.values()].map(tile => this.pageKeyFor(tile)));
     for (const key of this.retainedPageKeys) {
       if (visibleKeys.has(key)) continue;
@@ -182,6 +186,7 @@ export class WebGPUSurfaceRuntime {
       const resident = this.pages.getLayer(pageKey);
       if (resident !== undefined) {
         if (!this.pinned.has(pageKey) && this.pages.pin(pageKey)) this.pinned.add(pageKey);
+        if (this.retainingSystemPages) this.retainedPageKeys.add(pageKey);
         continue;
       }
       let pending = this.inFlight.get(pageKey);
@@ -194,6 +199,7 @@ export class WebGPUSurfaceRuntime {
           const layer = this.pages.upload(surface);
           this.manager.markGpuReady(pageKey);
           if (this.pages.pin(pageKey)) this.pinned.add(pageKey);
+          if (this.retainingSystemPages) this.retainedPageKeys.add(pageKey);
           return layer;
         }).finally(() => this.inFlight.delete(pageKey));
         this.inFlight.set(pageKey, pending);

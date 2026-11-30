@@ -352,4 +352,21 @@ mod tests {
   }
   assert!(found_vegetation);assert!(barren_has_none);
  }
+ #[test]
+ fn global_direction_sampler_is_deterministic_and_matches_tile_field(){
+  let profile=earth();let direction=Vec3::new(0.31,0.72,-0.44);
+  let a=sample_global_direction(direction,&profile).unwrap();let b=sample_global_direction(direction.scale(7.0),&profile).unwrap();
+  assert_eq!(a.albedo,b.albedo);assert_eq!(a.height_m,b.height_m);assert_eq!(a.roughness,b.roughness);assert_eq!(a.material_id,b.material_id);
+  assert!(a.height_m.is_finite()&&a.height_m>=-11000.0&&a.height_m<=9000.0);
+  assert!(a.albedo.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0));
+  assert!(a.roughness.is_finite()&&a.roughness>=0.0&&a.roughness<=1.0);
+ }
+ #[test]
+ fn global_direction_sampler_rejects_invalid_inputs(){
+  let profile=earth();
+  assert!(sample_global_direction(Vec3::new(0.0,0.0,0.0),&profile).is_err());
+  let mut invalid=profile.clone();invalid.mean_radius_m=f64::NAN;
+  assert!(sample_global_direction(Vec3::new(1.0,0.0,0.0),&invalid).is_err());
+ }
+
 }

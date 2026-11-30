@@ -297,7 +297,7 @@ test('parent and child height pages stay close at stitched shared-edge vertices'
 test('geodesic profiles version the expanded generator and keep vegetation opt-in',()=>{
  const barren=createGeologicalProfile(earth as never);
  const living=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:true}} as never);
- assert.equal(barren.algorithmVersion,7);
+ assert.equal(barren.algorithmVersion,8);
  assert.equal(barren.lifeEnabled,false);
  assert.equal(living.lifeEnabled,true);
 });

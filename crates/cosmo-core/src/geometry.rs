@@ -68,7 +68,12 @@ pub fn build_tile_mesh(tile:&Tile,resolution:u32,radius:f64)->Result<TileMesh,St
  for row in 0..=resolution{for col in 0..=resolution-row{
   let u=col as f64/resolution as f64;let v=row as f64/resolution as f64;let d=barycentric_direction(tile.triangle,u,v)?;
   directions.extend([d.x as f32,d.y as f32,d.z as f32]);normals.extend([d.x as f32,d.y as f32,d.z as f32]);
-  let q=u+v;let tu=q*q;let tv=if q>1e-12{v/q}else{0.5};uv.extend([tu as f32,tv as f32]);
+  // Match the canonical square-page mapping used by the Rust surface sampler:
+  // squareToTriangle(x,y) = (x*(1-y),y), so its inverse is x=u/(1-v), y=v.
+  // The old q²/v÷q mapping sampled a different point than the texture page at
+  // every interior mesh vertex and visibly misregistered tile boundaries.
+  let remaining=1.0-v;let tu=if remaining.abs()>1e-12{u/remaining}else{0.5};let tv=v;
+  uv.extend([tu as f32,tv as f32]);
   positions.extend([(d.x*radius) as f32,(d.y*radius) as f32,(d.z*radius) as f32]);
  }}
  let idx=|row:u32,col:u32|->u32{row*(resolution+1)-row*row.saturating_sub(1)/2+col};
@@ -102,6 +107,21 @@ mod tests {
    assert!(distance(barycentric_direction(parent,1.0-t,t).unwrap(),barycentric_direction(children[1],1.0-2.0*t,2.0*t).unwrap())<1e-12);
    assert!(distance(barycentric_direction(parent,0.5-t,0.5+t).unwrap(),barycentric_direction(children[2],1.0-2.0*t,2.0*t).unwrap())<1e-12);
   }
+ }
+
+ #[test]
+ fn tile_mesh_uv_matches_the_canonical_square_surface_page_mapping(){
+  let tile=resolve_tile(7,"213").unwrap();let resolution=16;let mesh=build_tile_mesh(&tile,resolution,1.0).unwrap();
+  let mut index=0usize;
+  for row in 0..=resolution{for col in 0..=resolution-row{
+   let u=col as f64/resolution as f64;let v=row as f64/resolution as f64;
+   let remaining=1.0-v;let expected_u=if remaining.abs()>1e-12{u/remaining}else{0.5};
+   let actual_u=mesh.uv[index*2] as f64;let actual_v=mesh.uv[index*2+1] as f64;
+   assert!((actual_u-expected_u).abs()<1e-6,"UV u mismatch at ({col},{row})");
+   assert!((actual_v-v).abs()<1e-6,"UV v mismatch at ({col},{row})");
+   index+=1;
+  }}
+  assert_eq!(index,(mesh.uv.len()/2));
  }
 
  #[test]

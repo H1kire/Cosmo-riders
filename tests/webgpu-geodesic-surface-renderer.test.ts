@@ -135,7 +135,7 @@ test('active geodesic LOD crossfade is not repeatedly retargeted by camera movem
 });
 
 
-test('active WebGPU backend culls bodies, atmosphere/cloud shells and ring geometry by projected bounds',async()=>{
+test('active WebGPU backend culls scene geometry and reserves shared geodesic page capacity',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const visibleBodies = orderedBodies.filter(body =>'));
@@ -144,8 +144,10 @@ test('active WebGPU backend culls bodies, atmosphere/cloud shells and ring geome
  assert.ok(source.includes('isRenderSphereVisible(ringCenter, modelRadius(ringDraw.model), frame)'));
  assert.ok(source.includes('function modelRadius(model: ArrayLike<number>)'));
  assert.ok(source.includes('isSpherePotentiallyVisibleInFrustum('));
- assert.ok(!source.includes('remainingSurfaceBodies'));
- assert.ok(!source.includes('geodesicTargetErrorPx'));
+ assert.ok(source.includes('let remainingSurfaceBodies = surfaceBodies.length'));
+ assert.ok(source.includes('remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1)'));
+ assert.ok(source.includes('frame.geodesicTargetErrorPx'));
+ assert.ok(source.includes('frame.geodesicSettings?.pageResolution'));
 });
 
 test('star glare and lens flare use the same top-left UV origin as the post-process shader',async()=>{

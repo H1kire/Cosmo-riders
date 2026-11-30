@@ -20,7 +20,7 @@ test('all graphics presets keep adaptive quality disabled by default',()=>{
  for(const preset of ['low','medium','high','ultra'] as const)assert.equal(createGraphicsSettings(preset).adaptiveQuality,false);
 });
 
-test('adaptive quality updates the active procedural sphere renderer without cache recreation',async()=>{
+test('adaptive quality preserves the active geodesic renderer and its page cache',async()=>{
  const {readFile}=await import('node:fs/promises');
  const [presentation,backend,system]=await Promise.all([
   readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8'),
@@ -30,6 +30,11 @@ test('adaptive quality updates the active procedural sphere renderer without cac
  assert.ok(presentation.includes('this.adaptiveQuality.addFrameTime(workloadMs)'));
  assert.ok(presentation.includes('this.graphics=this.applyAdaptiveGraphics(this.requestedGraphics)'));
  assert.ok(backend.includes('body.detail ?? 1'));
- assert.ok(!backend.includes('geodesicSystem'));
- assert.ok(!presentation.includes('geodesicTargetErrorPx:'));
+ assert.ok(backend.includes('this.geodesicSystem?.drawBody('));
+ assert.ok(backend.includes('const settingsKey = JSON.stringify(surfaceSettings)'));
+ assert.ok(backend.includes('if (!this.geodesicSystem || settingsKey !== this.geodesicSettingsKey)'));
+ assert.ok(backend.includes('this.geodesicSystem?.reconfigureSampleCount(requested)'));
+ assert.ok(presentation.includes('geodesicTargetErrorPx:'));
+ assert.ok(system.includes('this.pages = new WebGPUSurfacePageCache'));
+ assert.ok(system.includes('this.renderer = renderer'));
 });

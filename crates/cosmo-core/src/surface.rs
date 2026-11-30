@@ -44,7 +44,6 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
  for plate in plate_set{let q=1.0-d.dot(plate.direction);if q<nearest{second=nearest;nearest=q;first=Some(*plate);}else if q<second{second=q;}}
  let boundary=1.0-smooth(0.006,0.055,second-nearest);let plate=first.unwrap_or(Plate{direction:d,elevation:0.0});
- let tectonic=boundary*p.tectonic_activity;
  let io_like_volcanism=p.volcanic_activity>0.85&&p.sulfur_fraction>0.25;
  let volcanic_frequency=if io_like_volcanism{9.0}else{19.0};
  let volcanic=fbm(d.scale(volcanic_frequency),seed.wrapping_add(71),4)*p.volcanic_activity;
@@ -53,6 +52,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let volatile_retention=1.0-smooth(150.0,320.0,p.temperature_k)*(1.0-clamp(p.volatile_fraction,0.0,1.0));
  let frost=clamp(smooth(0.68,0.96,latitude)*(p.ice_fraction*(0.28+0.72*cold_retention)+p.water_fraction*0.06*cold_retention+p.volatile_fraction*0.04*volatile_retention),0.0,1.0);
  let atmospheric_weathering=clamp((1.0+p.pressure_pa.max(0.0)).log10()/7.0,0.0,1.0);
+ let tectonic=boundary*crustal_complexity;
  let detail=fbm(d.scale(47.0),seed.wrapping_add(97),3);
  let material_province=fbm(d.scale(4.2),seed.wrapping_add(1981),4)*0.78+fbm(d.scale(8.4),seed.wrapping_add(1983),3)*0.22;
  // One world-space relief field at every LOD; varying octaves per tile creates parent/child edge cracks.

@@ -1154,30 +1154,6 @@ export class WebGPUBackend {
     const requestedMsaa = resolveMsaaSamples(frame.msaaSamples);
     if (requestedMsaa !== this.msaaSamples) { void this.reconfigureMsaa(requestedMsaa); return; }
 
-    const solidSurfaceBodyCount=frame.bodies.filter(body=>body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant').length;
-    const pageAllocation=resolveSurfacePageAllocation(
-      frame.geodesicSettings?.pageResolution??128,
-      solidSurfaceBodyCount,
-      Number(this.device.limits?.maxTextureArrayLayers??256),
-      frame.geodesicSettings?.gpuBudgetBytes??0
-    );
-    const surfaceSettings=frame.geodesicSettings?{
-      ...frame.geodesicSettings,
-      maxPages:pageAllocation.maxPages,
-      gpuBudgetBytes:pageAllocation.gpuBudgetBytes
-    }:undefined;
-    if (surfaceSettings && solidSurfaceBodyCount>0) {
-      const settingsKey = JSON.stringify(surfaceSettings);
-      if (!this.geodesicSystem || settingsKey !== this.geodesicSettingsKey) {
-        this.geodesicSystem?.dispose();
-        const sharedManager=this.retainedSurfaceManager??undefined;
-        this.geodesicSystem = new WebGPUGeodesicSurfaceSystem(this.device, surfaceSettings, this.msaaSamples, sharedManager);
-        this.retainedSurfaceManager=null;
-        this.geodesicSettingsKey = settingsKey;
-      }
-      this.geodesicSystem.initializeStep();
-      this.geodesicSystem.beginFrame();
-    }
     const frameStarted=performance.now();
     this.activeTimestampSlot=this.timestampReadbacks.find(slot=>!slot.busy)??null;this.timestampQueryCursor=0;
     const metrics:Record<string,number>={
@@ -1187,7 +1163,7 @@ export class WebGPUBackend {
       atmosphereBodyCount:frame.bodies.filter(b=>Boolean(b.atmosphere)).length,
       cloudBodyCount:frame.bodies.filter(b=>Boolean(b.clouds?.length)).length,
       cloudLayerCount:frame.bodies.reduce((n,b)=>n+(b.clouds?.length??0),0),
-      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,geodesicDrawCalls:0,visibleGeodesicTiles:0,surfaceFallbackBodies:0,surfaceBaseCoverageBodies:0,surfaceDetailSelectedTiles:0,surfaceDetailReadyTiles:0,surfaceDetailDrawnTiles:0,surfaceDetailPendingTiles:0,surfaceUploadsPerFrame:0,backendEncodeMs:0
+      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,proceduralSurfaceBodies:0,backendEncodeMs:0
     };
     const encoder = this.device.createCommandEncoder();
     const colorAttachment: any = {
@@ -1233,25 +1209,7 @@ export class WebGPUBackend {
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
     const bodiesById=new Map(frame.bodies.map(body=>[body.id,body] as const));
-    // The focused parent planet defines the active gravitational system.
-    // Keep all already-uploaded solid surfaces in that system resident, including
-    // sibling moons that are temporarily outside the camera frustum.
-    const focusedSystemId=rootPlanetSystemId(frame.focusedBodyId,bodiesById);
-    if(focusedSystemId){
-      for(const candidate of frame.bodies){
-        if(!candidate.surfaceProfile||candidate.surfaceProfile.kind==='gas-giant'||candidate.surfaceProfile.kind==='ice-giant')continue;
-        if(rootPlanetSystemId(candidate.id,bodiesById)===focusedSystemId){
-          this.geodesicSystem?.retainBodySurface(candidate,candidate.surfaceProfile,frame.cameraPosition);
-        }
-      }
-    }
-    const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant'));
-    // Keep projected-size order deterministic: the camera-focused body gets the first surface-page allocation.
-    let remainingSurfaceBodies = surfaceBodies.length;
-    for (const body of visibleBodies) {
-      const usesGeodesicSurface = Boolean(body.surfaceProfile &&
-        body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
-      const drawBodySphere = (modelOverride: ArrayLike<number>, disableProceduralRelief = false) => {
+    const drawBodySphere = (modelOverride: ArrayLike<number>, disableProceduralRelief = false) => {
         pass.setPipeline(this.pipeline);
         const resources = this.resourcesFor(body.id);
         const mesh = this.meshResources.get(Math.max(0, Math.min(3, Math.floor(body.lod)))) ?? this.meshResources.get(2)!;
@@ -1285,54 +1243,13 @@ export class WebGPUBackend {
         metrics.drawCalls++;metrics.submittedVertices+=mesh.indexCount;metrics.triangles+=Math.floor(mesh.indexCount/3);
       };
       if (usesGeodesicSurface) {
-        remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1);
-        // Draw the base-colour sphere FIRST, slightly below the minimum possible terrain.
-        // It writes depth; all generated geodesic tiles sit in front and paint over it.
-        // Any missing, delayed or transitioning tile reveals this sphere, never black.
-        drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),true);
-        metrics.surfaceBaseCoverageBodies++;
-        let surfaceDrawn = false;
-        try {
-          surfaceDrawn = this.geodesicSystem?.drawBody(
-            pass, body, body.surfaceProfile!, frame.viewProjection, frame.cameraPosition,
-            frame.sunPosition, frame.cameraForward ?? [0, 0, -1],
-            frame.verticalFovRadians ?? Math.PI / 3,
-            width, height,
-            body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, frame.sunRadius ?? 0, body.shadowsEnabled !== false,
-            frame.geodesicTargetErrorPx, remainingSurfaceBodies
-          ) ?? false;
-        } catch (error) {
-          this.geodesicSystem?.recordFrameError(error);
-          surfaceDrawn = false;
-        }
-        if (surfaceDrawn) {
-          // The pre-drawn base-colour sphere remains underneath the generated texture.
-          continue;
-        }
-        // The already-drawn coverage sphere is the permanent full-body fallback.
-        // Do not cover it with a second lower-detail sphere when GPU pages are busy.
-        metrics.surfaceFallbackBodies++;
+        // The procedural full-sphere shader is the sole surface renderer. No
+        // geodesic tile selection, page uploads, mesh workers or LOD crossfades.
+        drawBodySphere(body.model, false);
+        metrics.proceduralSurfaceBodies++;
         continue;
       }
-    }
-    this.geodesicSystem?.endFrame();
-    const geoStats=this.geodesicSystem?.getFrameDiagnostics();
-    if(geoStats){
-      metrics.drawCalls+=geoStats.geodesicDrawCalls;metrics.geodesicDrawCalls=geoStats.geodesicDrawCalls;
-      metrics.visibleGeodesicTiles=geoStats.visibleGeodesicTiles;metrics.submittedVertices+=geoStats.geodesicSubmittedVertices;
-      metrics.triangles+=geoStats.geodesicTriangles;
-      metrics.surfaceBodiesAttempted=geoStats.surfaceBodiesAttempted??0;
-      metrics.surfaceBodiesOutOfRange=geoStats.surfaceBodiesOutOfRange??0;
-      metrics.surfaceBodiesBudgetBlocked=geoStats.surfaceBodiesBudgetBlocked??0;
-      metrics.surfaceBodiesWaitingSource=geoStats.surfaceBodiesWaitingSource??0;
-      metrics.surfaceBodiesWaitingTarget=geoStats.surfaceBodiesWaitingTarget??0;
-      metrics.surfaceBodiesWaitingRenderer=geoStats.surfaceBodiesWaitingRenderer??0;
-      metrics.surfaceMissingPageTiles=geoStats.surfaceMissingPageTiles??0;
-      metrics.surfaceMissingMeshTiles=geoStats.surfaceMissingMeshTiles??0;
-      metrics.surfaceDetailSelectedTiles=geoStats.selectedGeodesicTiles??0;
-      metrics.surfaceDetailReadyTiles=geoStats.targetReadyTiles??0;
-      metrics.surfaceDetailDrawnTiles=geoStats.visibleGeodesicTiles??0;
-      metrics.surfaceDetailPendingTiles=geoStats.targetPendingTiles??0;
+      }
     }
     pass.setPipeline(this.effectPipeline);
     for (const body of frame.bodies) {

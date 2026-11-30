@@ -34,6 +34,31 @@ pub fn resolve_tile(face:u32,path:&str)->Result<Tile,String>{
 pub fn barycentric_direction(t:Triangle,u:f64,v:f64)->Result<Vec3,String>{
  normalize(t[0].scale(1.0-u-v).add(t[1].scale(u)).add(t[2].scale(v)))
 }
+
+/// Resolve a unit-sphere direction to the canonical icosahedron chart.
+/// The returned tuple is (face, barycentric weight B, barycentric weight C).
+/// Edge ownership is deterministic: the lowest face index wins exact ties.
+pub fn locate_face(direction:Vec3)->Result<(u32,f64,f64),String>{
+ if !direction.finite()||direction.norm2()<1e-24{return Err("Atlas direction must be finite and non-zero.".into());}
+ let d=normalize(direction)?;
+ let mut best:Option<(u32,f64,f64,f64)>=None;
+ for face in 0..20_u32{
+  let tile=base_tile(face)?;let a=tile.triangle[0];let b=tile.triangle[1];let c=tile.triangle[2];
+  let ab=b.sub(a);let ac=c.sub(a);let n=ab.cross(ac);let denominator=d.dot(n);let plane=a.dot(n);
+  if denominator.abs()<1e-14{continue;}
+  let distance=plane/denominator;if distance<=0.0{continue;}
+  let point=d.scale(distance);let ap=point.sub(a);
+  let dot00=ab.dot(ab);let dot01=ab.dot(ac);let dot11=ac.dot(ac);let dot20=ap.dot(ab);let dot21=ap.dot(ac);
+  let determinant=dot00*dot11-dot01*dot01;if determinant.abs()<1e-20{continue;}
+  let inverse=1.0/determinant;let u=(dot11*dot20-dot01*dot21)*inverse;let v=(dot00*dot21-dot01*dot20)*inverse;
+  let margin=(1.0-u-v).min(u).min(v);
+  if margin>=-1e-10{
+   let replace=match best{None=>true,Some((best_face,_,_,best_margin))=>margin>best_margin+1e-12||(margin-best_margin).abs()<=1e-12&&face<best_face};
+   if replace{best=Some((face,u,v,margin));}
+  }
+ }
+ best.map(|(face,u,v,_)|(face,u,v)).ok_or_else(||"Direction could not be located in the twenty-face spherical atlas.".into())
+}
 pub struct TileMesh {pub directions:Vec<f32>,pub positions:Vec<f32>,pub normals:Vec<f32>,pub uv:Vec<f32>,pub indices:Vec<u32>}
 pub fn build_tile_mesh(tile:&Tile,resolution:u32,radius:f64)->Result<TileMesh,String>{
  if resolution<2||resolution%2!=0||resolution>64{return Err("Geodesic mesh resolution must be an even integer in [2, 64].".into());}

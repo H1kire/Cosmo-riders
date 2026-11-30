@@ -94,10 +94,14 @@ test('focused-system retention keeps already uploaded pages pinned across visibl
  await runtime.uploadVisibleTiles();
  assert.equal(runtime.pages.pinnedPages,1);
  assert.equal(runtime.retainResidentPages(),1);
+ const second=baseGeoTiles()[1];
+ runtime.setVisibleTiles([root,second]);
+ await runtime.uploadVisibleTiles();
+ assert.equal(runtime.pages.pinnedPages,2,'pages uploaded after system retention begins must also be retained');
  runtime.setVisibleTiles([]);
- assert.equal(runtime.pages.pinnedPages,1,'system-retained page must survive normal visibility unpin');
+ assert.equal(runtime.pages.pinnedPages,2,'system-retained pages must survive normal visibility unpin');
  runtime.clearRetainedPages();
- assert.equal(runtime.pages.pinnedPages,0,'changing parent system must release retained GPU pin');
+ assert.equal(runtime.pages.pinnedPages,0,'changing parent system must release retained GPU pins');
  runtime.dispose();
 });
 

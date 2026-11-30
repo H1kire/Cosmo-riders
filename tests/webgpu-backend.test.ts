@@ -55,11 +55,12 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(solar, /waterFraction:surfaceProfile\.waterFraction/);
   assert.match(backend, /depth24plus/);
   assert.match(backend, /const levels: Array<\[number, number\]> = \[\[10, 14\], \[22, 30\], \[44, 60\], \[128, 192\]\]/);
-  assert.match(backend, /Every visible body gets its base sphere/);
-  assert.match(backend, /drawBodySphere\(body\.model\)/);
+  assert.match(backend, /drawBodySphere\(createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\),true\)/);
+  assert.match(backend, /this\.geodesicSystem\?\.drawBody\(/);
   assert.match(backend, /drawBodySphere\(body\.model\);\s*metrics\.proceduralSurfaceBodies\+\+;/);
-  assert.doesNotMatch(backend, /usesGeodesicSurface/);
-  assert.doesNotMatch(backend, /geodesicSystem|createSurfaceCoverageModel|surfaceDetailReadyTiles|surfaceUploadsPerFrame/);
+  assert.match(solar, /geodesicSettings:this\.graphics\.geodesic/);
+  assert.match(solar, /geodesicTargetErrorPx:/);
+  assert.match(backend, /WebGPUGeodesicSurfaceSystem/);
   assert.match(backend, /depthWriteEnabled: true, depthCompare: 'less'/);
   assert.match(backend, /body\.lod/);
   assert.match(solar, /lod:level/);
@@ -109,7 +110,7 @@ test('active WebGPU sphere pipeline uses the selected MSAA sample count', async 
  assert.match(backend, /sampleCount: this\.msaaSamples/);
  assert.match(backend, /reconfigureMsaa\(requestedMsaa\)/);
  assert.match(solar, /msaaSamples:this\.graphics\.msaaSamples/);
- assert.doesNotMatch(backend, /geodesicSystem/);
+ assert.match(backend, /geodesicSystem\?\.reconfigureSampleCount/);
 });
 
 test('frame-time summary reports average, percentiles, peak and FPS',()=>{
@@ -118,15 +119,15 @@ test('frame-time summary reports average, percentiles, peak and FPS',()=>{
  assert.equal(stats.p95Ms,40);assert.equal(stats.peakMs,40);assert.ok(Math.abs(stats.fps-1000/22)<1e-9);
  assert.deepEqual(summarizeFrameTimes([]),{sampleCount:0,averageMs:0,medianMs:0,p95Ms:0,peakMs:0,fps:0});
 });
-test('performance diagnostics expose renderer timings without geodesic tile counters',async()=>{
+test('performance diagnostics expose texture rendering without readiness counters',async()=>{
  const {readFile}=await import('node:fs/promises');
  const backend=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
  const panel=await readFile(new URL('../lab/graphics-settings.ts',import.meta.url),'utf8');
  assert.match(backend,/timestamp-query/);assert.match(backend,/resolveQuerySet/);
  assert.match(backend,/gpuTimingSupported:Boolean\(this\.timestampQuerySet\)/);
  assert.match(backend,/metrics\.drawCalls\+\+/);assert.match(backend,/metrics\.renderPasses\+=postPasses/);
- assert.ok(!backend.includes('geodesicSystem'));
- assert.ok(!panel.includes('visibleGeodesicTiles'));
+ assert.ok(backend.includes('geodesicSystem'));
+ assert.ok(panel.includes('visibleGeodesicTiles'));
  assert.ok(!panel.includes('targetReadyTiles'));
  assert.ok(!panel.includes('drawnTiles'));
  assert.ok(!panel.includes('surfaceUploadsPerFrame'));

@@ -95,6 +95,26 @@ export function isTilePotentiallyVisibleFromHorizon(center:Vec3,angularRadius:nu
  const horizonCosine=radiusM/distance;
  return upperBound+1e-12>=horizonCosine;
 }
+
+/** Filters a complete geodesic cover to tiles that can contribute pixels in the current view.
+ * The full cover remains intact for topology; only front-facing, in-frustum pages are uploaded.
+ */
+export function selectVisibleGeodesicTiles(
+ tiles:readonly GeoTile[],
+ camera:GeodesicLodCamera,
+ planetRadiusM:number
+):GeoTile[]{
+ if(!Number.isFinite(planetRadiusM)||planetRadiusM<=0)throw new RangeError('Planet radius must be positive metres.');
+ return tiles.filter(tile=>{
+  const geometry=tileGeometry(tile);
+  return isAngularCapPotentiallyVisibleInFrustum(
+   geometry.center,geometry.angularRadius,camera.forward,
+   camera.verticalFovRadians,camera.viewportWidthPx,camera.viewportHeightPx
+  )&&isTilePotentiallyVisibleFromHorizon(
+   geometry.center,geometry.angularRadius,camera.positionM,planetRadiusM
+  );
+ });
+}
 /** Selects a complete icosphere leaf cover with an optional deterministic minimum tile count. */
 export function selectGeodesicLod(camera:GeodesicLodCamera,options:GeodesicLodOptions):GeodesicLodSelection{
  const radius=options.planetRadiusM,target=Math.max(.1,options.targetErrorPx??2),maxDepth=Math.max(0,Math.min(20,Math.trunc(options.maxDepth??12)));

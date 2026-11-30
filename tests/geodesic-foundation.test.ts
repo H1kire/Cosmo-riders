@@ -5,7 +5,7 @@ import { generateSurfaceTile, squareToTriangleBarycentric, triangleToSquareUv, s
 import { SurfaceTileWorkerPool } from '../src/rendering/geodesic/surface-worker-pool.ts';
 import { findTileNeighbors } from '../src/rendering/geodesic/tile-neighbors.ts';
 import { balanceGeodesicTiles } from '../src/rendering/geodesic/quadtree-balancer.ts';
-import { selectGeodesicLod, horizonCapUpperBound, isTilePotentiallyVisibleFromHorizon, isAngularCapPotentiallyVisibleInFrustum } from '../src/rendering/geodesic/quadtree-selector.ts';
+import { selectGeodesicLod, selectVisibleGeodesicTiles, horizonCapUpperBound, isTilePotentiallyVisibleFromHorizon, isAngularCapPotentiallyVisibleInFrustum } from '../src/rendering/geodesic/quadtree-selector.ts';
 import { GeodesicSurfaceRuntime } from '../src/rendering/geodesic/geodesic-surface-runtime.ts';
 import { buildStitchIndexTemplate, triangleGridVertexIndex } from '../src/rendering/geodesic/tile-stitching.ts';
 import { buildGeodesicTileMesh } from '../src/rendering/geodesic/tile-mesh.ts';
@@ -129,6 +129,20 @@ test('screen-space geodesic LOD splits near the surface and stays coarse at long
  assert.ok(near.stats.split>far.stats.split);
  assert.ok(near.stats.maxLevel>far.stats.maxLevel);
  assert.ok(near.tiles.length<=1000);
+});
+
+
+test('visible geodesic page selection keeps full topology but filters hidden and off-frustum faces',()=>{
+ const radius=6_371_000,distance=radius*1.15;
+ const camera={positionM:[0,0,distance] as const,forward:[0,0,-1] as const,verticalFovRadians:Math.PI/3,viewportHeightPx:1080,viewportWidthPx:1920};
+ const roots=baseGeoTiles();
+ const visible=selectVisibleGeodesicTiles(roots,camera,radius);
+ assert.ok(visible.length>0&&visible.length<roots.length,'only a subset of root pages should contribute to the current view');
+ assert.ok(visible.every(tile=>roots.some(root=>root.id.key===tile.id.key)));
+ const rotated=selectVisibleGeodesicTiles(roots,{...camera,positionM:[distance,0,0],forward:[-1,0,0]},radius);
+ assert.ok(rotated.length>0&&rotated.length<roots.length);
+ assert.notDeepEqual(visible.map(tile=>tile.id.key).sort(),rotated.map(tile=>tile.id.key).sort(),
+  'rotating the camera must select the newly visible side without rebuilding the complete cover');
 });
 
 test('geodesic LOD keeps the same complete tile cover while the camera orbits at fixed radius',()=>{

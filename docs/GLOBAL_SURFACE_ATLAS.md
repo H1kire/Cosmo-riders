@@ -102,3 +102,7 @@ Any change to field definitions, channel semantics, material IDs, profile inputs
 8. Diagnostics separately report selected, generated, CPU-ready, GPU-resident, mesh-ready and actually drawn tile counts.
 9. A coarse cover remains visible while fine pages warm; refinement is progressive and never presents an empty planet.
 10. Representative validation for every planet and natural-satellite profile, including Phobos and Deimos.
+
+## Diagnostic naming implemented in the first code slice
+
+The WebGPU system now exposes selected target tiles, GPU-resident target pages, GPU-ready meshes, fully ready target tiles, pending target tiles and per-body tiles actually submitted for drawing. These counters are intentionally distinct: the topology audit describes coverage, not texture or mesh readiness.

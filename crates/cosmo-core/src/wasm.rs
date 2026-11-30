@@ -36,6 +36,30 @@ pub fn orbital_elements_to_state(semi_major_axis:f64,eccentricity:f64,inclinatio
  Ok(Float64Array::from(&[r.x,r.y,r.z,v.x,v.y,v.z][..]))
 }
 
+/// Resolve a direction into the canonical twenty-face spherical atlas.
+/// Returns [faceIndex, barycentricB, barycentricC].
+#[wasm_bindgen]
+pub fn locate_geodesic_surface_chart(direction:Float64Array)->Result<Float64Array,JsValue>{
+ if direction.length()!=3{return Err(js_error("Atlas direction must contain exactly three values."));}
+ let mut d=[0.0;3];direction.copy_to(&mut d);
+ let (face,u,v)=geometry::locate_face(Vec3::new(d[0],d[1],d[2])).map_err(js_error)?;
+ Ok(Float64Array::from(&[face as f64,u,v][..]))
+}
+
+/// Sample the authoritative global surface field at a body-space direction.
+/// Returns [albedoR, albedoG, albedoB, heightMetres, roughness, materialId].
+#[wasm_bindgen]
+pub fn sample_global_surface(direction:Float64Array,profile_json:String)->Result<Float64Array,JsValue>{
+ if direction.length()!=3{return Err(js_error("Global surface direction must contain exactly three values."));}
+ let mut d=[0.0;3];direction.copy_to(&mut d);
+ let profile:SurfaceProfile=serde_json::from_str(&profile_json).map_err(js_error)?;
+ let sample=surface::sample_global_direction(Vec3::new(d[0],d[1],d[2]),&profile).map_err(js_error)?;
+ Ok(Float64Array::from(&[
+  sample.albedo[0],sample.albedo[1],sample.albedo[2],sample.height_m,
+  sample.roughness,sample.material_id as f64
+ ][..]))
+}
+
 #[wasm_bindgen]
 pub fn generate_surface_tile(face:u32,path:String,resolution:u32,gutter:u32,profile_json:String)->Result<JsValue,JsValue>{
  let profile:SurfaceProfile=serde_json::from_str(&profile_json).map_err(js_error)?;

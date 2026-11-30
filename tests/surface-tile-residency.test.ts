@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VirtualSurfaceManager } from '../src/rendering/geodesic/virtual-surface-manager.ts';
+import { SurfaceWorkerTaskError } from '../src/rendering/geodesic/surface-worker-pool.ts';
 import { generateSurfaceTile, surfaceTileKey, type SurfaceTileData, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
 import { tileId } from '../src/rendering/geodesic/icosphere.ts';
 import { createGeologicalProfile } from '../src/rendering/geodesic/surface-profile.ts';
@@ -134,5 +135,40 @@ test('warm root pages remain pinned in RAM until the body leaves its residency z
   manager.unpinCpu(key);
   assert.equal(manager.memoryBytes, 0);
   assert.equal(manager.cpuPinnedPages, 0);
+  manager.dispose();
+});
+
+test('transient worker page failures are retried and recovered without losing the page', async () => {
+  class FlakyPool extends FakePool {
+    failures = 1;
+    async request(input: SurfaceTileRequest) {
+      this.generationRequests++;
+      if (this.failures-- > 0) throw new SurfaceWorkerTaskError('tile', surfaceTileKey(input), 'runtime', 'simulated worker runtime failure');
+      return generateSurfaceTile(input);
+    }
+  }
+  const pool = new FlakyPool(), manager = new VirtualSurfaceManager({ pool: pool as never, store: new MemoryStore() });
+  const generated = await manager.request(request);
+  assert.equal(generated.key, surfaceTileKey(request));
+  assert.equal(pool.generationRequests, 2);
+  assert.equal(manager.tileRetryAttempts, 1);
+  assert.equal(manager.tileRetrySuccesses, 1);
+  assert.equal(manager.generatedPages, 1);
+  assert.equal(manager.diagnostics.find(item => item.key === generated.key)?.state, 'CPU Ready');
+  manager.dispose();
+});
+
+test('permanent surface profile validation failures are not retried', async () => {
+  class InvalidPool extends FakePool {
+    async request(input: SurfaceTileRequest) {
+      this.generationRequests++;
+      throw new SurfaceWorkerTaskError('tile', surfaceTileKey(input), 'task', 'Surface profile radius is invalid.');
+    }
+  }
+  const pool = new InvalidPool(), manager = new VirtualSurfaceManager({ pool: pool as never, store: new MemoryStore() });
+  await assert.rejects(manager.request(request), /radius is invalid/);
+  assert.equal(pool.generationRequests, 1);
+  assert.equal(manager.tileRetryAttempts, 0);
+  assert.equal(manager.diagnostics.find(item => item.key === surfaceTileKey(request))?.state, 'Failed');
   manager.dispose();
 });

@@ -223,9 +223,11 @@ test('shared geodesic cache reserves in-flight target pages before scheduling lo
 test('parent LOD coverage writes depth while child meshes are still loading', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
-  const branch = source.slice(source.indexOf('if (!targetReady)'), source.indexOf('const transition = topology.transition'));
-  assert.ok(branch.includes("transitionRole: 'depth'"));
-  assert.ok(branch.includes('return true'));
+  const branch = source.slice(source.indexOf('if(!groupReady)'), source.indexOf('if(transition.completedSourceKeys.size'));
+  assert.ok(branch.includes('this.drawTileStates(pass,[source]'));
+  assert.ok(branch.includes('morph:bodyMorph'));
+  assert.ok(source.includes("transitionRole: 'depth'"));
+  assert.ok(branch.includes('continue'));
 });
 
 test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are ready', async () => {

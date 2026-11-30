@@ -26,6 +26,7 @@ export class WebGPUSurfaceRuntime {
   /** Ключ сторінки незмінний для tile ID протягом життя цього runtime/profile. */
   private readonly pageKeyCache = new Map<string, string>();
   private readonly pinned = new Set<string>();
+  private readonly retainedPageKeys = new Set<string>();
   private readonly inFlight = new Map<string, Promise<number | undefined>>();
   private readonly meshInFlight = new Map<string, Promise<GeodesicTileMesh>>();
   private readonly rootPrefetchInFlight = new Set<string>();
@@ -99,7 +100,7 @@ export class WebGPUSurfaceRuntime {
     }
     const nextPageKeys = new Set([...next.values()].map(tile => this.pageKeyFor(tile)));
     for (const key of this.pinned) {
-      if (!nextPageKeys.has(key)) {
+      if (!nextPageKeys.has(key) && !this.retainedPageKeys.has(key)) {
         this.pages.unpin(key);
         this.pinned.delete(key);
         this.manager.markVisible(key, false);
@@ -114,6 +115,38 @@ export class WebGPUSurfaceRuntime {
         this.pinned.add(pageKey);
       }
     }
+  }
+
+  /** Pins every page already uploaded for this body while its parent system remains focused. */
+  retainResidentPages(): number {
+    if (this.disposed) return 0;
+    let retained = 0;
+    for (const key of this.pageKeyCache.values()) {
+      if (this.retainedPageKeys.has(key)) continue;
+      // A currently visible page already owns one pin; mark it retained without
+      // incrementing the reference count a second time.
+      if (this.pinned.has(key) || this.pages.pin(key)) {
+        this.pinned.add(key);
+        this.retainedPageKeys.add(key);
+        retained++;
+      }
+    }
+    return retained;
+  }
+
+  /** Releases system-level pins; currently visible leaves stay protected by the visible set. */
+  clearRetainedPages(): void {
+    if (this.disposed || this.retainedPageKeys.size === 0) return;
+    const visibleKeys = new Set([...this.visible.values()].map(tile => this.pageKeyFor(tile)));
+    for (const key of this.retainedPageKeys) {
+      if (visibleKeys.has(key)) continue;
+      if (this.pinned.has(key)) {
+        this.pages.unpin(key);
+        this.pinned.delete(key);
+      }
+      this.manager.markVisible(key, false);
+    }
+    this.retainedPageKeys.clear();
   }
 
   /** Починає обмежену кількість завантажень і повертає кількість реально запущених запитів. */

@@ -114,7 +114,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,8);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,9);
 });
 
 
@@ -294,10 +294,21 @@ test('parent and child height pages stay close at stitched shared-edge vertices'
  assert.ok(maxDifferenceM<25,'parent/child bilinear height mismatch is '+maxDifferenceM.toFixed(3)+' m');
 });
 
+test('aged moons use distinct deterministic impact fields instead of sharing one lunar texture',()=>{
+ const phobos=createGeologicalProfile({id:'phobos',massKg:1.0659e16,meanRadiusM:11080} as never);
+ const deimos=createGeologicalProfile({id:'deimos',massKg:1.4762e15,meanRadiusM:6200} as never);
+ assert.notEqual(phobos.seed,deimos.seed,'each moon must have its own stable geological seed');
+ assert.ok(phobos.age>0.9&&deimos.age>0.9,'airless Mars moons must retain ancient impact histories');
+ const phobosTile=generateSurfaceTile({planetId:'phobos',seed:phobos.seed,tile:tileId(0),resolution:24,gutter:2,profile:phobos});
+ const deimosTile=generateSurfaceTile({planetId:'deimos',seed:deimos.seed,tile:tileId(0),resolution:24,gutter:2,profile:deimos});
+ assert.notDeepEqual(phobosTile.albedo,deimosTile.albedo,'Phobos and Deimos must not reuse the same albedo field');
+ assert.notDeepEqual(phobosTile.height,deimosTile.height,'Phobos and Deimos must not reuse the same impact relief');
+});
+
 test('geodesic profiles version the expanded generator and keep vegetation opt-in',()=>{
  const barren=createGeologicalProfile(earth as never);
  const living=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:true}} as never);
- assert.equal(barren.algorithmVersion,8);
+ assert.equal(barren.algorithmVersion,9);
  assert.equal(barren.lifeEnabled,false);
  assert.equal(living.lifeEnabled,true);
 });

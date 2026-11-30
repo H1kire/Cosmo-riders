@@ -66,25 +66,19 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(backend, /pass\.draw\(resources\.count\)/);
 });
 
-test('graphics presets provide independent geodesic upload budgets and valid render scales', () => {
+test('graphics presets provide bounded render and quality defaults', () => {
   for (const level of ['low', 'medium', 'high', 'ultra'] as const) {
     const settings = createGraphicsSettings(level);
     assert.ok(settings.renderScale >= 0.5 && settings.renderScale <= 1.25);
-    assert.ok(settings.geodesic.uploadsPerFrame >= 1 && settings.geodesic.uploadsPerFrame <= 8);
     assert.ok(settings.msaaSamples === 1 || settings.msaaSamples === 4);
-    assert.notEqual(settings.geodesic, createGraphicsSettings(level).geodesic);
   }
 });
 
-test('runtime graphics controls clamp render scale and per-frame upload work', () => {
+test('runtime graphics controls clamp render scale', () => {
   assert.equal(resolveRenderScale(0.72), 0.72);
   assert.equal(resolveRenderScale(0), 0.5);
   assert.equal(resolveRenderScale(4), 1.25);
   assert.equal(resolveRenderScale(Number.NaN), 1);
-  assert.equal(resolveUploadsPerFrame(3.8), 3);
-  assert.equal(resolveUploadsPerFrame(0), 1);
-  assert.equal(resolveUploadsPerFrame(99), 8);
-  assert.equal(resolveUploadsPerFrame(undefined), 1);
 });
 
 test('active WebGPU backend allocates scaled scene and depth targets while presenting at canvas size', async () => {
@@ -123,18 +117,19 @@ test('frame-time summary reports average, percentiles, peak and FPS',()=>{
  assert.equal(stats.p95Ms,40);assert.equal(stats.peakMs,40);assert.ok(Math.abs(stats.fps-1000/22)<1e-9);
  assert.deepEqual(summarizeFrameTimes([]),{sampleCount:0,averageMs:0,medianMs:0,p95Ms:0,peakMs:0,fps:0});
 });
-test('performance diagnostics use real pass timestamps and active renderer work counters',async()=>{
+test('performance diagnostics expose renderer timings without geodesic tile counters',async()=>{
  const {readFile}=await import('node:fs/promises');
  const backend=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
- const geo=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
  const panel=await readFile(new URL('../lab/graphics-settings.ts',import.meta.url),'utf8');
  assert.match(backend,/timestamp-query/);assert.match(backend,/resolveQuerySet/);
  assert.match(backend,/gpuTimingSupported:Boolean\(this\.timestampQuerySet\)/);
  assert.match(backend,/metrics\.drawCalls\+\+/);assert.match(backend,/metrics\.renderPasses\+=postPasses/);
- assert.match(geo,/getFrameDiagnostics\(\)/);assert.match(geo,/frameDrawCalls\+\+/);
- assert.match(panel,/timestamp-query не поддерживается/);assert.match(panel,/GPU utilization: API не предоставляет/);
+ assert.ok(!backend.includes('geodesicSystem'));
+ assert.ok(!panel.includes('visibleGeodesicTiles'));
+ assert.ok(!panel.includes('targetReadyTiles'));
+ assert.ok(!panel.includes('drawnTiles'));
+ assert.ok(!panel.includes('surfaceUploadsPerFrame'));
 });
-
 
 test('WebGPU lifecycle guards stale initialization and allows bounded device recovery',async()=>{
  const {readFile}=await import('node:fs/promises');

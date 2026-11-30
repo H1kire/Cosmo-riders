@@ -610,6 +610,7 @@ export class WebGPUGeodesicSurfaceSystem {
     const lastUploadError=[...runtimes].reverse().find(runtime=>runtime.lastUploadError)?.lastUploadError??null;
     return {
       ...page,
+      ...this.getFrameDiagnostics(),
       topology:this.getTopologyDiagnostics(),
       uploadTaskErrors:runtimes.reduce((sum,runtime)=>sum+runtime.uploadErrors,0),
       lastUploadTaskError:lastUploadError,

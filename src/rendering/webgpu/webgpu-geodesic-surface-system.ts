@@ -529,10 +529,6 @@ export class WebGPUGeodesicSurfaceSystem {
       return true;
     }
     this.desiredMeshes.set(body.id, new Set(targetItems.map(item => item.key)));
-      }
-      return true;
-    }
-    this.desiredMeshes.set(body.id, new Set(targetItems.map(item => item.key)));
     if (!targetReady) {
       this.frameBodiesWaitingTarget++;
       this.frameMissingPageTiles+=targetItems.filter(item=>item.layer===undefined).length;

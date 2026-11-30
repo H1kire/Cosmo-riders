@@ -219,6 +219,27 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
 fn sample(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  if p.kind=="gas-giant"||p.kind=="ice-giant"{atmosphere(d,p)}else{geology(d,p,plate_set)}
 }
+
+/// Stable output of the canonical global surface field at one body-space direction.
+#[derive(Clone,Copy,Debug)]
+pub struct GlobalSurfaceSample{
+ pub albedo:[f64;3],pub height_m:f64,pub roughness:f64,pub material_id:u8
+}
+
+/// The single authoritative sampler used by tile generation and direct global queries.
+/// All macro, biome, material and micro-detail fields are evaluated in normalized
+/// body-space direction, never in tile-local UV coordinates.
+pub fn sample_global_direction(direction:Vec3,p:&SurfaceProfile)->Result<GlobalSurfaceSample,String>{
+ if !direction.finite()||direction.norm2()<1e-24{return Err("Global surface direction must be finite and non-zero.".into());}
+ if !p.mean_radius_m.is_finite()||p.mean_radius_m<=0.0||!p.gravity_m_s2.is_finite()||p.gravity_m_s2<=0.0{return Err("Surface profile radius and gravity must be positive.".into());}
+ let d=normalize(direction);
+ let plate_set=if p.kind=="gas-giant"||p.kind=="ice-giant"{Vec::new()}else{plates(p.seed as u32,p)};
+ let value=sample(d,p,&plate_set);
+ let (negative_limit,positive_limit)=height_limits(p);
+ let limit=if value.height<0.0{negative_limit}else{positive_limit};
+ let fraction=clamp(value.height*limit/p.mean_radius_m,-negative_limit/p.mean_radius_m,positive_limit/p.mean_radius_m);
+ Ok(GlobalSurfaceSample{albedo:value.color,height_m:fraction*p.mean_radius_m,roughness:clamp(value.rough,0.0,1.0),material_id:value.material})
+}
 fn set_u8(dst:&mut Vec<u8>,values:&[f64]){for v in values{dst.push((clamp(*v,0.0,1.0)*255.0).round() as u8);}}
 pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProfile)->Result<TileOutput,String>{
  if resolution<8||resolution>1024{return Err("Surface tile resolution must be in [8, 1024].".into());}

@@ -234,58 +234,6 @@ test('parent LOD coverage writes depth while child meshes are still loading', as
   assert.ok(branch.includes('continue'));
 });
 
-test('backend draws a same-scene WebGPU sphere until geodesic surface tiles are ready', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('let surfaceDrawn = false;'));
-  assert.ok(source.includes('surfaceDrawn = this.geodesicSystem?.drawBody('));
-  assert.ok(source.includes('if (surfaceDrawn) {'));
-  assert.ok(source.includes('drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),true);'));
-  assert.ok(source.includes('disableProceduralRelief ? -1 : body.star ? 1 : 0'));
-  assert.ok(source.includes('createSurfaceCoverageModel(body.model,body.surfaceProfile!)'));
-  assert.ok(source.includes('coverageModel[index]*=coverageScale'));
-  assert.ok(source.includes('metrics.surfaceFallbackBodies++;'));
-  assert.ok(!source.includes('drawBodySphere(body.model);'));
-  assert.ok(source.includes('The already-drawn coverage sphere is the permanent full-body fallback.'));
-  assert.ok(source.includes('pass.setPipeline(this.pipeline);'));
-});
-
-test('geodesic GPU initialization and body draw failures are retained without stopping the scene', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const [system,backend] = await Promise.all([
-    readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8'),
-    readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8')
-  ]);
-  assert.ok(system.includes('GPU allocation/format failures must not abort the whole scene render loop.'));
-  assert.ok(system.includes('recordFrameError(error: unknown): void'));
-  assert.ok(system.includes('frameErrors:this.frameErrors,lastFrameError:this.lastFrameError'));
-  assert.ok(backend.includes('this.geodesicSystem?.recordFrameError(error)'));
-  assert.ok(backend.includes('surfaceDrawn = false;'));
-});
-
-test('planet diagnostics report bootstrap bodies and every surface-pipeline failure class', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('const pipelineErrors=(cache?.uploadTaskErrors??0)+(cache?.meshTaskErrors??0)+(cache?.topologyErrors??0)+(cache?.frameErrors??0);'));
-  assert.ok(source.includes('fallbackBodies:this.webgpuBackend?.performanceDiagnostics?.surfaceFallbackBodies??0'));
-  assert.ok(source.includes('pageCapacity:cache?.capacity??0'));
-  assert.ok(source.includes('gpuResidentBytes:cache?.residentBytes??0'));
-  assert.ok(source.includes('pageEvictions:cache?.evictionCount??0'));
-  assert.ok(source.includes('cache?.lastMeshTaskError'));
-  assert.ok(source.includes('cache?.lastUploadTaskError'));
-});
-
-test('surface pipeline shares worker capacity without allowing mesh jobs to starve page uploads',async()=>{
- const {readFile}=await import('node:fs/promises');
- const [pool,system]=await Promise.all([
-  readFile(new URL('../src/rendering/geodesic/surface-worker-pool.ts',import.meta.url),'utf8'),
-  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
- ]);
- assert.ok(pool.includes('Math.min(3,Math.max(1,cores-1),requested)'));
- assert.ok(pool.includes('Math.min(12,Math.floor(options.maxPendingTasks??this.concurrency*4))'));
- assert.ok(system.includes('this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks)'));
- assert.ok(system.includes('this.meshRequestsRemainingThisFrame>0'));
-});
 test('star glare and lens flare use the same top-left UV origin as the post-process shader',async()=>{
  const {readFile}=await import('node:fs/promises');
  const [solar,backend]=await Promise.all([
@@ -308,26 +256,6 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
 });
 
 
-test('surface diagnostics distinguish full-body coverage from optional geodesic detail', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const [source,backend] = await Promise.all([
-    readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8'),
-    readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8')
-  ]);
-  assert.ok(source.includes('selectedGeodesicTiles:'));
-  assert.ok(source.includes('targetResidentPages:'));
-  assert.ok(source.includes('targetResidentMeshes:'));
-  assert.ok(source.includes('targetReadyTiles:'));
-  assert.ok(source.includes('targetPendingTiles:'));
-  assert.ok(source.includes('drawnTiles,'));
-  assert.ok(source.includes('this.frameVisibleTiles.add(item.key)'));
-  assert.ok(backend.includes('surfaceBaseCoverageBodies:0'));
-  assert.ok(backend.includes('surfaceDetailSelectedTiles:0'));
-  assert.ok(backend.includes('surfaceDetailReadyTiles:0'));
-  assert.ok(backend.includes('surfaceDetailDrawnTiles:0'));
-  assert.ok(backend.includes('surfaceDetailPendingTiles:0'));
-});
-
 test('shared GPU allocation reserves root coverage and at least 96 detail pages when hardware permits', async () => {
   const { resolveSurfacePageAllocation } = await import('../src/rendering/webgpu/webgpu-backend.ts');
   const single = resolveSurfacePageAllocation(128, 1, 256, 0);
@@ -336,4 +264,18 @@ test('shared GPU allocation reserves root coverage and at least 96 detail pages 
   assert.equal(single.maxPages, 116);
   assert.equal(crowded.requiredRootPages, 160);
   assert.equal(crowded.maxPages, 256);
+});
+
+
+test('solid bodies render through one full-sphere procedural pass without geodesic tile work', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('drawBodySphere(body.model, false);'));
+  assert.ok(source.includes('metrics.proceduralSurfaceBodies++;'));
+  assert.ok(!source.includes('geodesicSystem'));
+  assert.ok(!source.includes('surfaceDetailReadyTiles'));
+  assert.ok(!source.includes('surfaceDetailDrawnTiles'));
+  assert.ok(!source.includes('surfaceDetailPendingTiles'));
+  assert.ok(!source.includes('surfaceUploadsPerFrame'));
+  assert.ok(!source.includes('resolveSurfacePageAllocation'));
 });

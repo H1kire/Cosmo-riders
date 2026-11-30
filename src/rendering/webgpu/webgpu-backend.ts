@@ -1185,7 +1185,7 @@ export class WebGPUBackend {
       atmosphereBodyCount:frame.bodies.filter(b=>Boolean(b.atmosphere)).length,
       cloudBodyCount:frame.bodies.filter(b=>Boolean(b.clouds?.length)).length,
       cloudLayerCount:frame.bodies.reduce((n,b)=>n+(b.clouds?.length??0),0),
-      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,geodesicDrawCalls:0,visibleGeodesicTiles:0,surfaceFallbackBodies:0,surfaceUploadsPerFrame:0,backendEncodeMs:0
+      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,geodesicDrawCalls:0,visibleGeodesicTiles:0,surfaceFallbackBodies:0,surfaceBaseCoverageBodies:0,surfaceDetailSelectedTiles:0,surfaceDetailReadyTiles:0,surfaceDetailDrawnTiles:0,surfaceDetailPendingTiles:0,surfaceUploadsPerFrame:0,backendEncodeMs:0
     };
     const encoder = this.device.createCommandEncoder();
     const colorAttachment: any = {
@@ -1288,6 +1288,7 @@ export class WebGPUBackend {
         // It writes depth; all generated geodesic tiles sit in front and paint over it.
         // Any missing, delayed or transitioning tile reveals this sphere, never black.
         drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),true);
+        metrics.surfaceBaseCoverageBodies++;
         let surfaceDrawn = false;
         try {
           surfaceDrawn = this.geodesicSystem?.drawBody(
@@ -1326,6 +1327,10 @@ export class WebGPUBackend {
       metrics.surfaceBodiesWaitingRenderer=geoStats.surfaceBodiesWaitingRenderer??0;
       metrics.surfaceMissingPageTiles=geoStats.surfaceMissingPageTiles??0;
       metrics.surfaceMissingMeshTiles=geoStats.surfaceMissingMeshTiles??0;
+      metrics.surfaceDetailSelectedTiles=geoStats.selectedGeodesicTiles??0;
+      metrics.surfaceDetailReadyTiles=geoStats.targetReadyTiles??0;
+      metrics.surfaceDetailDrawnTiles=geoStats.visibleGeodesicTiles??0;
+      metrics.surfaceDetailPendingTiles=geoStats.targetPendingTiles??0;
     }
     pass.setPipeline(this.effectPipeline);
     for (const body of frame.bodies) {

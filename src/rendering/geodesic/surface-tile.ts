@@ -216,6 +216,37 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);
   if(forestMask>.35){color=[color[0]*(1-forestMask)+.035*forestMask,color[1]*(1-forestMask)+.22*forestMask,color[2]*(1-forestMask)+.055*forestMask];material=17;rough=clamp(rough*(1-forestMask*.25)+forestMask*.88);}
  }
+ // Body-space impact weathering is shared by every geodesic face and LOD.
+ const impactScale=clamp(520000/Math.max(1,p.meanRadiusM),2.5,72);
+ const impactField=fbm([d[0]*impactScale,d[1]*impactScale,d[2]*impactScale],seed+2203,5);
+ const impactBasin=1-smooth(.28,.52,impactField);
+ const impactRim=smooth(.43,.61,impactField)*(1-smooth(.70,.88,impactField));
+ const ejectaField=fbm([d[0]*impactScale*2.3,d[1]*impactScale*2.3,d[2]*impactScale*2.3],seed+2213,3);
+ const ejectaRays=clamp((ejectaField-.43)*2.1);
+ const fractureField=1-Math.abs(fbm([d[0]*impactScale*1.65,d[1]*impactScale*1.65,d[2]*impactScale*1.65],seed+2221,4)-.5)*2;
+ const fractureMask=smooth(.70,.91,fractureField);
+ const resurfacing=clamp(p.tectonicActivity*.62+p.volcanicActivity*.9+p.erosion*.18);
+ const impactStrength=clamp(p.age)*(1-resurfacing*.72);
+ const icyCrust=p.kind==='icy';
+ const basinShade=impactBasin*impactStrength*(icyCrust?.12:.22);
+ const rimLift=impactRim*impactStrength*(icyCrust?.14:.105);
+ const ejectaTint=ejectaRays*impactStrength*(icyCrust?.035:.075);
+ color=[
+  clamp(color[0]*(1-basinShade)+rimLift*.82+ejectaTint*.9),
+  clamp(color[1]*(1-basinShade*.78)+rimLift*.9+ejectaTint*.82),
+  clamp(color[2]*(1-basinShade*.55)+rimLift+ejectaTint*.72)
+ ];
+ const fractureStrength=impactStrength*(p.iceFraction*.48+p.tectonicActivity*.52);
+ height+=-impactBasin*impactStrength*(icyCrust?.052:.068)+impactRim*impactStrength*(icyCrust?.036:.046)
+  +(ejectaField-.5)*impactStrength*.012+fractureMask*fractureStrength*(icyCrust?.028:.009);
+ if(icyCrust){
+  color=color.map((value,index)=>clamp(value+fractureMask*fractureStrength*(index===0?.012:index===1?.025:.04))) as [number,number,number];
+ }else{
+  const regolith=fbm([d[0]*impactScale*4.1,d[1]*impactScale*4.1,d[2]*impactScale*4.1],seed+2243,3);
+  const weatheredTone=(regolith-.5)*impactStrength*.075;
+  color=color.map(value=>clamp(value+weatheredTone)) as [number,number,number];
+ }
+ rough=clamp(rough+impactStrength*(icyCrust?.08:.12)+impactBasin*impactStrength*.06);
  color=enrichTerrainDetail(color,d,p,material);
  color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};

@@ -52,6 +52,13 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let volatile_retention=1.0-smooth(150.0,320.0,p.temperature_k)*(1.0-clamp(p.volatile_fraction,0.0,1.0));
  let frost=clamp(smooth(0.68,0.96,latitude)*(p.ice_fraction*(0.28+0.72*cold_retention)+p.water_fraction*0.06*cold_retention+p.volatile_fraction*0.04*volatile_retention),0.0,1.0);
  let atmospheric_weathering=clamp((1.0+p.pressure_pa.max(0.0)).log10()/7.0,0.0,1.0);
+ // Composition-derived generator controls reuse existing fields and noise samples.
+ // Moon keeps the exact prior values and its dedicated impact-weathering path.
+ let impact_retention=if p.body_id=="moon"{p.age}else{clamp(p.age*(1.0-p.erosion*0.55)*(1.0-atmospheric_weathering*0.25),0.0,1.0)};
+ let crustal_complexity=if p.body_id=="moon"{p.tectonic_activity}else{clamp(p.tectonic_activity*(0.55+p.silicate_fraction*0.3+p.iron_fraction*0.15),0.0,1.0)};
+ let mineral_diversity=if p.body_id=="moon"{0.0}else{clamp(p.iron_fraction*0.35+p.sulfur_fraction*0.8+p.volatile_fraction*0.4+p.silicate_fraction*0.25,0.0,1.0)};
+ let wind_activity=if p.body_id=="moon"{0.0}else{clamp(p.erosion*(0.25+atmospheric_weathering*0.75)*(1.0-p.ice_fraction*0.55),0.0,1.0)};
+ let cryovolcanic_activity=if p.body_id=="moon"{p.volcanic_activity}else{clamp(p.volcanic_activity*0.25+p.tectonic_activity*p.ice_fraction*0.6+p.volatile_fraction*0.18,0.0,1.0)};
  let tectonic=boundary*crustal_complexity;
  let detail=fbm(d.scale(47.0),seed.wrapping_add(97),3);
  let material_province=fbm(d.scale(4.2),seed.wrapping_add(1981),4)*0.78+fbm(d.scale(8.4),seed.wrapping_add(1983),3)*0.22;

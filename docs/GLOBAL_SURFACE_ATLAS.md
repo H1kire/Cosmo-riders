@@ -106,3 +106,18 @@ Any change to field definitions, channel semantics, material IDs, profile inputs
 ## Diagnostic naming implemented in the first code slice
 
 The WebGPU system now exposes selected target tiles, GPU-resident target pages, GPU-ready meshes, fully ready target tiles, pending target tiles and per-body tiles actually submitted for drawing. These counters are intentionally distinct: the topology audit describes coverage, not texture or mesh readiness.
+
+## Implemented foundation
+
+- TypeScript and Rust now expose matching twenty-face chart lookup based on ray/triangle-plane intersection and barycentric coordinates.
+- Rust exposes `sample_global_direction`; production `generate_tile` and the direct WASM sampler share the same global directional field.
+- WASM exports `locate_geodesic_surface_chart` and `sample_global_surface`; a typed TypeScript wrapper is available for tools and validation.
+- The global field remains sampled directly in normalized body-space direction. This is a virtual atlas: it avoids allocating a monolithic planet bitmap and naturally supports region/page streaming.
+- Worker tile and mesh failures classified as transient are retried up to two times with bounded exponential backoff. Permanent profile/data validation errors are not retried. Retry and recovery counters are exposed in diagnostics.
+- LOD refinement transitions are grouped by source parent. A parent region starts its own crossfade as soon as its complete descendant cover has resident pages and ready meshes; unrelated unfinished regions no longer block that region's refinement.
+- Diagnostics now distinguish selected leaves, GPU-resident pages, GPU-ready meshes, fully ready targets, pending targets and actual draw submissions. The graphics log prints these separately.
+- Automated coverage includes 4,000 deterministic sphere directions, all twenty chart centers, parent/child coverage grouping, and every explicit planetary/satellite profile in both TypeScript and Rust test suites.
+
+## Remaining verification boundary
+
+CI can validate deterministic generation, channel bounds, chart coverage, topology, worker recovery, type safety and build output. It cannot prove visual quality or GPU timing on a user's physical adapter. Final visual checks of Phobos/Deimos, seam behavior, parent/child crossfades and sustained 60 FPS still require an in-browser WebGPU session. The atlas is currently evaluated as a deterministic virtual field; a separately baked high-resolution macro cache remains an optional later optimization, not a prerequisite for correctness.

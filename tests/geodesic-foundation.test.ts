@@ -682,7 +682,7 @@ test('WebGPU LOD transitions retain the previous complete cover until every targ
  assert.ok(source.includes('const sourceStates = topology.transition?.source ?? []'));
  assert.ok(source.includes('const retainedTiles = [...unionByKey.values()]'));
  assert.ok(source.includes('runtime.setVisibleTiles(retainedTiles)'));
- assert.ok(source.includes('const targetReady = targetItems.length > 0 && targetItems.every'));
+ assert.ok(source.includes('const targetReady = targetItems.length > 0 && targetReadyTiles===targetItems.length'));
  assert.ok(source.includes('if (topology.transition)'));
  assert.ok(source.includes('if (!targetReady) {'));
  assert.ok(source.includes("transitionRole: 'depth'"));

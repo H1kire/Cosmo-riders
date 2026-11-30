@@ -216,7 +216,7 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
  atmospheric=enrich_palette(atmospheric,d,p,10);
  Sample{color:atmospheric,height:0.0,rough,material:10}
 }
-fn sample(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
+fn sample_global_field(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  if p.kind=="gas-giant"||p.kind=="ice-giant"{atmosphere(d,p)}else{geology(d,p,plate_set)}
 }
 
@@ -234,7 +234,7 @@ pub fn sample_global_direction(direction:Vec3,p:&SurfaceProfile)->Result<GlobalS
  if !p.mean_radius_m.is_finite()||p.mean_radius_m<=0.0||!p.gravity_m_s2.is_finite()||p.gravity_m_s2<=0.0{return Err("Surface profile radius and gravity must be positive.".into());}
  let d=normalize(direction);
  let plate_set=if p.kind=="gas-giant"||p.kind=="ice-giant"{Vec::new()}else{plates(p.seed as u32,p)};
- let value=sample(d,p,&plate_set);
+ let value=sample_global_field(d,p,&plate_set);
  let (negative_limit,positive_limit)=height_limits(p);
  let limit=if value.height<0.0{negative_limit}else{positive_limit};
  let fraction=clamp(value.height*limit/p.mean_radius_m,-negative_limit/p.mean_radius_m,positive_limit/p.mean_radius_m);
@@ -261,7 +261,7 @@ pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProf
   let px=col as f64/(resolution as f64-1.0);let py=row as f64/(resolution as f64-1.0);
   // Shared geodesic edges use linear, orientation-independent sample spacing.
   let u=px*(1.0-py);let v=py;
-  let d=barycentric_direction(tile.triangle,u,v)?;let s=sample(d,p,&plate_set);
+  let d=barycentric_direction(tile.triangle,u,v)?;let s=sample_global_field(d,p,&plate_set);
   let height_m=height_fraction(s.height)*p.mean_radius_m;
   let radius_scale=1.0+height_m/p.mean_radius_m;
   directions.push(d);

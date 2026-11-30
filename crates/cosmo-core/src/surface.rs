@@ -172,7 +172,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  
  } else {
   // Reuse the existing crater/erosion mask instead of adding another FBM height field.
-  let aged_patina=clamp(varied.mask*p.age*0.16,0.0,1.0);
+  let aged_patina=clamp(terrain_mask*p.age*0.16,0.0,1.0);
   let aged_tone=if p.kind=="icy"{[0.035,0.045,0.06]}else if p.kind=="volcanic"{[0.04,0.018,0.008]}else{[0.035,0.024,0.016]};
   color=[0,1,2].map(|index|clamp(color[index]*(1.0-aged_patina*0.18)+aged_tone[index]*aged_patina,0.0,1.0));
  }

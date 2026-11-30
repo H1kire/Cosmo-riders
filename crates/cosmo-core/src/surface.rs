@@ -369,4 +369,21 @@ mod tests {
   assert!(sample_global_direction(Vec3::new(1.0,0.0,0.0),&invalid).is_err());
  }
 
+ #[test]
+ fn every_catalogued_solar_system_body_profile_has_finite_global_samples(){
+  let ids=["mercury","venus","earth","mars","moon","phobos","deimos","io","europa","ganymede","callisto","titan","triton","amalthea","thebe","adrastea","metis","himalia","mimas","enceladus","tethys","dione","rhea","hyperion","iapetus","phoebe","janus","epimetheus","helene","atlas","prometheus","pandora","pan","miranda","ariel","umbriel","titania","oberon","naiad","thalassa","despina","galatea","larissa","proteus","nereid","jupiter","saturn","uranus","neptune"];
+  for id in ids{
+   let mut profile=earth();profile.body_id=id.into();
+   profile.kind=match id{"jupiter"|"saturn"=>"gas-giant","uranus"|"neptune"=>"ice-giant","io"|"venus"=>"volcanic","europa"|"ganymede"|"callisto"|"titan"|"triton"|"amalthea"|"mimas"|"enceladus"|"tethys"|"dione"|"rhea"|"hyperion"|"iapetus"|"phoebe"|"janus"|"epimetheus"|"helene"|"atlas"|"prometheus"|"pandora"|"pan"|"miranda"|"ariel"|"umbriel"|"titania"|"oberon"|"naiad"|"thalassa"|"despina"|"galatea"|"larissa"|"proteus"|"nereid"=>"icy",_=>"rocky"}.into();
+   let sample=sample_global_direction(Vec3::new(0.31,0.72,-0.44),&profile).unwrap_or_else(|error|panic!("{id}: {error}"));
+   assert!(sample.albedo.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0),"{id} albedo");
+   assert!(sample.height_m.is_finite(),"{id} height");
+   assert!(sample.roughness.is_finite()&&sample.roughness>=0.0&&sample.roughness<=1.0,"{id} roughness");
+   assert!(sample.material_id<=19,"{id} material id");
+   let tile=generate_tile(0,"",8,1,&profile).unwrap_or_else(|error|panic!("{id} tile: {error}"));
+   assert_eq!(tile.height.len(),100,"{id} height page size");
+   assert!(tile.height.iter().all(|value|value.is_finite()),"{id} tile height");
+  }
+ }
+
 }

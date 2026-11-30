@@ -319,10 +319,15 @@ fn vertexMain(input: VertexInput) -> VertexOutput {
     let fineRelief = noise3(input.position * (27.0 * detailScale));
     let surfaceAge = select(clamp(body.ringParams.x, 0.0, 1.0), 0.0, body.ringParams.w > 0.5);
     let resurfacing = clamp(body.surfaceParams.y * 0.62 + body.surfaceParams.z * 0.9 + body.surfaceParams.w * 0.18, 0.0, 1.0);
-    let impactField = fbm3(input.position * (18.0 + surfaceAge * 30.0));
-    let impactBasin = 1.0 - smoothstep(0.30, 0.56, impactField);
-    let impactRim = smoothstep(0.44, 0.64, impactField) * (1.0 - smoothstep(0.72, 0.90, impactField));
-    let impactRelief = (impactRim * 0.75 - impactBasin * 0.55) * surfaceAge * (1.0 - resurfacing * 0.72);
+    var impactRelief = 0.0;
+    // Preserve the known-good lunar relief only. A second displacement field on
+    // every other fallback sphere produced needle-like silhouettes.
+    if (body.ringParams.z > 0.5 && surfaceAge > 0.001) {
+      let impactField = fbm3(input.position * (18.0 + surfaceAge * 30.0));
+      let impactBasin = 1.0 - smoothstep(0.30, 0.56, impactField);
+      let impactRim = smoothstep(0.44, 0.64, impactField) * (1.0 - smoothstep(0.72, 0.90, impactField));
+      impactRelief = (impactRim * 0.75 - impactBasin * 0.55) * surfaceAge * (1.0 - resurfacing * 0.72);
+    }
     var reliefScale = 0.0016;
     if (kind > 7.5 && kind < 8.5) { reliefScale = 0.0040; }
     else if (kind > 6.5 && kind < 7.5) { reliefScale = 0.0024; }
@@ -655,21 +660,29 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
   // detailed GPU pages are still being generated or restored from IndexedDB.
   let surfaceAge = select(clamp(body.ringParams.x, 0.0, 1.0), 0.0, body.ringParams.w > 0.5);
   if (surfaceAge > 0.001 && !(kind > 2.5 && kind < 4.5)) {
-    let impactScale = 18.0 + surfaceAge * 30.0;
-    let impactField = fbm3(direction * impactScale);
-    let basin = 1.0 - smoothstep(0.30, 0.56, impactField);
-    let rim = smoothstep(0.44, 0.64, impactField) * (1.0 - smoothstep(0.72, 0.90, impactField));
-    let ejecta = clamp((fbm3(direction * (impactScale * 2.3)) - 0.43) * 2.1, 0.0, 1.0);
-    let fracture = 1.0 - abs(fbm3(direction * (impactScale * 1.65)) - 0.5) * 2.0;
-    let fractureMask = smoothstep(0.70, 0.91, fracture);
-    let resurfacing = clamp(tectonic * 0.62 + volcanic * 0.9 + erosion * 0.18, 0.0, 1.0);
-    let impactStrength = surfaceAge * (1.0 - resurfacing * 0.72);
-    let basinShade = basin * impactStrength * 0.20;
-    let rimLift = rim * impactStrength * 0.12;
-    let ejectaTint = ejecta * impactStrength * 0.065;
-    albedo = albedo * (1.0 - basinShade) + vec3<f32>(rimLift + ejectaTint * 0.9, rimLift + ejectaTint * 0.82, rimLift + ejectaTint * 0.72);
-    let fractureStrength = impactStrength * (body.material.w * 0.48 + tectonic * 0.52);
-    albedo += vec3<f32>(0.012, 0.025, 0.04) * fractureMask * fractureStrength;
+    if (body.ringParams.z > 0.5) {
+      // Preserve the current Moon appearance exactly.
+      let impactScale = 18.0 + surfaceAge * 30.0;
+      let impactField = fbm3(direction * impactScale);
+      let basin = 1.0 - smoothstep(0.30, 0.56, impactField);
+      let rim = smoothstep(0.44, 0.64, impactField) * (1.0 - smoothstep(0.72, 0.90, impactField));
+      let ejecta = clamp((fbm3(direction * (impactScale * 2.3)) - 0.43) * 2.1, 0.0, 1.0);
+      let fracture = 1.0 - abs(fbm3(direction * (impactScale * 1.65)) - 0.5) * 2.0;
+      let fractureMask = smoothstep(0.70, 0.91, fracture);
+      let resurfacing = clamp(tectonic * 0.62 + volcanic * 0.9 + erosion * 0.18, 0.0, 1.0);
+      let impactStrength = surfaceAge * (1.0 - resurfacing * 0.72);
+      let basinShade = basin * impactStrength * 0.20;
+      let rimLift = rim * impactStrength * 0.12;
+      let ejectaTint = ejecta * impactStrength * 0.065;
+      albedo = albedo * (1.0 - basinShade) + vec3<f32>(rimLift + ejectaTint * 0.9, rimLift + ejectaTint * 0.82, rimLift + ejectaTint * 0.72);
+      let fractureStrength = impactStrength * (body.material.w * 0.48 + tectonic * 0.52);
+      albedo += vec3<f32>(0.012, 0.025, 0.04) * fractureMask * fractureStrength;
+    } else {
+      // A subdued colour-only patina reuses the existing detail field.
+      let patina = clamp(surfaceAge * detail * 0.10, 0.0, 0.10);
+      let tone = select(vec3<f32>(0.035, 0.024, 0.016), vec3<f32>(0.035, 0.045, 0.06), kind > 7.5 && kind < 8.5);
+      albedo = mix(albedo, albedo * 0.92 + tone, patina);
+    }
     albedo = clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0));
   }
   let diffuse = max(dot(normalize(input.worldNormal), normalize(input.lightDirection)), 0.0);
@@ -1263,7 +1276,7 @@ export class WebGPUBackend {
         matrix.set([solarIrradiance, 1, frame.sunRadius ?? 0, body.detail ?? 1], 52);
         matrix.set([frame.sunPosition[0], frame.sunPosition[1], frame.sunPosition[2], body.shadowsEnabled === false ? 0 : 1], 56);
         matrix.set(body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, 60);
-        matrix.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [body.surfaceProfile?.age ?? 0, 0, 0, 0], 92);
+        matrix.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [body.surfaceProfile?.age ?? 0, 0, body.id === 'moon' ? 1 : 0, 0], 92);
         this.device.queue.writeBuffer(resources.uniform, 0, matrix);
         pass.setBindGroup(0, resources.bindGroup);
         pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);

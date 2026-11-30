@@ -20,7 +20,9 @@ export function resolveSurfacePageAllocation(pageResolution:number,solidBodyCoun
  const bodies=Number.isFinite(solidBodyCount)?Math.max(0,Math.floor(solidBodyCount)):0;
  const layers=Number.isFinite(maxArrayLayers)?Math.max(1,Math.min(1024,Math.floor(maxArrayLayers))):256;
  const pageSize=resolution+4;
- const detailReserve=Math.min(128,Math.max(32,bodies*4));
+ // Keep a meaningful shared detail pool even when many bodies exist.
+ // The root-face reserve protects every visible body; this extra pool serves LOD refinement.
+ const detailReserve=Math.min(128,Math.max(96,bodies*8));
  const maxPages=Math.min(layers,Math.max(20,bodies*20+detailReserve));
  const gpuBudgetBytes=Math.max(Number.isFinite(minimumBudgetBytes)?Math.max(0,minimumBudgetBytes):0,pageSize*pageSize*14*maxPages);
  return{maxPages,gpuBudgetBytes,requiredRootPages:bodies*20,pageBytes:pageSize*pageSize*14};

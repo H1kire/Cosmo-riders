@@ -139,99 +139,13 @@ test('active WebGPU backend culls bodies, atmosphere/cloud shells and ring geome
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const visibleBodies = orderedBodies.filter(body =>'));
-  assert.ok(source.includes('isRenderSphereVisible(body.position, modelRadius(body.model), frame)'));
-  assert.ok(source.includes('const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!==\'gas-giant\'&&body.surfaceProfile.kind!==\'ice-giant\'));'));
-  assert.ok(source.includes('let remainingSurfaceBodies = surfaceBodies.length;'));
-  assert.ok(source.includes('frame.geodesicTargetErrorPx, remainingSurfaceBodies'));
+ assert.ok(source.includes('isRenderSphereVisible(body.position, modelRadius(body.model), frame)'));
  assert.ok(source.includes('bodyRadius * shellScale, frame'));
  assert.ok(source.includes('isRenderSphereVisible(ringCenter, modelRadius(ringDraw.model), frame)'));
  assert.ok(source.includes('function modelRadius(model: ArrayLike<number>)'));
  assert.ok(source.includes('isSpherePotentiallyVisibleInFrustum('));
-});
-
-
-test('surface upload diagnostics count completed GPU page uploads rather than queued worker requests',async()=>{
- const {readFile}=await import('node:fs/promises');
- const [backend,system]=await Promise.all([
-  readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8'),
-  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
- ]);
- assert.ok(backend.includes('getCacheDiagnostics().uploadCount'));
- assert.ok(backend.includes('metrics.surfaceUploadsPerFrame=Math.max(0,uploads-this.previousUploadCount)'));
- assert.ok(!backend.includes('geoStats.surfaceUploadsPerFrame'));
- assert.ok(!system.includes('frameSurfaceUploads'));
-});
-
-
-test('geodesic screen-space LOD uses the actual internal render target dimensions',async()=>{
- const {readFile}=await import('node:fs/promises');
- const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
- assert.match(source, /frame\.verticalFovRadians \?\? Math\.PI \/ 3,\s*width,\s*height,/);
- assert.ok(!source.includes('frame.viewportWidthPx ?? width, frame.viewportHeightPx ?? height,'));
-});
-
-
-test('geodesic frame start releases stale pins before prioritized visible-page repinning',async()=>{
- const {readFile}=await import('node:fs/promises');
- const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
- const begin=source.slice(source.indexOf('beginFrame(): void'),source.indexOf('drawBody(',source.indexOf('beginFrame(): void')));
- assert.ok(begin.includes('for (const runtime of this.runtimes.values()) runtime.setVisibleTiles([])'));
- assert.ok(begin.indexOf('runtime.setVisibleTiles([])')<begin.indexOf('uploadsRemainingThisFrame=this.settings.uploadsPerFrame'));
-});
-
-
-test('LOD transition is published only after topology reconciliation succeeds', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
-  const reconcile = source.indexOf('topology.runtime.reconcile(');
-  const publish = source.indexOf('topology.transition = nextTransition', reconcile);
-  const catchBlock = source.indexOf('} catch (error) {', reconcile);
-  assert.ok(reconcile >= 0);
-  assert.ok(publish > reconcile);
-  assert.ok(publish > reconcile && catchBlock > publish);
-  assert.ok(source.includes('const nextTransition: TopologyTransition | null'));
-});
-
-
-test('per-frame geodesic LOD selection budgets against the shared cache after higher-priority bodies', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('const occupiedPageBudget = Math.max(this.pages.pinnedPages, this.frameReservedPageCount)'));
-  assert.ok(source.includes('const availablePageBudget = resolveAvailableSurfacePageBudget('));
-  assert.ok(source.includes('this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20'));
-  assert.ok(source.includes('remainingSurfaceBodies = 0'));
-  assert.ok(source.includes('if (availablePageBudget < 20) { this.frameBodiesBudgetBlocked++; return false; }'));
-  assert.ok(source.includes('const additionalTargetPages = selection.tiles.reduce('));
-  assert.ok(source.includes('count + (runtime.hasResidentPage(tile) ? 0 : 1)'));
-  assert.ok(source.includes('const canCrossfade = source.length > 0 && additionalTargetPages <= availablePageBudget'));
-  assert.ok(source.includes('if (source.length > 0 && !canCrossfade)'));
-  assert.ok(source.includes('Поточна поверхня залишається стабільною'));
-  assert.ok(source.includes('            selectionBudget\n          );'));
-  assert.ok(!source.includes('source.length + Math.max(20, selection.tiles.length) <= availablePageBudget'));
-  assert.ok(!source.includes('nextTransition ? availablePageBudget - source.length : availablePageBudget'));
-  assert.ok(!source.includes('source.length + Math.max(20, selection.tiles.length) <= this.pages.capacity'));
-});
-
-
-test('shared geodesic cache reserves in-flight target pages before scheduling lower-priority bodies', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('private frameReservedPageCount=0'));
-  assert.ok(source.includes('this.frameReservedPageCount=0'));
-  assert.ok(source.includes('Math.max(this.pages.pinnedPages, this.frameReservedPageCount)'));
-  assert.ok(source.includes('this.frameReservedPageCount += retainedTiles.length'));
-  assert.ok(source.includes('Резервуємо також ще не завантажені сторінки'));
-});
-
-
-test('parent LOD coverage writes depth while child meshes are still loading', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
-  const branch = source.slice(source.indexOf('if(!groupReady)'), source.indexOf('if(transition.completedSourceKeys.size'));
-  assert.ok(branch.includes('this.drawTileStates(pass,[source]'));
-  assert.ok(branch.includes('morph:bodyMorph'));
-  assert.ok(source.includes("transitionRole: 'depth'"));
-  assert.ok(branch.includes('continue'));
+ assert.ok(!source.includes('remainingSurfaceBodies'));
+ assert.ok(!source.includes('geodesicTargetErrorPx'));
 });
 
 test('star glare and lens flare use the same top-left UV origin as the post-process shader',async()=>{

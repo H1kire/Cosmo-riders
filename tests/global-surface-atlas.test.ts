@@ -35,3 +35,21 @@ test('zero and non-finite directions are rejected instead of silently mapping to
  assert.throws(()=>locateGlobalSurfaceCoordinate([0,0,0]),/zero|non-finite/i);
  assert.throws(()=>locateGlobalSurfaceCoordinate([Number.NaN,0,1]),/zero|non-finite/i);
 });
+
+test('production Rust tile generation and direct WASM queries share one global directional field',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [surface,wasm,worker,wrapper]=await Promise.all([
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../crates/cosmo-core/src/wasm.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-tile-worker.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/global-surface-sampler.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(surface.includes('fn sample_global_field('));
+ assert.ok(surface.includes('let s=sample_global_field(d,p,&plate_set)'));
+ assert.ok(surface.includes('let value=sample_global_field(d,p,&plate_set)'));
+ assert.ok(wasm.includes('pub fn sample_global_surface('));
+ assert.ok(wasm.includes('pub fn locate_geodesic_surface_chart('));
+ assert.ok(worker.includes('generate_surface_tile('),'production pages must continue through the Rust/WASM worker generator');
+ assert.ok(wrapper.includes('sample_global_surface('));
+ assert.ok(wrapper.includes('locate_geodesic_surface_chart('));
+});

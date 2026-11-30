@@ -99,7 +99,7 @@ window.addEventListener('graphics-diagnostics',(event:Event)=>{
   'Residency bodies: '+(residency.warmingBodies??0)+' warming · '+(residency.residentBodies??0)+' resident · '+(residency.graceBodies??0)+' grace · '+(residency.outOfRangeBodies??0)+' out of range',
   'Страницы: создано '+value.generatedPages+' · visible '+value.visiblePages+' · queued '+value.queuedPages+' · generating '+value.generatingPages+' · failed '+value.failedPages,
   'Worker: '+value.workerActive+'/'+value.workerCount+' активно · hardwareConcurrency '+(value.workerHardwareConcurrency??'—')+' · очередь '+value.workerQueued+' · перезапуски '+(value.workerRestarts??0),
-  'Surface page retries: '+(value.tileRetryAttempts??0)+' attempts · '+(value.tileRetrySuccesses??0)+' recovered,
+  'Surface retries: pages '+(value.tileRetryAttempts??0)+' attempts/'+(value.tileRetrySuccesses??0)+' recovered · meshes '+(value.meshRetryAttempts??0)+' attempts/'+(value.meshRetrySuccesses??0)+' recovered,
   'Root prefetch: '+(value.rootPrefetchCompleted??0)+' обработано · '+(value.rootPrefetchPending??0)+' ожидает, по 20 граней на тело, одна за кадр, если диапазон активен',
   'Подготовка нового renderer: '+(value.pendingRendererState??'—'),
   'Ошибка новой конфигурации: '+(value.pendingRendererError??'нет'),

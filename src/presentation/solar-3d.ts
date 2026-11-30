@@ -562,7 +562,17 @@ export class Solar3DView{
    const parentState=body.parentId?states.get(body.parentId):null;
    const rotationAngle=world.renderRotationAngles?.get(body.id)??world.rotationAngles?.get(body.id)??0;
    const model=bodyModelMatrix(body,radius,p,timeSeconds,state,parentState,rotationAngle);
-   const webgpuBody:WebGPUBodyDraw={id:body.id,parentId:body.parentId,model,position:p,color:(COLORS[body.id]??(body.parentId?[.5,.6,.8]:[1,.72,.42])) as [number,number,number],star:!body.parentId,kind:body.id==='mars'?7:body.id==='moon'?8:(KINDS[body.id]??2),seed:body.surfaceSeed??surfaceSeedForId(body.id),waterFraction:body.surface?.waterFraction??0,iceFraction:body.surface?.iceFraction??0,ironFraction:body.surface?.ironFraction??0,tectonicActivity:body.surface?.tectonicActivity??0,volcanicActivity:body.surface?.volcanicActivity??0,erosion:body.surface?.erosion??0,detail:Math.min(TEXTURE_DETAIL_CAPS[this.graphics.textureQuality]??1,Math.max(0,Math.min(1.5,Math.log2(Math.max(1,px)/18)/4))),lod:level,gasGiant:gasGiantProfileForId(body.id)??undefined,ringShadow:body.hasRings?{innerRadiusAU:body.meanRadiusM/AU*(RING_INNER_SCALES[body.id]??1.2),outerRadiusAU:body.meanRadiusM/AU*(RING_OUTER_SCALES[body.id]??2),opacity:RING_SHADOW_OPACITY[body.id]??.25}:undefined,surfaceProfile:this.surfaceProfileFor(body)};
+   const surfaceProfile=this.surfaceProfileFor(body);
+   const proceduralColor:[number,number,number]=surfaceProfile.kind==='icy'
+    ?[.42+surfaceProfile.iceFraction*.30+surfaceProfile.ironFraction*.05,.47+surfaceProfile.iceFraction*.33,.50+surfaceProfile.iceFraction*.38]
+    :surfaceProfile.kind==='volcanic'
+     ?[.42+surfaceProfile.sulfurFraction*.5,.24+surfaceProfile.sulfurFraction*.3,.12+surfaceProfile.ironFraction*.08]
+     :surfaceProfile.kind==='desert'
+      ?[.50+surfaceProfile.ironFraction*.25,.32+surfaceProfile.ironFraction*.12,.18+surfaceProfile.silicateFraction*.08]
+      :[.35+surfaceProfile.ironFraction*.32,.34+surfaceProfile.ironFraction*.22,.30+surfaceProfile.silicateFraction*.08];
+   const bodyColor=COLORS[body.id]??(body.parentId?proceduralColor:[1,.72,.42]);
+   const bodyKind=body.id==='mars'?7:body.id==='moon'?8:surfaceProfile.kind==='icy'?8:surfaceProfile.kind==='volcanic'?5:(KINDS[body.id]??(body.parentId?8:2));
+   const webgpuBody:WebGPUBodyDraw={id:body.id,parentId:body.parentId,model,position:p,color:bodyColor as [number,number,number],star:!body.parentId,kind:bodyKind,seed:body.surfaceSeed??surfaceSeedForId(body.id),waterFraction:surfaceProfile.waterFraction,iceFraction:surfaceProfile.iceFraction,ironFraction:surfaceProfile.ironFraction,tectonicActivity:surfaceProfile.tectonicActivity,volcanicActivity:surfaceProfile.volcanicActivity,erosion:surfaceProfile.erosion,detail:Math.min(TEXTURE_DETAIL_CAPS[this.graphics.textureQuality]??1,Math.max(0,Math.min(1.5,Math.log2(Math.max(1,px)/18)/4))),lod:level,gasGiant:gasGiantProfileForId(body.id)??undefined,ringShadow:body.hasRings?{innerRadiusAU:body.meanRadiusM/AU*(RING_INNER_SCALES[body.id]??1.2),outerRadiusAU:body.meanRadiusM/AU*(RING_OUTER_SCALES[body.id]??2),opacity:RING_SHADOW_OPACITY[body.id]??.25}:undefined,surfaceProfile};
    webgpuBodies.push({id:body.id,model,...webgpuBody});
    const webgpuDraw=webgpuBodies[webgpuBodies.length-1];
    const occluders=this.collectOccluders(body,state,sunState,bodies,states,renderOrigin);

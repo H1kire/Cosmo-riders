@@ -260,33 +260,9 @@ export class Solar3DView{
    maxVertexTextureImageUnits:'—',maxFragmentTextureImageUnits:'—',maxCombinedTextureImageUnits:'—',
    maxVertexUniformVectors:'—',maxFragmentUniformVectors:'—',maxVertexAttributes:'—',extensions:[],
    mode:'webgpu',active:backend?.state==='ready'?'WebGPU':'WebGPU unavailable',rendererState:backend?.state??'unavailable',
-   pendingRendererState:null,pendingRendererError:null,activeRenderScale:backend?.activeRenderScale??1,activeSceneSize:backend?.activeSceneSize??[0,0],activeMsaaSamples:backend?.activeMsaaSamples??1,requestedUploadsPerFrame:this.graphics?.geodesic?.uploadsPerFrame??1,requestedPageSize:this.graphics?.geodesic?.pageResolution??0,
-   requestedMeshResolution:this.graphics?.geodesic?.meshResolution??0,
-   ...(backend?.surfaceCacheDiagnostics??{
-    pageSize:0,pageBytes:0,capacity:0,budgetBytes:this.graphics?.geodesic?.gpuBudgetBytes??0,capacityBytes:0,
-    allocatedBytes:0,residentBytes:0,residentPages:0,pinnedPages:0,unpinnedResidentPages:0,freePages:0,
-    allocatedTextureArrays:0,ready:false,uploadCount:0,uploadFailureCount:0,evictionCount:0,
-    cacheHitCount:0,cacheMissCount:0,demotionCount:0,highWaterResidentPages:0,cpuCacheBytes:0,cpuCacheBudgetBytes:this.graphics?.geodesic?.cpuBudgetBytes??0,
-    cpuCachePages:0,generatedPages:0,cpuCacheHits:0,persistentCacheHits:0,persistentWrites:0,persistentErrors:0,persistencePendingWrites:0,persistenceAvailable:false,persistenceStore:{reads:0,hits:0,writes:0,errors:0,databasePayloadBytes:0,databaseBudgetBytes:8*1024*1024*1024,databaseRecords:0},residency:{trackedBodies:0,warmingBodies:0,residentBodies:0,graceBodies:0,outOfRangeBodies:0},visiblePages:0,queuedPages:0,generatingPages:0,failedPages:0,
-    workerCount:0,workerActive:0,workerQueued:0,workerStartupErrors:0,workerRuntimeErrors:0,workerTaskErrors:0,
-    cancelledTasks:0,disposedTasks:0,firstWorkerFailure:null
-   }),
-   gpuCacheBytes:backend?.surfaceCacheDiagnostics?.allocatedBytes??0,
-   gpuLayers:backend?.surfaceCacheDiagnostics?.capacity??0,
-   gpuResidentPages:backend?.surfaceCacheDiagnostics?.residentPages??0,
-   gpuPinnedPages:backend?.surfaceCacheDiagnostics?.pinnedPages??0,
-   failedGpuCacheBytes:0,failedGpuLayers:0,failedGpuResidentPages:0,
-   uploadedPages:backend?.surfaceCacheDiagnostics?.residentPages??0,
-   workerCount:backend?.surfaceCacheDiagnostics?.workerCount??0,workerActive:backend?.surfaceCacheDiagnostics?.workerActive??0,
-   workerQueued:backend?.surfaceCacheDiagnostics?.workerQueued??0,
-   workerStartupErrors:backend?.surfaceCacheDiagnostics?.workerStartupErrors??0,
-   workerRuntimeErrors:backend?.surfaceCacheDiagnostics?.workerRuntimeErrors??0,
-   workerTaskErrors:backend?.surfaceCacheDiagnostics?.workerTaskErrors??0,
-   cancelledTasks:backend?.surfaceCacheDiagnostics?.cancelledTasks??0,
-   disposedTasks:backend?.surfaceCacheDiagnostics?.disposedTasks??0,
-   meshGenerationMs:backend?.surfaceCacheDiagnostics?.meshGenerationMs??0,surfaceGenerationMs:backend?.surfaceCacheDiagnostics?.surfaceGenerationMs??0,firstFailure:backend?.error??null,failureTaskKind:null,failureTaskKey:null,
-   failureTimestamp:null,rendererFailureCount:backend?.state==='failed'?1:0,rendererErrors:backend?.state==='failed'?1:0,
-   uploadErrors:backend?.surfaceCacheDiagnostics?.uploadFailureCount??0,fallbackReason:backend?.state==='ready'?'WebGPU is the only renderer.':this.backendFallbackReason??'WebGPU is unavailable.'
+   pendingRendererState:null,pendingRendererError:null,activeRenderScale:backend?.activeRenderScale??1,activeSceneSize:backend?.activeSceneSize??[0,0],activeMsaaSamples:backend?.activeMsaaSamples??1,
+   surfaceRenderer:'procedural-full-sphere',rendererFailureCount:backend?.state==='failed'?1:0,
+   fallbackReason:backend?.state==='ready'?'WebGPU is the only renderer.':this.backendFallbackReason??'WebGPU is unavailable.'
   };
  }
  configurePlanetEffects(){
@@ -425,26 +401,7 @@ export class Solar3DView{
   c.addEventListener('keydown',e=>{if(e.key==='Home')this.home();});
  }
  getGeodesicEarthDiagnostics(){
-  const cache=this.webgpuBackend?.surfaceCacheDiagnostics;
-  const rendererError=cache?.rendererInitializationError??null;
-  const workerErrors=(cache?.workerStartupErrors??0)+(cache?.workerRuntimeErrors??0)+(cache?.workerTaskErrors??0);
-  const pipelineErrors=(cache?.uploadTaskErrors??0)+(cache?.meshTaskErrors??0)+(cache?.topologyErrors??0)+(cache?.frameErrors??0);
-  const fallbackReason=rendererError??cache?.lastFrameError??cache?.lastTopologyError??cache?.lastMeshTaskError??cache?.lastUploadTaskError??this.webgpuBackend?.error??cache?.firstWorkerFailure??null;
-  return{
-   state:'webgpu',ready:this.webgpuBackend?.state==='ready'&&Boolean(cache?.ready),failed:this.webgpuBackend?.state==='failed'||Boolean(rendererError),
-   loaded:cache?.generatedPages??0,visible:cache?.visiblePages??0,gpuResident:cache?.residentPages??0,
-   pageCapacity:cache?.capacity??0,pageSize:cache?.pageSize??0,gpuAllocatedBytes:cache?.allocatedBytes??0,gpuResidentBytes:cache?.residentBytes??0,
-   pageEvictions:cache?.evictionCount??0,cacheMisses:cache?.cacheMissCount??0,
-   cpuCacheHits:cache?.cpuCacheHits??0,persistentCacheHits:cache?.persistentCacheHits??0,
-   generatedPages:cache?.generatedPages??0,persistentWrites:cache?.persistentWrites??0,persistentErrors:cache?.persistentErrors??0,
-   persistenceAvailable:cache?.persistenceAvailable??false,residency:cache?.residency??null,
-   workers:cache?.workerActive??0,workerCount:cache?.workerCount??0,queued:cache?.queuedPages??0,cpuBytes:cache?.cpuCacheBytes??0,pinned:cache?.pinnedPages??0,
-   meshErrors:cache?.meshTaskErrors??0,uploadErrors:cache?.uploadTaskErrors??0,topologyErrors:cache?.topologyErrors??0,frameErrors:cache?.frameErrors??0,
-   fallbackBodies:this.webgpuBackend?.performanceDiagnostics?.surfaceFallbackBodies??0,
-   visibleGeodesicTiles:this.webgpuBackend?.performanceDiagnostics?.visibleGeodesicTiles??0,
-   errors:(cache?.failedPages??0)+(cache?.uploadFailureCount??0)+workerErrors+pipelineErrors+(rendererError?1:0),
-   fallbackReason
-  };
+  return {state:'webgpu',ready:this.webgpuBackend?.state==='ready',failed:this.webgpuBackend?.state==='failed',surfaceRenderer:'procedural-full-sphere',fallbackReason:this.webgpuBackend?.error??this.backendFallbackReason??null};
  }
  setStellarSource(id:string,positionSI:[number,number,number],options:{intensity?:number;color?:[number,number,number]}={}){
   if(!id||id==='sun')throw new TypeError('Use a unique non-primary stellar source id.');

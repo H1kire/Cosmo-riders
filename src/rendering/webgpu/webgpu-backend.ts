@@ -44,6 +44,7 @@ export interface SphereGeometryData {
 
 export interface WebGPUBodyDraw {
   id: string;
+  parentId?: string | null;
   model: ArrayLike<number>;
   position: readonly [number, number, number];
   color: readonly [number, number, number];
@@ -1172,6 +1173,24 @@ export class WebGPUBackend {
     const visibleBodies = orderedBodies.filter(body =>
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
+    const visibleBodyIds=new Set(visibleBodies.map(body=>body.id));
+    const bodiesById=new Map(frame.bodies.map(body=>[body.id,body] as const));
+    // A visible moon keeps its solid parent (and any solid ancestor) at root-page
+    // residency even when the parent's sphere is outside the current view frustum.
+    for(const child of visibleBodies){
+      let ancestorId=child.parentId??null;
+      const visited=new Set<string>([child.id]);
+      while(ancestorId&&!visited.has(ancestorId)){
+        visited.add(ancestorId);
+        const ancestor=bodiesById.get(ancestorId);
+        if(!ancestor)break;
+        if(!visibleBodyIds.has(ancestor.id)&&ancestor.surfaceProfile&&
+          ancestor.surfaceProfile.kind!=='gas-giant'&&ancestor.surfaceProfile.kind!=='ice-giant'){
+          this.geodesicSystem?.retainBodyRoots(ancestor,ancestor.surfaceProfile,frame.cameraPosition);
+        }
+        ancestorId=ancestor.parentId??null;
+      }
+    }
     const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant'));
     // Keep projected-size order deterministic: the camera-focused body gets the first surface-page allocation.
     let remainingSurfaceBodies = surfaceBodies.length;

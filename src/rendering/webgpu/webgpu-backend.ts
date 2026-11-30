@@ -1082,7 +1082,6 @@ export class WebGPUBackend {
   get activeSceneSize(): readonly [number, number] { return [this.sceneWidth, this.sceneHeight]; }
   get activeMsaaSamples(): number { return this.msaaSamples; }
   get maxTextureArrayLayers(): number { return Number(this.device?.limits?.maxTextureArrayLayers ?? 0); }
-  get surfaceCacheDiagnostics() { return null; }
 
   private async reconfigureMsaa(requested: 1 | 4): Promise<void> {
     if (this.disposed || this.state !== 'ready') return;

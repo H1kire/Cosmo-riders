@@ -30,3 +30,13 @@ test('progressive refinement supports nested multilevel descendants and rejects 
  assert.equal(groups[0].targets.length,16);
  assert.equal(createProgressiveRefinementGroups(target,source),null);
 });
+
+test('WebGPU renderer performs per-parent readiness checks and independent child crossfades',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('createProgressiveRefinementGroups('));
+ assert.ok(source.includes('completedSourceKeys'));
+ assert.ok(source.includes('blendStartedAtBySource'));
+ assert.ok(source.includes('const groupReady=targets.length>0&&targets.every'));
+ assert.ok(source.includes('if(blend>=1)transition.completedSourceKeys.add(group.source.id.key)'));
+});

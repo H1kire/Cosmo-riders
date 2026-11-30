@@ -35,6 +35,14 @@ test('geological profile is stable and uses measured body properties',()=>{
  const jupiter=createGeologicalProfile({id:'jupiter',massKg:1.8982e27,meanRadiusM:69911000,surfaceSeed:42,surface:{temperatureK:165,pressurePa:1e5},rotationPeriodSeconds:35730} as never);
  assert.equal(jupiter.kind,'gas-giant');
 });
+test('icy moons use frozen water as ice, never as an Earth-like liquid-ocean biome',()=>{
+ const world=createSolarSystemWorld(),pan=createGeologicalProfile(world.bodies.get('pan')!);
+ assert.equal(pan.kind,'icy');
+ assert.equal(pan.waterFraction,0);
+ assert.ok(pan.iceFraction>0.9);
+ const page=generateSurfaceTile({planetId:'pan',seed:pan.seed,tile:tileId(0),resolution:32,gutter:1,profile:pan});
+ assert.ok([...page.materialId].every(id=>id!==2&&id!==3),'Pan must not contain ocean/continental material IDs');
+});
 test('all 50 catalogued bodies resolve to explicit geological or atmospheric profiles',()=>{
  const world=createSolarSystemWorld();
  assert.equal(world.bodies.size,50);
@@ -114,7 +122,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,10);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,11);
 });
 
 
@@ -308,7 +316,7 @@ test('aged moons use distinct deterministic impact fields instead of sharing one
 test('geodesic profiles version the expanded generator and keep vegetation opt-in',()=>{
  const barren=createGeologicalProfile(earth as never);
  const living=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:true}} as never);
- assert.equal(barren.algorithmVersion,10);
+ assert.equal(barren.algorithmVersion,11);
  assert.equal(barren.lifeEnabled,false);
  assert.equal(living.lifeEnabled,true);
 });

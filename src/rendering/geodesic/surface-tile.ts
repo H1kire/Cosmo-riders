@@ -62,6 +62,33 @@ function fbm(p:Vec3,seed:number,octaves:number):number{
  return sum/norm;
 }
 
+/** Adds coherent colour structure at macro, regional, mineral, grain and fine-speck scales.
+ * Every layer is sampled in body-space direction, so adjacent geodesic pages share identical fields.
+ */
+function enrichTerrainDetail(input:[number,number,number],d:Vec3,p:SurfaceProfile,material:number):[number,number,number]{
+ const seed=p.seed>>>0;
+ const macro=fbm([d[0]*3.6,d[1]*3.6,d[2]*3.6],seed+2003,4);
+ const regional=fbm([d[0]*17,d[1]*17,d[2]*17],seed+2011,4);
+ const mineral=fbm([d[0]*41,d[1]*41,d[2]*41],seed+2027,3);
+ const grain=fbm([d[0]*103,d[1]*103,d[2]*103],seed+2039,3);
+ const speck=fbm([d[0]*211,d[1]*211,d[2]*211],seed+2053,2);
+ const striation=1-Math.abs(fbm([d[0]*34,d[1]*34,d[2]*34],seed+2063,4)-.5)*2;
+ const broad=(macro-.5)*.24+(regional-.5)*.18;
+ const fine=(mineral-.5)*.14+(grain-.5)*.07+(speck-.5)*.035;
+ const contrast=1+broad+fine;
+ const tint=(striation-.5)*.035;
+ const accent:Vec3=material===2||material===6?[.012,.006,-.004]
+  :material===3||material===9?[-.003,.004,.015]
+  :material===4?[.012,.016,.026]
+  :material===5||material===11||material===18?[.02,.008,-.006]
+  :material===14?[.018,.01,-.004]:[.004,.003,.002];
+ return[
+  clamp(input[0]*contrast+tint*.7+(regional-.5)*.012+accent[0]*fine*4),
+  clamp(input[1]*contrast-tint*.12+(grain-.5)*.012+accent[1]*fine*4),
+  clamp(input[2]*contrast-tint*.5+(mineral-.5)*.012+accent[2]*fine*4)
+ ];
+}
+
 /** Shared seeded palette transform mirrored by the active Rust/WASM tile generator. */
 function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,material:number):[number,number,number]{
  const seed=p.seed>>>0,palette=hash((seed|0)+17,31,73,seed);
@@ -189,6 +216,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);
   if(forestMask>.35){color=[color[0]*(1-forestMask)+.035*forestMask,color[1]*(1-forestMask)+.22*forestMask,color[2]*(1-forestMask)+.055*forestMask];material=17;rough=clamp(rough*(1-forestMask*.25)+forestMask*.88);}
  }
+ color=enrichTerrainDetail(color,d,p,material);
  color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};
 }

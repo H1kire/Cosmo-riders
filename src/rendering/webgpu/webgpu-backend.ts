@@ -1,6 +1,8 @@
-import type { SurfaceProfile } from '../geodesic/surface-tile.ts';
+import { surfaceHeightEnvelope, type SurfaceProfile } from '../geodesic/surface-tile.ts';
 import { resolveBloomIterations } from './post-processing.ts';
 import { resolveMsaaSamples, resolveRenderScale } from '../quality/quality-settings.ts';
+import { WebGPUGeodesicSurfaceSystem, type WebGPUGeodesicSurfaceSettings } from './webgpu-geodesic-surface-system.ts';
+import type { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.ts';
 import { isSpherePotentiallyVisibleInFrustum } from '../geodesic/quadtree-selector.ts';
 import { WEBGPU_ATMOSPHERE_WGSL } from './atmosphere-scattering.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
@@ -12,6 +14,20 @@ import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
  * body transforms are supplied by Solar3DView so physics remains single-source.
  * It intentionally does not wrap or call WebGL.
  */
+/** Computes a shared VT allocation that can hold all visible solid-body root faces plus a bounded LOD reserve. */
+export function resolveSurfacePageAllocation(pageResolution:number,solidBodyCount:number,maxArrayLayers:number,minimumBudgetBytes=0){
+ const resolution=Number.isFinite(pageResolution)?Math.max(8,Math.floor(pageResolution)):128;
+ const bodies=Number.isFinite(solidBodyCount)?Math.max(0,Math.floor(solidBodyCount)):0;
+ const layers=Number.isFinite(maxArrayLayers)?Math.max(1,Math.min(1024,Math.floor(maxArrayLayers))):256;
+ const pageSize=resolution+4;
+ // Keep a meaningful shared detail pool even when many bodies exist.
+ // The root-face reserve protects every visible body; this extra pool serves LOD refinement.
+ const detailReserve=Math.min(128,Math.max(96,bodies*8));
+ const maxPages=Math.min(layers,Math.max(20,bodies*20+detailReserve));
+ const gpuBudgetBytes=Math.max(Number.isFinite(minimumBudgetBytes)?Math.max(0,minimumBudgetBytes):0,pageSize*pageSize*14*maxPages);
+ return{maxPages,gpuBudgetBytes,requiredRootPages:bodies*20,pageBytes:pageSize*pageSize*14};
+}
+
 /** Підсумовує обмежене ковзне вікно часу кадру. */
 export function summarizeFrameTimes(samples: readonly number[]) {
   const valid=samples.filter(value=>Number.isFinite(value)&&value>=0).slice().sort((a,b)=>a-b);
@@ -78,6 +94,8 @@ export interface WebGPUFrame {
   sunRadius?: number;
   sunUv?: readonly [number, number];
   sunVisible?: boolean;
+  geodesicSettings?: WebGPUGeodesicSurfaceSettings;
+  geodesicTargetErrorPx?: number;
   postProcessing?: { bloom?: boolean; bloomThreshold?: number; bloomStrength?: number; bloomIterations?: number; exposure?: number; hdr?: boolean; toneMapping?: 'reinhard' | 'aces'; glare?: boolean; glareStrength?: number; lensFlare?: boolean; lensFlareStrength?: number; };
 }
 
@@ -126,6 +144,15 @@ function isRenderSphereVisible(
     frame.viewportWidthPx ?? 1,
     frame.viewportHeightPx ?? 1
   );
+}
+
+/** Builds the persistent base-colour sphere just below the lowest allowed generated relief. */
+export function createSurfaceCoverageModel(model:ArrayLike<number>,profile:SurfaceProfile):Float32Array{
+ const coverageModel=Float32Array.from(Array.from(model).slice(0,16));
+ const envelope=surfaceHeightEnvelope(profile),radiusM=Math.max(1,profile.meanRadiusM);
+ const coverageScale=Math.max(0.1,Math.min(0.99,1+envelope.minHeightM/radiusM-0.0001));
+ for(const index of [0,1,2,4,5,6,8,9,10])coverageModel[index]*=coverageScale;
+ return coverageModel;
 }
 
 const ZERO_SHADOW_OCCLUDERS = new Float32Array(32);
@@ -707,9 +734,12 @@ export class WebGPUBackend {
   private recoveryPromise: Promise<boolean> | null = null;
   private readonly maxRecoveryAttempts = 3;
   private timestampGeneration = 0;
+  private geodesicSystem: WebGPUGeodesicSurfaceSystem | null = null;
+  private retainedSurfaceManager: VirtualSurfaceManager | null = null;
   private renderScale = 1;
   private sceneWidth = 1;
   private sceneHeight = 1;
+  private geodesicSettingsKey = '';
   private msaaSamples: 1 | 4 = 1;
   private msaaColorTexture: any = null;
   private timestampQuerySet: any = null;
@@ -720,6 +750,7 @@ export class WebGPUBackend {
   private gpuFrameMs: number | null = null;
   private gpuTimingError: string | null = null;
   private frameMetrics: Record<string, number | boolean | null> = {};
+  private previousUploadCount = 0;
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ready = this.initialize();
@@ -1073,12 +1104,16 @@ export class WebGPUBackend {
   get activeSceneSize(): readonly [number, number] { return [this.sceneWidth, this.sceneHeight]; }
   get activeMsaaSamples(): number { return this.msaaSamples; }
   get maxTextureArrayLayers(): number { return Number(this.device?.limits?.maxTextureArrayLayers ?? 0); }
+  get surfaceCacheDiagnostics() { return this.geodesicSystem?.getCacheDiagnostics() ?? null; }
 
   private async reconfigureMsaa(requested: 1 | 4): Promise<void> {
     if (this.disposed || this.state !== 'ready') return;
     this.state = 'initializing';
-    this.disposeGpuResources();
+    // MSAA changes only require rebuilding render pipelines and targets. Keep the
+    // geodesic system alive so its GPU page arrays, CPU pages and worker pool survive.
+    this.disposeGpuResources(true);
     this.msaaSamples = requested;
+    this.geodesicSystem?.reconfigureSampleCount(requested);
     try {
       this.configure(this.renderScale);
       await this.createPipeline();
@@ -1088,8 +1123,9 @@ export class WebGPUBackend {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (requested === 4 && !this.disposed) {
-        this.disposeGpuResources();
+        this.disposeGpuResources(true);
         this.msaaSamples = 1;
+        this.geodesicSystem?.reconfigureSampleCount(1);
         try {
           this.configure(this.renderScale);
           await this.createPipeline();
@@ -1102,6 +1138,7 @@ export class WebGPUBackend {
         }
       } else this.error = message;
       this.disposeGpuResources();
+      this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
       this.state = 'failed';
     }
   }
@@ -1117,6 +1154,30 @@ export class WebGPUBackend {
     const requestedMsaa = resolveMsaaSamples(frame.msaaSamples);
     if (requestedMsaa !== this.msaaSamples) { void this.reconfigureMsaa(requestedMsaa); return; }
 
+    const solidSurfaceBodyCount=frame.bodies.filter(body=>body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant').length;
+    const pageAllocation=resolveSurfacePageAllocation(
+      frame.geodesicSettings?.pageResolution??128,
+      solidSurfaceBodyCount,
+      Number(this.device.limits?.maxTextureArrayLayers??256),
+      frame.geodesicSettings?.gpuBudgetBytes??0
+    );
+    const surfaceSettings=frame.geodesicSettings?{
+      ...frame.geodesicSettings,
+      maxPages:pageAllocation.maxPages,
+      gpuBudgetBytes:pageAllocation.gpuBudgetBytes
+    }:undefined;
+    if (surfaceSettings && solidSurfaceBodyCount>0) {
+      const settingsKey = JSON.stringify(surfaceSettings);
+      if (!this.geodesicSystem || settingsKey !== this.geodesicSettingsKey) {
+        this.geodesicSystem?.dispose();
+        const sharedManager=this.retainedSurfaceManager??undefined;
+        this.geodesicSystem = new WebGPUGeodesicSurfaceSystem(this.device, surfaceSettings, this.msaaSamples, sharedManager);
+        this.retainedSurfaceManager=null;
+        this.geodesicSettingsKey = settingsKey;
+      }
+      this.geodesicSystem.initializeStep();
+      this.geodesicSystem.beginFrame();
+    }
     const frameStarted=performance.now();
     this.activeTimestampSlot=this.timestampReadbacks.find(slot=>!slot.busy)??null;this.timestampQueryCursor=0;
     const metrics:Record<string,number>={
@@ -1126,7 +1187,7 @@ export class WebGPUBackend {
       atmosphereBodyCount:frame.bodies.filter(b=>Boolean(b.atmosphere)).length,
       cloudBodyCount:frame.bodies.filter(b=>Boolean(b.clouds?.length)).length,
       cloudLayerCount:frame.bodies.reduce((n,b)=>n+(b.clouds?.length??0),0),
-      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,proceduralSurfaceBodies:0,backendEncodeMs:0
+      orbitCount:0,ringCount:0,submittedVertices:0,triangles:0,proceduralSurfaceBodies:0,geodesicDrawCalls:0,visibleGeodesicTiles:0,surfaceFallbackBodies:0,surfaceBaseCoverageBodies:0,surfaceDetailSelectedTiles:0,surfaceDetailReadyTiles:0,surfaceDetailDrawnTiles:0,surfaceDetailPendingTiles:0,surfaceUploadsPerFrame:0,backendEncodeMs:0
     };
     const encoder = this.device.createCommandEncoder();
     const colorAttachment: any = {
@@ -1171,8 +1232,26 @@ export class WebGPUBackend {
     const visibleBodies = orderedBodies.filter(body =>
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
+    const bodiesById=new Map(frame.bodies.map(body=>[body.id,body] as const));
+    // The focused parent planet defines the active gravitational system.
+    // Keep all already-uploaded solid surfaces in that system resident, including
+    // sibling moons that are temporarily outside the camera frustum.
+    const focusedSystemId=rootPlanetSystemId(frame.focusedBodyId,bodiesById);
+    if(focusedSystemId){
+      for(const candidate of frame.bodies){
+        if(!candidate.surfaceProfile||candidate.surfaceProfile.kind==='gas-giant'||candidate.surfaceProfile.kind==='ice-giant')continue;
+        if(rootPlanetSystemId(candidate.id,bodiesById)===focusedSystemId){
+          this.geodesicSystem?.retainBodySurface(candidate,candidate.surfaceProfile,frame.cameraPosition);
+        }
+      }
+    }
+    const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant'));
+    // Keep projected-size order deterministic: the camera-focused body gets the first surface-page allocation.
+    let remainingSurfaceBodies = surfaceBodies.length;
     for (const body of visibleBodies) {
-      const drawBodySphere = (modelOverride: ArrayLike<number>) => {
+      const usesGeodesicSurface = Boolean(body.surfaceProfile &&
+        body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
+      const drawBodySphere = (modelOverride: ArrayLike<number>, disableProceduralRelief = false) => {
         pass.setPipeline(this.pipeline);
         const resources = this.resourcesFor(body.id);
         const mesh = this.meshResources.get(Math.max(0, Math.min(3, Math.floor(body.lod)))) ?? this.meshResources.get(2)!;
@@ -1184,8 +1263,9 @@ export class WebGPUBackend {
         const dy = frame.sunPosition[1] - body.position[1];
         const dz = frame.sunPosition[2] - body.position[2];
         const length = Math.hypot(dx, dy, dz) || 1;
-        // One full-sphere pass owns both procedural color and relief.
-        matrix.set([dx / length, dy / length, dz / length, body.star ? 1 : 0], 36);
+        // A base coverage sphere must be perfectly smooth: it sits below every
+        // allowed generated height and must never occlude a negative terrain valley.
+        matrix.set([dx / length, dy / length, dz / length, disableProceduralRelief ? -1 : body.star ? 1 : 0], 36);
         matrix.set([body.kind, body.seed, body.waterFraction, body.iceFraction], 40);
         matrix.set(body.gasGiant ? [body.gasGiant.type, body.gasGiant.bandStrength, body.gasGiant.stormStrength, body.gasGiant.jetCount] : [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], 44);
         matrix.set([Number(frame.cameraPosition[0]), Number(frame.cameraPosition[1]), Number(frame.cameraPosition[2]), frame.timeSeconds], 48);
@@ -1204,11 +1284,60 @@ export class WebGPUBackend {
         pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
         metrics.drawCalls++;metrics.submittedVertices+=mesh.indexCount;metrics.triangles+=Math.floor(mesh.indexCount/3);
       };
-      // Every visible body gets its base sphere. The fragment shader selects
-      // rocky, icy, desert, volcanic, gas/ice-giant or stellar material from
-      // body.kind; omitting gas/ice giants here left them with atmosphere shells only.
+      if (usesGeodesicSurface) {
+        remainingSurfaceBodies = Math.max(0, remainingSurfaceBodies - 1);
+        // Draw the base-colour sphere FIRST, slightly below the minimum possible terrain.
+        // It writes depth; all generated geodesic tiles sit in front and paint over it.
+        // Any missing, delayed or transitioning tile reveals this sphere, never black.
+        drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),true);
+        metrics.surfaceBaseCoverageBodies++;
+        metrics.proceduralSurfaceBodies++;
+        let surfaceDrawn = false;
+        try {
+          surfaceDrawn = this.geodesicSystem?.drawBody(
+            pass, body, body.surfaceProfile!, frame.viewProjection, frame.cameraPosition,
+            frame.sunPosition, frame.cameraForward ?? [0, 0, -1],
+            frame.verticalFovRadians ?? Math.PI / 3,
+            width, height,
+            body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, frame.sunRadius ?? 0, body.shadowsEnabled !== false,
+            frame.geodesicTargetErrorPx, remainingSurfaceBodies
+          ) ?? false;
+        } catch (error) {
+          this.geodesicSystem?.recordFrameError(error);
+          surfaceDrawn = false;
+        }
+        if (surfaceDrawn) {
+          // The pre-drawn base-colour sphere remains underneath the generated texture.
+          continue;
+        }
+        // The already-drawn coverage sphere is the permanent full-body fallback.
+        // Do not cover it with a second lower-detail sphere when GPU pages are busy.
+        metrics.surfaceFallbackBodies++;
+        continue;
+      }
+      // Gas and ice giants do not use solid-surface geodesic pages, but still
+      // need their full-sphere material pass (bands, storms and icy haze).
       drawBodySphere(body.model);
       metrics.proceduralSurfaceBodies++;
+    }
+    this.geodesicSystem?.endFrame();
+    const geoStats=this.geodesicSystem?.getFrameDiagnostics();
+    if(geoStats){
+      metrics.drawCalls+=geoStats.geodesicDrawCalls;metrics.geodesicDrawCalls=geoStats.geodesicDrawCalls;
+      metrics.visibleGeodesicTiles=geoStats.visibleGeodesicTiles;metrics.submittedVertices+=geoStats.geodesicSubmittedVertices;
+      metrics.triangles+=geoStats.geodesicTriangles;
+      metrics.surfaceBodiesAttempted=geoStats.surfaceBodiesAttempted??0;
+      metrics.surfaceBodiesOutOfRange=geoStats.surfaceBodiesOutOfRange??0;
+      metrics.surfaceBodiesBudgetBlocked=geoStats.surfaceBodiesBudgetBlocked??0;
+      metrics.surfaceBodiesWaitingSource=geoStats.surfaceBodiesWaitingSource??0;
+      metrics.surfaceBodiesWaitingTarget=geoStats.surfaceBodiesWaitingTarget??0;
+      metrics.surfaceBodiesWaitingRenderer=geoStats.surfaceBodiesWaitingRenderer??0;
+      metrics.surfaceMissingPageTiles=geoStats.surfaceMissingPageTiles??0;
+      metrics.surfaceMissingMeshTiles=geoStats.surfaceMissingMeshTiles??0;
+      metrics.surfaceDetailSelectedTiles=geoStats.selectedGeodesicTiles??0;
+      metrics.surfaceDetailReadyTiles=geoStats.targetReadyTiles??0;
+      metrics.surfaceDetailDrawnTiles=geoStats.visibleGeodesicTiles??0;
+      metrics.surfaceDetailPendingTiles=geoStats.targetPendingTiles??0;
     }
     pass.setPipeline(this.effectPipeline);
     for (const body of frame.bodies) {
@@ -1331,12 +1460,14 @@ export class WebGPUBackend {
     }
     pass.end();
     const postPasses=this.encodePost(encoder,frame);metrics.postProcessingPasses=postPasses;metrics.renderPasses+=postPasses;
+    const uploads=Number(this.geodesicSystem?.getCacheDiagnostics().uploadCount??this.previousUploadCount);
+    metrics.surfaceUploadsPerFrame=Math.max(0,uploads-this.previousUploadCount);this.previousUploadCount=uploads;
     const slot=this.activeTimestampSlot,queryCount=this.timestampQueryCursor;
     if(slot&&this.timestampQuerySet&&queryCount>0){
       encoder.resolveQuerySet(this.timestampQuerySet,0,queryCount,slot.resolve,0);
       encoder.copyBufferToBuffer(slot.resolve,0,slot.readback,0,queryCount*8);slot.busy=true;
-      this.device.queue.submit([encoder.finish()]);this.readTimestampResults(slot,queryCount);
-    }else { this.device.queue.submit([encoder.finish()]); }
+      this.device.queue.submit([encoder.finish()]);this.geodesicSystem?.afterSubmit();this.readTimestampResults(slot,queryCount);
+    }else { this.device.queue.submit([encoder.finish()]);this.geodesicSystem?.afterSubmit(); }
     metrics.backendEncodeMs=performance.now()-frameStarted;this.frameMetrics=metrics;this.activeTimestampSlot=null;
   }
 
@@ -1355,6 +1486,9 @@ export class WebGPUBackend {
       const previousDevice = this.device;
       this.state = 'initializing';
       this.disposeTimestampResources();
+      // GPU arrays and meshes must be rebuilt for the new device, but generated CPU
+      // pages and the worker pool remain valid and are reused by the replacement system.
+      this.retainedSurfaceManager=this.geodesicSystem?.releaseManagerForRecovery()??this.retainedSurfaceManager;
       this.disposeGpuResources();
       previousDevice?.destroy?.();
       this.device = null;
@@ -1362,8 +1496,10 @@ export class WebGPUBackend {
       try {
         await this.initialize();
         const recovered=!this.disposed && this.isBackendReady();
+        if(!recovered){this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;}
         return recovered;
       } catch {
+        this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
         return false;
       } finally {
         this.recoveryPromise = null;
@@ -1372,7 +1508,10 @@ export class WebGPUBackend {
     return this.recoveryPromise;
   }
 
-  private disposeGpuResources(): void {
+  private disposeGpuResources(preserveGeodesicSurface = false): void {
+    if(!preserveGeodesicSurface){
+      this.geodesicSystem?.dispose(); this.geodesicSystem = null; this.geodesicSettingsKey = '';
+    }
     for (const resources of this.bodyResources.values()) resources.uniform.destroy();
     this.bodyResources.clear();
     for (const resources of this.orbitResources.values()) { resources.vertex.destroy(); resources.uniform.destroy(); }
@@ -1402,6 +1541,7 @@ export class WebGPUBackend {
     this.lifecycleGeneration++;
     this.disposeTimestampResources();
     this.disposeGpuResources();
+    this.retainedSurfaceManager?.dispose();this.retainedSurfaceManager=null;
     this.device?.destroy();
     this.state = 'disposed';
   }

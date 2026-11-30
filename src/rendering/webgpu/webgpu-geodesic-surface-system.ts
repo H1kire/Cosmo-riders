@@ -414,8 +414,12 @@ export class WebGPUGeodesicSurfaceSystem {
       }
     }
     // Camera azimuth/elevation does not rebuild the full topology, but it must
-    // update which of its leaves actually request and pin GPU texture pages.
-    topology.runtime.setVisible(visibleSelectionKeys);
+    // update visibility against the tree that is actually active. During a crossfade
+    // that tree can intentionally differ from the newest camera selection.
+    const activeVisibleTiles = selectVisibleGeodesicTiles(
+      topology.runtime.activeTiles, lodCamera, profile.meanRadiusM
+    );
+    topology.runtime.setVisible(new Set(activeVisibleTiles.map(tile => tile.id.key)));
     // Поки поточний LOD crossfade не завершений, не замінюємо його цільовий набір новим.
     // Це не дозволяє руху камери нескінченно скидати blendStartedAt і закріплювати обидва набори сторінок.
 

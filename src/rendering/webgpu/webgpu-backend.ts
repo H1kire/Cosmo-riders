@@ -92,8 +92,6 @@ export interface WebGPUFrame {
   sunRadius?: number;
   sunUv?: readonly [number, number];
   sunVisible?: boolean;
-  geodesicSettings?: WebGPUGeodesicSurfaceSettings;
-  geodesicTargetErrorPx?: number;
   postProcessing?: { bloom?: boolean; bloomThreshold?: number; bloomStrength?: number; bloomIterations?: number; exposure?: number; hdr?: boolean; toneMapping?: 'reinhard' | 'aces'; glare?: boolean; glareStrength?: number; lensFlare?: boolean; lensFlareStrength?: number; };
 }
 

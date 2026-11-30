@@ -256,7 +256,7 @@ test('planetary relief field is independent of tile LOD so parent and child edge
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'));
  assert.ok(!source.includes('lodLevel'));
  assert.ok(!source.includes('tile.level)'));
- assert.ok(profileSource.includes('algorithmVersion:10'),'old IndexedDB page keys must be invalidated after changing the surface field');
+ assert.ok(profileSource.includes('algorithmVersion:11'),'old IndexedDB page keys must be invalidated after changing the surface field');
 });
 
 test('Ultra RAM and IndexedDB surface payload caches have real 8 GiB soft ceilings with LRU eviction',()=>{
@@ -690,7 +690,8 @@ test('WebGPU LOD transitions retain the previous complete cover until every targ
  assert.ok(source.includes('const sourceReady = sourceItems.length > 0 && sourceItems.every'));
  assert.ok(source.includes('this.drawTileStates(pass, sourceItems'));
  assert.ok(source.includes('runtime.setVisibleTiles(targetTiles)'));
- assert.ok(source.includes('source.length + Math.max(20, selection.tiles.length) <= availablePageBudget'));
+ assert.ok(source.includes('const additionalTargetPages = selection.tiles.reduce('));
+ assert.ok(source.includes('additionalTargetPages <= availablePageBudget'));
  assert.ok(source.includes('if (source.length > 0 && !canCrossfade)'));
 });
 

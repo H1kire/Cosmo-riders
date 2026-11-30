@@ -38,7 +38,7 @@ const KNOWN:Record<string,Partial<SurfaceProfile>>={
  atlas:{kind:'icy',temperatureK:80,pressurePa:0,waterFraction:.7,iceFraction:.9,ironFraction:.04,silicateFraction:.16,volatileFraction:.07,sulfurFraction:.004,tectonicActivity:.01,volcanicActivity:0,erosion:.02,age:.9},
  prometheus:{kind:'icy',temperatureK:80,pressurePa:0,waterFraction:.68,iceFraction:.88,ironFraction:.05,silicateFraction:.18,volatileFraction:.08,sulfurFraction:.004,tectonicActivity:.02,volcanicActivity:0,erosion:.03,age:.82},
  pandora:{kind:'icy',temperatureK:80,pressurePa:0,waterFraction:.68,iceFraction:.88,ironFraction:.05,silicateFraction:.18,volatileFraction:.08,sulfurFraction:.004,tectonicActivity:.02,volcanicActivity:0,erosion:.03,age:.82},
- pan:{kind:'icy',temperatureK:80,pressurePa:0,waterFraction:.66,iceFraction:.86,ironFraction:.06,silicateFraction:.2,volatileFraction:.08,sulfurFraction:.004,tectonicActivity:.02,volcanicActivity:0,erosion:.04,age:.8},
+ pan:{kind:'icy',temperatureK:80,pressurePa:0,waterFraction:0,iceFraction:.94,ironFraction:.025,silicateFraction:.09,volatileFraction:.025,sulfurFraction:.001,tectonicActivity:.015,volcanicActivity:0,erosion:0,age:.96},
  miranda:{kind:'icy',temperatureK:64,pressurePa:0,waterFraction:.72,iceFraction:.9,ironFraction:.06,silicateFraction:.2,volatileFraction:.08,sulfurFraction:.005,tectonicActivity:.38,volcanicActivity:.02,erosion:.12,age:.34},
  ariel:{kind:'icy',temperatureK:64,pressurePa:0,waterFraction:.78,iceFraction:.94,ironFraction:.04,silicateFraction:.14,volatileFraction:.08,sulfurFraction:.004,tectonicActivity:.22,volcanicActivity:.01,erosion:.1,age:.38},
  umbriel:{kind:'icy',temperatureK:64,pressurePa:0,waterFraction:.76,iceFraction:.92,ironFraction:.05,silicateFraction:.16,volatileFraction:.06,sulfurFraction:.004,tectonicActivity:.04,volcanicActivity:0,erosion:.02,age:.9},
@@ -87,7 +87,7 @@ export function createGeologicalProfile(body:BodyLike):SurfaceProfile{
   tectonicActivity:clamp(source.tectonicActivity??known.tectonicActivity??.2),
   volcanicActivity:clamp(source.volcanicActivity??known.volcanicActivity??.1),
   erosion:clamp(source.erosion??known.erosion??.25),age:clamp(source.impactAge??known.age??.5),
-  rotationPeriodSeconds:body.rotationPeriodSeconds??null,lifeEnabled:source.lifeEnabled??false,algorithmVersion:10
+  rotationPeriodSeconds:body.rotationPeriodSeconds??null,lifeEnabled:source.lifeEnabled??false,algorithmVersion:11
  };
  return Object.freeze(profile);
 }

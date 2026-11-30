@@ -313,16 +313,22 @@ fn vertexMain(input: VertexInput) -> VertexOutput {
   var output: VertexOutput;
   var displacedPosition = input.position;
   let kind = body.material.x;
-  if (body.lightAndEmission.w < 0.5 && !(kind > 2.5 && kind < 4.5)) {
+  if (body.lightAndEmission.w >= -0.5 && body.lightAndEmission.w < 0.5 && !(kind > 2.5 && kind < 4.5)) {
     let detailScale = max(0.35, body.lighting.w);
     let broadRelief = noise3(input.position * (8.0 * detailScale));
     let fineRelief = noise3(input.position * (27.0 * detailScale));
+    let surfaceAge = select(clamp(body.ringParams.x, 0.0, 1.0), 0.0, body.ringParams.w > 0.5);
+    let resurfacing = clamp(body.surfaceParams.y * 0.62 + body.surfaceParams.z * 0.9 + body.surfaceParams.w * 0.18, 0.0, 1.0);
+    let impactField = fbm3(input.position * (18.0 + surfaceAge * 30.0));
+    let impactBasin = 1.0 - smoothstep(0.30, 0.56, impactField);
+    let impactRim = smoothstep(0.44, 0.64, impactField) * (1.0 - smoothstep(0.72, 0.90, impactField));
+    let impactRelief = (impactRim * 0.75 - impactBasin * 0.55) * surfaceAge * (1.0 - resurfacing * 0.72);
     var reliefScale = 0.0016;
     if (kind > 7.5 && kind < 8.5) { reliefScale = 0.0040; }
     else if (kind > 6.5 && kind < 7.5) { reliefScale = 0.0024; }
     else if (kind > 4.5 && kind < 5.5) { reliefScale = 0.00055; }
     reliefScale *= 0.55 + clamp(body.surfaceParams.y, 0.0, 1.0) * 0.45;
-    let elevation = (broadRelief - 0.5) * 0.7 + (fineRelief - 0.5) * 0.3;
+    let elevation = (broadRelief - 0.5) * 0.7 + (fineRelief - 0.5) * 0.3 + impactRelief * 0.55;
     displacedPosition = input.position * (1.0 + elevation * reliefScale);
   }
   let world = body.model * vec4<f32>(displacedPosition, 1.0);
@@ -643,6 +649,28 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
     albedo = mix(body.color.rgb * 0.72, body.color.rgb * 1.22, haze);
   } else {
     albedo *= 0.78 + detail * 0.42;
+  }
+  // The immediate full-sphere coverage shader uses the same age/resurfacing
+  // controls as the geodesic generator, so it remains visually coherent while
+  // detailed GPU pages are still being generated or restored from IndexedDB.
+  let surfaceAge = select(clamp(body.ringParams.x, 0.0, 1.0), 0.0, body.ringParams.w > 0.5);
+  if (surfaceAge > 0.001 && !(kind > 2.5 && kind < 4.5)) {
+    let impactScale = 18.0 + surfaceAge * 30.0;
+    let impactField = fbm3(direction * impactScale);
+    let basin = 1.0 - smoothstep(0.30, 0.56, impactField);
+    let rim = smoothstep(0.44, 0.64, impactField) * (1.0 - smoothstep(0.72, 0.90, impactField));
+    let ejecta = clamp((fbm3(direction * (impactScale * 2.3)) - 0.43) * 2.1, 0.0, 1.0);
+    let fracture = 1.0 - abs(fbm3(direction * (impactScale * 1.65)) - 0.5) * 2.0;
+    let fractureMask = smoothstep(0.70, 0.91, fracture);
+    let resurfacing = clamp(tectonic * 0.62 + volcanic * 0.9 + erosion * 0.18, 0.0, 1.0);
+    let impactStrength = surfaceAge * (1.0 - resurfacing * 0.72);
+    let basinShade = basin * impactStrength * 0.20;
+    let rimLift = rim * impactStrength * 0.12;
+    let ejectaTint = ejecta * impactStrength * 0.065;
+    albedo = albedo * (1.0 - basinShade) + vec3<f32>(rimLift + ejectaTint * 0.9, rimLift + ejectaTint * 0.82, rimLift + ejectaTint * 0.72);
+    let fractureStrength = impactStrength * (body.material.w * 0.48 + tectonic * 0.52);
+    albedo += vec3<f32>(0.012, 0.025, 0.04) * fractureMask * fractureStrength;
+    albedo = clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0));
   }
   let diffuse = max(dot(normalize(input.worldNormal), normalize(input.lightDirection)), 0.0);
   let shadowVisibility = mix(1.0, surfaceShadowVisibility(input.worldPosition), clamp(body.lighting.y, 0.0, 1.0));
@@ -1189,7 +1217,6 @@ export class WebGPUBackend {
     const visibleBodies = orderedBodies.filter(body =>
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
-    const visibleBodyIds=new Set(visibleBodies.map(body=>body.id));
     const bodiesById=new Map(frame.bodies.map(body=>[body.id,body] as const));
     // The focused parent planet defines the active gravitational system.
     // Keep all already-uploaded solid surfaces in that system resident, including
@@ -1236,7 +1263,7 @@ export class WebGPUBackend {
         matrix.set([solarIrradiance, 1, frame.sunRadius ?? 0, body.detail ?? 1], 52);
         matrix.set([frame.sunPosition[0], frame.sunPosition[1], frame.sunPosition[2], body.shadowsEnabled === false ? 0 : 1], 56);
         matrix.set(body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, 60);
-        matrix.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [0, 0, 0, 0], 92);
+        matrix.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [body.surfaceProfile?.age ?? 0, 0, 0, 0], 92);
         this.device.queue.writeBuffer(resources.uniform, 0, matrix);
         pass.setBindGroup(0, resources.bindGroup);
         pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);

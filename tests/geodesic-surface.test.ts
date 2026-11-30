@@ -36,12 +36,16 @@ test('geological profile is stable and uses measured body properties',()=>{
  assert.equal(jupiter.kind,'gas-giant');
 });
 test('icy moons use frozen water as ice, never as an Earth-like liquid-ocean biome',()=>{
- const world=createSolarSystemWorld(),pan=createGeologicalProfile(world.bodies.get('pan')!);
+ const world=createSolarSystemWorld(),pan=createGeologicalProfile(world.bodies.get('pan')!),enceladus=createGeologicalProfile(world.bodies.get('enceladus')!);
  assert.equal(pan.kind,'icy');
  assert.equal(pan.waterFraction,0);
  assert.ok(pan.iceFraction>0.9);
- const page=generateSurfaceTile({planetId:'pan',seed:pan.seed,tile:tileId(0),resolution:32,gutter:1,profile:pan});
- assert.ok([...page.materialId].every(id=>id!==2&&id!==3),'Pan must not contain ocean/continental material IDs');
+ assert.equal(enceladus.kind,'icy');
+ assert.ok(enceladus.waterFraction>0.45,'Enceladus bulk water inventory is mostly ice');
+ for(const [id,profile] of [['pan',pan],['enceladus',enceladus]] as const){
+  const page=generateSurfaceTile({planetId:id,seed:profile.seed,tile:tileId(0),resolution:32,gutter:1,profile});
+  assert.ok([...page.materialId].every(material=>material!==2&&material!==3),id+' must not contain ocean/continental material IDs');
+ }
 });
 test('all 50 catalogued bodies resolve to explicit geological or atmospheric profiles',()=>{
  const world=createSolarSystemWorld();

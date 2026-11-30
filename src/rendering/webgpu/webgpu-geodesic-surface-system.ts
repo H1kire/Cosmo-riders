@@ -533,7 +533,12 @@ export class WebGPUGeodesicSurfaceSystem {
       surfaceBodiesAttempted:this.frameBodiesAttempted,surfaceBodiesOutOfRange:this.frameBodiesOutOfRange,
       surfaceBodiesBudgetBlocked:this.frameBodiesBudgetBlocked,surfaceBodiesWaitingSource:this.frameBodiesWaitingSource,
       surfaceBodiesWaitingTarget:this.frameBodiesWaitingTarget,surfaceBodiesWaitingRenderer:this.frameBodiesWaitingRenderer,
-      surfaceMissingPageTiles:this.frameMissingPageTiles,surfaceMissingMeshTiles:this.frameMissingMeshTiles
+      surfaceMissingPageTiles:this.frameMissingPageTiles,surfaceMissingMeshTiles:this.frameMissingMeshTiles,
+      selectedGeodesicTiles:[...this.frameBodyTileStats.values()].reduce((sum,item)=>sum+item.selected,0),
+      targetResidentPages:[...this.frameBodyTileStats.values()].reduce((sum,item)=>sum+item.targetResidentPages,0),
+      targetResidentMeshes:[...this.frameBodyTileStats.values()].reduce((sum,item)=>sum+item.targetResidentMeshes,0),
+      targetReadyTiles:[...this.frameBodyTileStats.values()].reduce((sum,item)=>sum+item.targetReady,0),
+      targetPendingTiles:[...this.frameBodyTileStats.values()].reduce((sum,item)=>sum+item.targetPending,0)
     };
   }
 

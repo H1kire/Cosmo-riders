@@ -94,6 +94,8 @@ export class WebGPUGeodesicSurfaceSystem {
   private uploadsRemainingThisFrame=0;
   private meshRequestsRemainingThisFrame=0;
   private readonly frameVisibleTiles=new Set<string>();
+  /** Per-body pipeline counters keep selected topology separate from pages/meshes actually ready to draw. */
+  private readonly frameBodyTileStats=new Map<string,{selected:number;targetResidentPages:number;targetResidentMeshes:number;targetReady:number;targetPending:number}>();
   private frameReservedPageCount=0;
   private frameBodiesAttempted=0;
   private frameBodiesOutOfRange=0;
@@ -175,7 +177,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.active.clear();this.desiredMeshes.clear();
     // Знімаємо попередньокадрові pin-и до пріоритетного repin видимих тіл у порядку projected size.
     for (const runtime of this.runtimes.values()) runtime.setVisibleTiles([]);
-    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameReservedPageCount=0;this.frameBodiesAttempted=0;this.frameBodiesOutOfRange=0;this.frameBodiesBudgetBlocked=0;this.frameBodiesWaitingSource=0;this.frameBodiesWaitingTarget=0;this.frameBodiesWaitingRenderer=0;this.frameMissingPageTiles=0;this.frameMissingMeshTiles=0;
+    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameBodyTileStats.clear();this.frameReservedPageCount=0;this.frameBodiesAttempted=0;this.frameBodiesOutOfRange=0;this.frameBodiesBudgetBlocked=0;this.frameBodiesWaitingSource=0;this.frameBodiesWaitingTarget=0;this.frameBodiesWaitingRenderer=0;this.frameMissingPageTiles=0;this.frameMissingMeshTiles=0;
   }
 
   drawBody(
@@ -422,7 +424,11 @@ export class WebGPUGeodesicSurfaceSystem {
       }
     }
     const targetItems = states.map(state => ({ state, layer: runtime.getPageLayer(state.tile.id.key), key: body.id + '|' + state.tile.id.key + '|s' + state.stitchMask }));
-    const targetReady = targetItems.length > 0 && targetItems.every(item => item.layer !== undefined && renderer.hasMesh(item.key));
+    const targetResidentPages=targetItems.filter(item=>item.layer!==undefined).length;
+    const targetResidentMeshes=targetItems.filter(item=>renderer.hasMesh(item.key)).length;
+    const targetReadyTiles=targetItems.filter(item=>item.layer!==undefined&&renderer.hasMesh(item.key)).length;
+    const targetReady = targetItems.length > 0 && targetReadyTiles===targetItems.length;
+    this.frameBodyTileStats.set(body.id,{selected:targetItems.length,targetResidentPages,targetResidentMeshes,targetReady:targetReadyTiles,targetPending:targetItems.length-targetReadyTiles});
     if (topology.transition) {
       const sourceItems = sourceStates.map(state => ({ state, layer: runtime.getPageLayer(state.tile.id.key), key: body.id + '|' + state.tile.id.key + '|s' + state.stitchMask }));
       const sourceReady = sourceItems.length > 0 && sourceItems.every(item => item.layer !== undefined && renderer.hasMesh(item.key));
@@ -534,7 +540,9 @@ export class WebGPUGeodesicSurfaceSystem {
   getTopologyDiagnostics() {
     const bodies=[...this.topologies.entries()].map(([bodyId,topology])=>{
       const audit=topology.runtime.topologyAudit,states=topology.runtime.getTileStates();
-      return {bodyId,valid:audit?.valid??false,activeTiles:states.length,visibleTiles:states.filter(state=>state.visible).length,neighborPairs:topology.runtime.neighborMap.links.length/2,uncoveredEdges:audit?.uncoveredEdges??-1,overcoveredEdges:audit?.overcoveredEdges??-1,balanceViolations:audit?.balanceViolations??-1,maxNeighborLevelDifference:audit?.maxNeighborLevelDifference??-1,faceCoverageError:audit?.faceCoverageError??-1,missingFaces:audit?.missingFaces??[],transitionActive:Boolean(topology.transition),selectionTested:topology.lastStats?.tested??0,selectionSplit:topology.lastStats?.split??0,selectionMaxLevel:topology.lastStats?.maxLevel??0};
+      const pipeline=this.frameBodyTileStats.get(bodyId);
+      const drawnTiles=[...this.frameVisibleTiles].filter(key=>key.startsWith(bodyId+'|')).length;
+      return {bodyId,valid:audit?.valid??false,activeTiles:states.length,selectedTiles:topology.lastSelection?.tiles.length??0,visibleTopologyTiles:states.filter(state=>state.visible).length,drawnTiles,targetResidentPages:pipeline?.targetResidentPages??0,targetResidentMeshes:pipeline?.targetResidentMeshes??0,targetReadyTiles:pipeline?.targetReady??0,targetPendingTiles:pipeline?.targetPending??(topology.lastSelection?.tiles.length??0),neighborPairs:topology.runtime.neighborMap.links.length/2,uncoveredEdges:audit?.uncoveredEdges??-1,overcoveredEdges:audit?.overcoveredEdges??-1,balanceViolations:audit?.balanceViolations??-1,maxNeighborLevelDifference:audit?.maxNeighborLevelDifference??-1,faceCoverageError:audit?.faceCoverageError??-1,missingFaces:audit?.missingFaces??[],transitionActive:Boolean(topology.transition),selectionTested:topology.lastStats?.tested??0,selectionSplit:topology.lastStats?.split??0,selectionMaxLevel:topology.lastStats?.maxLevel??0};
     });
     return {valid:bodies.length>0&&bodies.every(body=>body.valid),bodyCount:bodies.length,invalidBodies:bodies.filter(body=>!body.valid).length,activeTiles:bodies.reduce((sum,body)=>sum+body.activeTiles,0),visibleTiles:bodies.reduce((sum,body)=>sum+body.visibleTiles,0),uncoveredEdges:bodies.reduce((sum,body)=>sum+Math.max(0,body.uncoveredEdges),0),overcoveredEdges:bodies.reduce((sum,body)=>sum+Math.max(0,body.overcoveredEdges),0),balanceViolations:bodies.reduce((sum,body)=>sum+Math.max(0,body.balanceViolations),0),transitionBodies:bodies.filter(body=>body.transitionActive).length,bodies};
   }

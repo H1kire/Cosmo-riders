@@ -56,6 +56,8 @@ const KNOWN:Record<string,Partial<SurfaceProfile>>={
  uranus:{kind:'ice-giant',temperatureK:76,pressurePa:1e5,waterFraction:.35,iceFraction:.5,ironFraction:0,silicateFraction:0,volatileFraction:.62,sulfurFraction:.005,tectonicActivity:0,volcanicActivity:0,erosion:.35,age:.1},
  neptune:{kind:'ice-giant',temperatureK:72,pressurePa:1e5,waterFraction:.35,iceFraction:.5,ironFraction:0,silicateFraction:0,volatileFraction:.64,sulfurFraction:.008,tectonicActivity:0,volcanicActivity:0,erosion:.35,age:.1}
 };
+/** Every body with an explicit procedural surface profile, used by automated coverage audits. */
+export const SURFACE_PROFILE_BODY_IDS:readonly string[]=Object.freeze(Object.keys(KNOWN));
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 function stableSeed(id:string):number{let h=2166136261;for(let i=0;i<id.length;i++){h^=id.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
 function classify(id:string,mass:number,radius:number,temp:number,pressure:number,water:number,ice:number):SurfaceKind{

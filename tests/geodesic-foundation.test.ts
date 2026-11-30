@@ -619,7 +619,7 @@ test('orbit rendering uses smooth visibility, adaptive tessellation and WebGPU-m
 });
 
 
-test('WebGPU geodesic startup reserves the twenty-face root cover before selecting refinement tiles',async()=>{
+test('WebGPU geodesic startup reserves visible root pages before selecting full-cover refinement tiles',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const budgetCeiling = 20 + 3 * Math.floor((rawSelectionBudget - 20) / 3)'));
@@ -631,7 +631,11 @@ test('WebGPU geodesic startup reserves the twenty-face root cover before selecti
  assert.ok(source.includes('visibleSignature: roots.map(tile => tile.id.key).sort().join(\',\')'));
  assert.ok(source.includes('(sourceKeys.has(tile.id.key) ? 1_000_000 : 0)'));
  assert.ok(source.includes('sourceKeys.has(tile.id.key) ? 10_000 : 10 + tile.id.level'));
- assert.ok(source.includes('const sourceStates = topology.transition?.source ?? []'));
+ assert.ok(source.includes('const visibleRootCount = Math.max(1, selectVisibleGeodesicTiles('));
+ assert.ok(source.includes('remainingSurfaceBodies, visibleRootCount'));
+ assert.ok(source.includes('const visibleRatio = Math.max(1 / 20, visibleRootCount / 20)'));
+ assert.ok(source.includes('const visibleSelectionTiles = selectVisibleGeodesicTiles('));
+ assert.ok(source.includes('let sourceStates = topology.transition?.source ?? []'));
 });
 
 test('active WebGPU geodesic system uses screen-error LOD, balanced topology and per-edge stitching',async()=>{
@@ -695,7 +699,7 @@ test('WebGPU LOD transitions retain the previous complete cover until every targ
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
  assert.ok(source.includes('interface TopologyTransition'));
  assert.ok(source.includes('readonly source: readonly GeodesicTileState[]'));
- assert.ok(source.includes('const sourceStates = topology.transition?.source ?? []'));
+ assert.ok(source.includes('let sourceStates = topology.transition?.source ?? []'));
  assert.ok(source.includes('const retainedTiles = [...unionByKey.values()]'));
  assert.ok(source.includes('runtime.setVisibleTiles(retainedTiles)'));
  assert.ok(source.includes('const targetReady = targetItems.length > 0 && targetReadyTiles===targetItems.length'));
@@ -706,7 +710,7 @@ test('WebGPU LOD transitions retain the previous complete cover until every targ
  assert.ok(source.includes('const sourceReady = sourceItems.length > 0 && sourceItems.every'));
  assert.ok(source.includes('this.drawTileStates(pass, sourceItems'));
  assert.ok(source.includes('runtime.setVisibleTiles(targetTiles)'));
- assert.ok(source.includes('const additionalTargetPages = selection.tiles.reduce('));
+ assert.ok(source.includes('const additionalTargetPages = visibleSelectionTiles.reduce('));
  assert.ok(source.includes('additionalTargetPages <= availablePageBudget'));
  assert.ok(source.includes('if (source.length > 0 && !canCrossfade)'));
 });

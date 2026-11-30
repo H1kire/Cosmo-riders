@@ -1,4 +1,4 @@
-import { surfaceHeightEnvelope, type SurfaceProfile } from '../geodesic/surface-tile.ts';
+import type { SurfaceProfile } from '../geodesic/surface-tile.ts';
 import { resolveBloomIterations } from './post-processing.ts';
 import { resolveMsaaSamples, resolveRenderScale } from '../quality/quality-settings.ts';
 import { isSpherePotentiallyVisibleInFrustum } from '../geodesic/quadtree-selector.ts';
@@ -126,15 +126,6 @@ function isRenderSphereVisible(
     frame.viewportWidthPx ?? 1,
     frame.viewportHeightPx ?? 1
   );
-}
-
-/** Builds the persistent base-colour sphere just below the lowest allowed generated relief. */
-export function createSurfaceCoverageModel(model:ArrayLike<number>,profile:SurfaceProfile):Float32Array{
- const coverageModel=Float32Array.from(Array.from(model).slice(0,16));
- const envelope=surfaceHeightEnvelope(profile),radiusM=Math.max(1,profile.meanRadiusM);
- const coverageScale=Math.max(0.1,Math.min(0.99,1+envelope.minHeightM/radiusM-0.0001));
- for(const index of [0,1,2,4,5,6,8,9,10])coverageModel[index]*=coverageScale;
- return coverageModel;
 }
 
 const ZERO_SHADOW_OCCLUDERS = new Float32Array(32);
@@ -1195,7 +1186,7 @@ export class WebGPUBackend {
         const length = Math.hypot(dx, dy, dz) || 1;
         // A base coverage sphere must be perfectly smooth: it sits below every
         // allowed generated height and must never occlude a negative terrain valley.
-        matrix.set([dx / length, dy / length, dz / length, disableProceduralRelief ? -1 : body.star ? 1 : 0], 36);
+        matrix.set([dx / length, dy / length, dz / length, body.star ? 1 : 0], 36);
         matrix.set([body.kind, body.seed, body.waterFraction, body.iceFraction], 40);
         matrix.set(body.gasGiant ? [body.gasGiant.type, body.gasGiant.bandStrength, body.gasGiant.stormStrength, body.gasGiant.jetCount] : [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], 44);
         matrix.set([Number(frame.cameraPosition[0]), Number(frame.cameraPosition[1]), Number(frame.cameraPosition[2]), frame.timeSeconds], 48);
@@ -1217,7 +1208,7 @@ export class WebGPUBackend {
       if (usesGeodesicSurface) {
         // The procedural full-sphere shader is the sole surface renderer. No
         // geodesic tile selection, page uploads, mesh workers or LOD crossfades.
-        drawBodySphere(body.model, false);
+        drawBodySphere(body.model);
         metrics.proceduralSurfaceBodies++;
         continue;
       }

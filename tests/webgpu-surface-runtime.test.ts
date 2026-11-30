@@ -85,23 +85,28 @@ test('WebGPU runtime unpins pages when geodesic visibility changes', async () =>
   runtime.dispose();
 });
 
-test('focused-system retention keeps already uploaded pages pinned across visible LOD changes',async()=>{
+test('focused-system retention preserves root coverage without pinning off-camera detail pages',async()=>{
  const device=fakeDevice(),manager=new FakeManager();
  const runtime=new WebGPUSurfaceRuntime(device,'retained-system',profile,{resolution:8,gutter:0,maxPages:2},manager as any);
  for(let i=0;i<5;i++)runtime.initializeStep();
- const root=baseGeoTiles()[0];
+ const root=baseGeoTiles()[0],child=childrenOf(root)[0];
  runtime.setVisibleTiles([root]);
  await runtime.uploadVisibleTiles();
  assert.equal(runtime.pages.pinnedPages,1);
- assert.equal(runtime.retainResidentPages(),1);
- const second=baseGeoTiles()[1];
- runtime.setVisibleTiles([root,second]);
+ assert.equal(runtime.retainResidentRootPages(),1);
+ assert.equal(runtime.hasResidentPage(root),true);
+ runtime.setVisibleTiles([root,child]);
  await runtime.uploadVisibleTiles();
- assert.equal(runtime.pages.pinnedPages,2,'pages uploaded after system retention begins must also be retained');
+ assert.equal(runtime.pages.pinnedPages,2,'visible detailed pages stay pinned while in the camera');
  runtime.setVisibleTiles([]);
- assert.equal(runtime.pages.pinnedPages,2,'system-retained pages must survive normal visibility unpin');
+ assert.equal(runtime.pages.pinnedPages,1,'off-camera detail becomes evictable while root coverage stays pinned');
+ const secondRoot=baseGeoTiles()[1];
+ runtime.setVisibleTiles([secondRoot]);
+ await runtime.uploadVisibleTiles();
+ runtime.setVisibleTiles([]);
+ assert.equal(runtime.pages.pinnedPages,2,'root pages uploaded after retention begins are retained too');
  runtime.clearRetainedPages();
- assert.equal(runtime.pages.pinnedPages,0,'changing parent system must release retained GPU pins');
+ assert.equal(runtime.pages.pinnedPages,0,'changing parent system releases retained root GPU pins');
  runtime.dispose();
 });
 

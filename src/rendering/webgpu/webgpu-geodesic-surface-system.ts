@@ -191,15 +191,14 @@ export class WebGPUGeodesicSurfaceSystem {
    * system remains focused. No new LOD is forced: resident pages stay pinned,
    * while CPU/IndexedDB remains the backing store for pages outside GPU memory.
    */
-  retainBodySurface(body:BodyLike,profile:SurfaceProfile,cameraPosition:ArrayLike<number>):void{
+  retainBodySurface(body:BodyLike,profile:SurfaceProfile,_cameraPosition:ArrayLike<number>):void{
     if(this.disposed||profile.kind==='gas-giant'||profile.kind==='ice-giant')return;
-    const dx=(Number(cameraPosition[0])-body.position[0])*METERS_PER_AU;
-    const dy=(Number(cameraPosition[1])-body.position[1])*METERS_PER_AU;
-    const dz=(Number(cameraPosition[2])-body.position[2])*METERS_PER_AU;
-    if(!isSurfaceDetailInRange(Math.hypot(dx,dy,dz)))return;
-    const runtime=this.runtimes.get(body.id)??this.runtimeFor(body.id,profile);
+    // Retain only an existing runtime. Do not create work or scan page history every frame.
+    const runtime=this.runtimes.get(body.id);
+    if(!runtime)return;
     this.active.add(body.id);
     this.frameRetainedRootBodies.add(body.id);
+    if(this.retainedRootBodies.has(body.id))return;
     runtime.setRootCpuResidencyPinned(true);
     runtime.retainResidentPages();
   }

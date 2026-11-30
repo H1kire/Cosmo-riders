@@ -334,14 +334,15 @@ test('life biome metadata participates in geodesic surface page cache identity',
 
 test('Pan-level shared material detail is applied to all non-Moon bodies without extra FBM samples',async()=>{
  const {readFile}=await import('node:fs/promises');
- const [ts,rust]=await Promise.all([
+ const [ts,rust,profile]=await Promise.all([
   readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8'),
-  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8')
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
  ]);
  assert.ok(ts.includes("if(p.bodyId!=='moon'){"));
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(ts.includes('algorithmVersion:12'));
+ assert.ok(profile.includes('algorithmVersion:12'));
  assert.ok(rust.includes('Pan\'s broad equatorial ice-and-dust ridge'));
 });

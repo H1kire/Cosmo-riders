@@ -623,6 +623,8 @@ export class WebGPUGeodesicSurfaceSystem {
       generatedPages: this.manager.generatedPages,
       tileRetryAttempts:this.manager.tileRetryAttempts,
       tileRetrySuccesses:this.manager.tileRetrySuccesses,
+      meshRetryAttempts:this.manager.meshRetryAttempts,
+      meshRetrySuccesses:this.manager.meshRetrySuccesses,
       cpuCacheHits: this.manager.cpuCacheHits,
       persistentCacheHits: this.manager.persistentCacheHits,
       persistentWrites: this.manager.persistentWrites,

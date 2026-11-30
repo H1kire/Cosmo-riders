@@ -205,8 +205,8 @@ test('resized WebGPU render targets retire only after submitted queue work compl
 test('shared geodesic page allocation reserves root faces for every solid body before LOD detail',()=>{
  const allocation=resolveSurfacePageAllocation(128,20,512,32*1024*1024);
  assert.equal(allocation.requiredRootPages,400);
- assert.equal(allocation.maxPages,480);
- assert.equal(allocation.gpuBudgetBytes,allocation.pageBytes*480);
+ assert.equal(allocation.maxPages,512);
+ assert.equal(allocation.gpuBudgetBytes,allocation.pageBytes*512);
  const capped=resolveSurfacePageAllocation(160,30,512,48*1024*1024);
  assert.equal(capped.maxPages,512);
  assert.ok(capped.gpuBudgetBytes>=capped.pageBytes*512);

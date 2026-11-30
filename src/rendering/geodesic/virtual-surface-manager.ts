@@ -41,6 +41,7 @@ export class VirtualSurfaceManager {
  private persistentWritesValue=0; private persistentErrorsValue=0;
  private lastMeshGenerationMsValue=0; private lastSurfaceGenerationMsValue=0;
  private tileRetryAttemptsValue=0; private tileRetrySuccessesValue=0;
+ private meshRetryAttemptsValue=0; private meshRetrySuccessesValue=0;
 
  constructor(options:{cpuBudgetBytes?:number;workerCount?:number;pool?:SurfaceTileWorkerPool;store?:SurfaceTileStore}={}){
   this.cpuBudgetBytes=Math.max(1,options.cpuBudgetBytes??1024*1024*1024);
@@ -103,7 +104,21 @@ export class VirtualSurfaceManager {
  requestMesh(tile:import('./icosphere.ts').GeoTile,resolution:number,radiusM:number,priority=0,signal?:AbortSignal,coarseEdgeMask=0):Promise<import('./tile-mesh.ts').GeodesicTileMesh>{
   if(this.disposed)return Promise.reject(new DOMException('Surface manager is disposed.','AbortError'));
   const combinedSignal=signal?AbortSignal.any([this.abortController.signal,signal]):this.abortController.signal;
-  return this.pool.requestMesh(tile,resolution,radiusM,priority,combinedSignal,coarseEdgeMask).then(mesh=>{this.lastMeshGenerationMsValue=mesh.generationMs??0;return mesh;});
+  const execute=async()=>{
+   for(let attempt=0;attempt<=TILE_GENERATION_MAX_RETRIES;attempt++){
+    try{
+     const mesh=await this.pool.requestMesh(tile,resolution,radiusM,priority,combinedSignal,coarseEdgeMask);
+     if(attempt>0)this.meshRetrySuccessesValue++;
+     this.lastMeshGenerationMsValue=mesh.generationMs??0;return mesh;
+    }catch(error){
+     if(attempt>=TILE_GENERATION_MAX_RETRIES||!retryableTileFailure(error))throw error;
+     this.meshRetryAttemptsValue++;
+     await retryDelay(40*(2**attempt),combinedSignal);
+    }
+   }
+   throw new Error('Surface worker completed without a mesh payload.');
+  };
+  return execute();
  }
 
  async request(request:SurfaceTileRequest,priority=0,signal?:AbortSignal):Promise<SurfaceTileData>{
@@ -188,6 +203,8 @@ export class VirtualSurfaceManager {
  get generatedPages():number{return this.generatedPagesValue;}
  get tileRetryAttempts():number{return this.tileRetryAttemptsValue;}
  get tileRetrySuccesses():number{return this.tileRetrySuccessesValue;}
+ get meshRetryAttempts():number{return this.meshRetryAttemptsValue;}
+ get meshRetrySuccesses():number{return this.meshRetrySuccessesValue;}
  get persistentWrites():number{return this.persistentWritesValue;}
  get persistentErrors():number{return this.persistentErrorsValue;}
  get persistencePendingWrites():number{return this.pendingWrites.size;}
@@ -195,6 +212,7 @@ export class VirtualSurfaceManager {
  get residencyDiagnostics(){return{
   cpuHits:this.cpuHitsValue,persistentHits:this.persistentHitsValue,generatedPages:this.generatedPagesValue,
   tileRetryAttempts:this.tileRetryAttemptsValue,tileRetrySuccesses:this.tileRetrySuccessesValue,
+  meshRetryAttempts:this.meshRetryAttemptsValue,meshRetrySuccesses:this.meshRetrySuccessesValue,
   persistentWrites:this.persistentWritesValue,persistentErrors:this.persistentErrorsValue,
   persistencePendingWrites:this.pendingWrites.size,cpuPinnedPages:this.pinnedCpuKeys.size,persistenceAvailable:this.store.available,store:this.store.diagnostics
  };}

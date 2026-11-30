@@ -187,9 +187,9 @@ export class WebGPUGeodesicSurfaceSystem {
   }
 
   /**
-   * Retains every GPU page already generated for a body while its parent-planet
-   * system remains focused. No new LOD is forced: resident pages stay pinned,
-   * while CPU/IndexedDB remains the backing store for pages outside GPU memory.
+   * Keeps canonical root coverage resident for off-camera bodies in the focused
+   * parent-planet system. Detailed pages are pinned only while their body is in
+   * the camera; generated detail remains available through the CPU/IndexedDB cache.
    */
   retainBodySurface(body:BodyLike,profile:SurfaceProfile,_cameraPosition:ArrayLike<number>):void{
     if(this.disposed||profile.kind==='gas-giant'||profile.kind==='ice-giant')return;

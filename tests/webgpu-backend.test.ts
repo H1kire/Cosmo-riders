@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSphereGeometry, resolveSurfacePageAllocation, createSurfaceCoverageModel } from '../src/rendering/webgpu/webgpu-backend.ts';
-import { surfaceHeightEnvelope } from '../src/rendering/geodesic/surface-tile.ts';
-import { resolveMsaaSamples, resolveRenderScale, resolveUploadsPerFrame, createGraphicsSettings } from '../src/rendering/quality/quality-settings.ts';
-import { summarizeFrameTimes } from '../src/rendering/webgpu/webgpu-backend.ts';
+import { createSphereGeometry, summarizeFrameTimes } from '../src/rendering/webgpu/webgpu-backend.ts';
+import { resolveMsaaSamples, resolveRenderScale, createGraphicsSettings } from '../src/rendering/quality/quality-settings.ts';
 
 test('WebGPU sphere source creates indexed unit-sphere geometry', () => {
   const geometry = createSphereGeometry(10, 14);
@@ -58,13 +56,9 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(backend, /depth24plus/);
   assert.match(backend, /const levels: Array<\[number, number\]> = \[\[10, 14\], \[22, 30\], \[44, 60\], \[128, 192\]\]/);
   assert.match(backend, /const usesGeodesicSurface = Boolean\(body\.surfaceProfile/);
-  assert.match(backend, /if \(usesGeodesicSurface\) \{/);
-  assert.match(backend, /createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\)/);
-  assert.match(backend, /createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\)/);
-  assert.match(backend, /coverageModel\[index\]\*=coverageScale/);
-  assert.match(backend, /drawBodySphere\(createSurfaceCoverageModel\(body\.model,body\.surfaceProfile!\),true\);[\s\S]*?this\.geodesicSystem\?\.drawBody\(/);
-  assert.match(backend, /disableProceduralRelief \? -1 : body\.star \? 1 : 0/);
-  assert.match(backend, /if \(surfaceDrawn\) \{[\s\S]*?continue;/);
+  assert.match(backend, /drawBodySphere\(body\.model\)/);
+  assert.match(backend, /metrics\.proceduralSurfaceBodies\+\+/);
+  assert.doesNotMatch(backend, /geodesicSystem|createSurfaceCoverageModel|surfaceDetailReadyTiles|surfaceUploadsPerFrame/);
   assert.match(backend, /depthWriteEnabled: true, depthCompare: 'less'/);
   assert.match(backend, /body\.lod/);
   assert.match(solar, /lod:level/);
@@ -101,17 +95,7 @@ test('active WebGPU backend allocates scaled scene and depth targets while prese
   assert.match(backend, /this\.sceneWidth = Math\.max\(1, Math\.round\(width \* this\.renderScale\)\)/);
   assert.match(backend, /createPostTargets\(this\.sceneWidth, this\.sceneHeight\)/);
   assert.match(backend, /requestedScale !== this\.renderScale/);
-  assert.match(backend, /settingsKey !== this\.geodesicSettingsKey/);
   assert.match(backend, /activeSceneSize/);
-});
-
-test('geodesic upload work is bounded by the selected uploads-per-frame profile', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const system = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
-  const solar = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
-  assert.match(system, /readonly uploadsPerFrame: number/);
-  assert.match(system, /this\.settings\.uploadsPerFrame/);
-  assert.match(solar, /geodesicSettings:this\.graphics\.geodesic/);
 });
 
 test('MSAA sample count resolves only to WebGPU-supported 1x or 4x modes', () => {
@@ -122,37 +106,15 @@ test('MSAA sample count resolves only to WebGPU-supported 1x or 4x modes', () =>
   assert.equal(resolveMsaaSamples(8), 4);
 });
 
-test('all scene and geodesic pipelines use the active MSAA sample count', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const backend = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  const geodesic = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8');
-  const solar = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
-  assert.equal((backend.match(/multisample: \{ count: this\.msaaSamples \}/g) ?? []).length, 4);
-  assert.equal((geodesic.match(/multisample: \{ count: sampleCount \}/g) ?? []).length, 4);
-  assert.match(backend, /resolveTarget = this\.sceneTexture\.createView\(\)/);
-  assert.match(backend, /sampleCount: this\.msaaSamples/);
-  assert.match(backend, /reconfigureMsaa\(requestedMsaa\)/);
-  assert.match(solar, /msaaSamples:this\.graphics\.msaaSamples/);
-});
-
-test('GPU cache diagnostics flow from the shared page cache into the graphics panel', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const cache = await readFile(new URL('../src/rendering/webgpu/webgpu-surface-page-cache.ts', import.meta.url), 'utf8');
-  const system = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
-  const backend = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  const solar = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
-  const panel = await readFile(new URL('../lab/graphics-settings.ts', import.meta.url), 'utf8');
-  assert.match(cache, /get diagnostics\(\)/);
-  assert.match(cache, /get evictionCount\(/);
-  assert.match(cache, /get cacheHitCount\(/);
-  assert.match(cache, /get residentBytes\(/);
-  assert.match(system, /getCacheDiagnostics\(\)/);
-  assert.match(system, /cpuCacheBytes: this\.manager\.memoryBytes/);
-  assert.match(backend, /get surfaceCacheDiagnostics\(\)/);
-  assert.match(solar, /\.\.\.\(backend\?\.surfaceCacheDiagnostics/);
-  assert.match(panel, /LRU evictions/);
-  assert.match(panel, /cacheHitCount/);
-  assert.match(panel, /unpinnedResidentPages/);
+test('active WebGPU sphere pipeline uses the selected MSAA sample count', async () => {
+ const { readFile } = await import('node:fs/promises');
+ const backend = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
+ const solar = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
+ assert.ok((backend.match(/multisample: \{ count: this\.msaaSamples \}/g) ?? []).length >= 1);
+ assert.match(backend, /sampleCount: this\.msaaSamples/);
+ assert.match(backend, /reconfigureMsaa\(requestedMsaa\)/);
+ assert.match(solar, /msaaSamples:this\.graphics\.msaaSamples/);
+ assert.doesNotMatch(backend, /geodesicSystem/);
 });
 
 test('frame-time summary reports average, percentiles, peak and FPS',()=>{
@@ -200,72 +162,6 @@ test('resized WebGPU render targets retire only after submitted queue work compl
   assert.ok(configure.includes('this.retireTextures([this.msaaColorTexture])'));
   assert.ok(targets.includes('this.retireTextures([this.sceneTexture,this.brightTexture,this.pingTexture,this.pongTexture])'));
   assert.ok(!targets.includes('texture?.destroy?.()'));
-});
-
-test('shared geodesic page allocation reserves root faces for every solid body before LOD detail',()=>{
- const allocation=resolveSurfacePageAllocation(128,20,512,32*1024*1024);
- assert.equal(allocation.requiredRootPages,400);
- assert.equal(allocation.maxPages,512);
- assert.equal(allocation.gpuBudgetBytes,allocation.pageBytes*512);
- const capped=resolveSurfacePageAllocation(160,30,512,48*1024*1024);
- assert.equal(capped.maxPages,512);
- assert.ok(capped.gpuBudgetBytes>=capped.pageBytes*512);
- const expanded=resolveSurfacePageAllocation(160,45,1024,48*1024*1024);
- assert.equal(expanded.requiredRootPages,900);
- assert.equal(expanded.maxPages,1024);
- assert.ok(expanded.gpuBudgetBytes>=expanded.pageBytes*1024);
-});
-test('WebGPU requests an expanded texture-array layer limit when the adapter supports it',async()=>{
- const {readFile}=await import('node:fs/promises');
- const [source,system]=await Promise.all([
-  readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8'),
-  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
- ]);
- assert.ok(source.includes('const requestedArrayLayers=Math.min(1024,adapterArrayLayers)'));
- assert.ok(system.includes('const MAX_PAGE_LAYERS = 1024'));
- assert.ok(source.includes('const requiredLimits=requestedArrayLayers>256?{maxTextureArrayLayers:requestedArrayLayers}:undefined;'));
- assert.ok(source.includes('Number(this.device.limits?.maxTextureArrayLayers??256)'));
-});
-test('visible bodies prewarm all geodesic root faces without repeatedly regenerating completed pages',async()=>{
- const {readFile}=await import('node:fs/promises');
- const [runtime,system]=await Promise.all([
-  readFile(new URL('../src/rendering/webgpu/webgpu-surface-runtime.ts',import.meta.url),'utf8'),
-  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
- ]);
- assert.ok(runtime.includes('prefetchRootTiles(maxNewRequests = 1)'));
- assert.ok(runtime.includes('this.manager.getCached(pageKey)'));
- assert.ok(runtime.includes('historical completion marker as residency'));
- assert.ok(!runtime.includes('this.rootPrefetchCompletedKeys.has(pageKey)'),'an old completion marker must not block restoration after RAM eviction');
- assert.ok(runtime.includes('this.rootPrefetchCompletedKeys.add(pageKey)'));
- assert.ok(system.includes('runtime.prefetchRootTiles(1)'));
-});
-test('surface upload scheduling preserves projected-size priority and scales per-body quota fairly',async()=>{
- const {readFile}=await import('node:fs/promises');
- const [backend,system]=await Promise.all([
-  readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8'),
-  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8')
- ]);
- assert.ok(backend.includes('Keep projected-size order deterministic: the camera-focused body gets the first surface-page allocation.'));
- assert.ok(!backend.includes('surfaceSchedulingCursor'));
- assert.ok(!backend.includes('const rotated='));
- assert.ok(system.includes('Math.ceil(this.uploadsRemainingThisFrame/(remainingSurfaceBodies+1))'));
-});
-
-
-test('coverage shell stays behind the generated relief envelope for large planets and small moons',()=>{
- const base={seed:1,kind:'rocky' as const,massKg:1,meanRadiusM:6371000,gravityMS2:9.81,temperatureK:200,pressurePa:0,waterFraction:0,iceFraction:0,ironFraction:.3,silicateFraction:.6,volatileFraction:0,sulfurFraction:0,tectonicActivity:.5,volcanicActivity:.2,erosion:.5,age:.5,lifeEnabled:false,rotationPeriodSeconds:null,algorithmVersion:3};
- const earth=surfaceHeightEnvelope({...base,bodyId:'earth'});
- const phobos=surfaceHeightEnvelope({...base,bodyId:'phobos',meanRadiusM:11266});
- const earthScale=1+earth.minHeightM/base.meanRadiusM-.0001;
- const model=new Float32Array([2,0,0,0,0,2,0,0,0,0,2,0,1,2,3,1]);
- const coverage=createSurfaceCoverageModel(model,{...base,bodyId:'earth'});
- assert.ok(coverage[0]<model[0]&&coverage[5]<model[5]&&coverage[10]<model[10]);
- assert.deepEqual(Array.from(coverage.slice(12,16)),[1,2,3,1]);
- const phobosScale=1+phobos.minHeightM/11266-.0001;
- assert.ok(earthScale<1&&earthScale>0.99);
- assert.ok(phobosScale<0.56&&phobosScale>0.5);
- assert.ok(earthScale*base.meanRadiusM<base.meanRadiusM+earth.minHeightM);
- assert.ok(phobosScale*11266<11266+phobos.minHeightM);
 });
 
 test('WebGPU star shader renders seeded photosphere granulation and spots',async()=>{

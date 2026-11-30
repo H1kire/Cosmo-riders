@@ -1172,7 +1172,6 @@ export class WebGPUBackend {
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
     for (const body of visibleBodies) {
-      const usesGeodesicSurface = Boolean(body.surfaceProfile && body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
       const drawBodySphere = (modelOverride: ArrayLike<number>) => {
         pass.setPipeline(this.pipeline);
         const resources = this.resourcesFor(body.id);
@@ -1205,13 +1204,11 @@ export class WebGPUBackend {
         pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
         metrics.drawCalls++;metrics.submittedVertices+=mesh.indexCount;metrics.triangles+=Math.floor(mesh.indexCount/3);
       };
-      if (usesGeodesicSurface) {
-        // The procedural full-sphere shader is the sole surface renderer. No
-        // geodesic tile selection, page uploads, mesh workers or LOD crossfades.
-        drawBodySphere(body.model);
-        metrics.proceduralSurfaceBodies++;
-        continue;
-      }
+      // Every visible body gets its base sphere. The fragment shader selects
+      // rocky, icy, desert, volcanic, gas/ice-giant or stellar material from
+      // body.kind; omitting gas/ice giants here left them with atmosphere shells only.
+      drawBodySphere(body.model);
+      metrics.proceduralSurfaceBodies++;
     }
     pass.setPipeline(this.effectPipeline);
     for (const body of frame.bodies) {

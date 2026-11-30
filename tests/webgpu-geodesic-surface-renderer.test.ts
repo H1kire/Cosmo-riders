@@ -201,10 +201,14 @@ test('per-frame geodesic LOD selection budgets against the shared cache after hi
   assert.ok(source.includes('this.pages.capacity, occupiedPageBudget, remainingSurfaceBodies, 20'));
   assert.ok(source.includes('remainingSurfaceBodies = 0'));
   assert.ok(source.includes('if (availablePageBudget < 20) { this.frameBodiesBudgetBlocked++; return false; }'));
-  assert.ok(source.includes('source.length + Math.max(20, selection.tiles.length) <= availablePageBudget'));
+  assert.ok(source.includes('const additionalTargetPages = selection.tiles.reduce('));
+  assert.ok(source.includes('count + (runtime.hasResidentPage(tile) ? 0 : 1)'));
+  assert.ok(source.includes('const canCrossfade = source.length > 0 && additionalTargetPages <= availablePageBudget'));
   assert.ok(source.includes('if (source.length > 0 && !canCrossfade)'));
   assert.ok(source.includes('Поточна поверхня залишається стабільною'));
-  assert.ok(source.includes('nextTransition ? availablePageBudget - source.length : availablePageBudget'));
+  assert.ok(source.includes('            selectionBudget\n          );'));
+  assert.ok(!source.includes('source.length + Math.max(20, selection.tiles.length) <= availablePageBudget'));
+  assert.ok(!source.includes('nextTransition ? availablePageBudget - source.length : availablePageBudget'));
   assert.ok(!source.includes('source.length + Math.max(20, selection.tiles.length) <= this.pages.capacity'));
 });
 

@@ -139,7 +139,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  let nearest=2,second=2,first:Plate|undefined;
  for(const plate of plateSet){const q=1-(d[0]*plate.direction[0]+d[1]*plate.direction[1]+d[2]*plate.direction[2]);if(q<nearest){second=nearest;nearest=q;first=plate;}else if(q<second)second=q;}
  const boundary=1-smooth(.006,.055,second-nearest),plate=first!;
- const tectonic=boundary*p.tectonicActivity;
+ const tectonic=boundary*generatorParams.crustalComplexity;
  const ioLikeVolcanism=p.volcanicActivity>.85&&p.sulfurFraction>.25;
  const volcanicFrequency=ioLikeVolcanism?9:19;
  const volcanic=fbm([d[0]*volcanicFrequency,d[1]*volcanicFrequency,d[2]*volcanicFrequency],seed+71,4)*p.volcanicActivity;
@@ -148,6 +148,15 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  const volatileRetention=1-smooth(150,320,p.temperatureK)*(1-clamp(p.volatileFraction));
  const frost=clamp(smooth(.68,.96,latitude)*(p.iceFraction*(.28+.72*coldRetention)+p.waterFraction*.06*coldRetention+p.volatileFraction*.04*volatileRetention));
  const atmosphericWeathering=clamp(Math.log10(1+Math.max(0,p.pressurePa))/7);
+ // Composition-derived generator controls reuse existing fields/noise; no extra FBM work.
+ // Moon keeps the exact prior values and its dedicated impact-weathering path.
+ const generatorParams={
+  impactRetention:p.bodyId==='moon'?p.age:clamp(p.age*(1-p.erosion*.55)*(1-atmosphericWeathering*.25)),
+  crustalComplexity:p.bodyId==='moon'?p.tectonicActivity:clamp(p.tectonicActivity*(.55+p.silicateFraction*.3+p.ironFraction*.15)),
+  mineralDiversity:p.bodyId==='moon'?0:clamp(p.ironFraction*.35+p.sulfurFraction*.8+p.volatileFraction*.4+p.silicateFraction*.25),
+  windActivity:p.bodyId==='moon'?0:clamp(p.erosion*(.25+atmosphericWeathering*.75)*(1-p.iceFraction*.55)),
+  cryovolcanicActivity:p.bodyId==='moon'?p.volcanicActivity:clamp(p.volcanicActivity*.25+p.tectonicActivity*p.iceFraction*.6+p.volatileFraction*.18)
+ };
  const detail=fbm([d[0]*47,d[1]*47,d[2]*47],seed+97,3);
  const materialProvince=fbm([d[0]*4.2,d[1]*4.2,d[2]*4.2],seed+1981,4)*.78+fbm([d[0]*8.4,d[1]*8.4,d[2]*8.4],seed+1983,3)*.22;
  // Додаткові мікродеталі відкриваються поступово разом із геодезичним LOD.
@@ -155,7 +164,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  // changes shared-edge heights and opens geometric cracks between parent/child patches.
  const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3);
  let height=0,color:[number,number,number]=[.35,.34,.31],rough=.88,material=1;
- if(p.kind==='oceanic'||p.waterFraction>.45){
+ if(p.kind==='oceanic'){
   const continental=smooth(-.08,.13,macro-.48+plate.elevation+tectonic*.09);
   const trench=boundary*boundary*p.tectonicActivity*.11;
   const mountains=Math.pow(boundary,.7)*p.tectonicActivity*.16;
@@ -168,17 +177,17 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const craterField=fbm([d[0]*7.5,d[1]*7.5,d[2]*7.5],seed+163,5);
   const craterBasin=1-smooth(.28,.62,craterField),craterRim=smooth(.48,.72,craterField)*(1-smooth(.76,.94,craterField));
   const ridge=1-Math.abs(fbm([d[0]*38,d[1]*38,d[2]*38],seed+173,4)*2-1);
-  const cryovolcanic=fbm([d[0]*16,d[1]*16,d[2]*16],seed+181,4)*p.volcanicActivity;
+  const cryovolcanic=fbm([d[0]*16,d[1]*16,d[2]*16],seed+181,4)*(p.volcanicActivity+generatorParams.cryovolcanicActivity*.2);
   const ice=clamp(p.iceFraction),rock=clamp(p.silicateFraction*.72+p.ironFraction*.55);
-  height=(macro-.5)*(.045+rock*.05)+fracture*p.tectonicActivity*.045+ridge*p.tectonicActivity*.035
-   -craterBasin*p.age*.055+craterRim*p.age*.018+cryovolcanic*.04;
+  height=(macro-.5)*(.045+rock*.05)+fracture*generatorParams.crustalComplexity*.045+ridge*generatorParams.crustalComplexity*.035
+   -craterBasin*generatorParams.impactRetention*.055+craterRim*generatorParams.impactRetention*.018+cryovolcanic*.04;
   const iceTone=.24+ice*.48+detail*.1;
   color=[iceTone*(.78+rock*.22),iceTone*(.9-rock*.18),iceTone*(1.02-rock*.3)];
   color=color.map((value,index)=>value*(1-rock*.38)+(index===0?.075:index===1?.085:.095)*rock) as [number,number,number];
-  const fractureShade=clamp(fracture*p.tectonicActivity*.42);
+  const fractureShade=clamp(fracture*generatorParams.crustalComplexity*.42);
   color=color.map(value=>value*(1-fractureShade*.3)+.035*fractureShade) as [number,number,number];
   color=color.map((value,index)=>value+((index===0?.72:index===1?.82:.94)-value)*clamp(cryovolcanic*.16)) as [number,number,number];
-  rough=clamp(.24+(1-ice)*.58+p.age*.08);material=4;
+  rough=clamp(.24+(1-ice)*.58+generatorParams.impactRetention*.08+generatorParams.windActivity*.04);material=4;
  }else if(p.kind==='volcanic'){
   const lavaFrequency=ioLikeVolcanism?7:13;
   const lava=smooth(.62,.86,fbm([d[0]*lavaFrequency,d[1]*lavaFrequency,d[2]*lavaFrequency],seed+181,5)+volcanic*.4),sulfur=clamp(p.sulfurFraction*1.4);
@@ -187,11 +196,11 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  }else{
   const mountains=Math.pow(1-Math.abs(fbm([d[0]*8,d[1]*8,d[2]*8],seed+211,5)-.5)*2,2);
   const crater=1-smooth(.18,.42,fbm([d[0]*9,d[1]*9,d[2]*9],seed+223,4));
-  height=(macro-.5)*.13+mountains*p.tectonicActivity*.16-crater*p.age*(.075-.018*atmosphericWeathering)+volcanic*.035;
+  height=(macro-.5)*.13+mountains*generatorParams.crustalComplexity*.16-crater*generatorParams.impactRetention*(.075-.018*atmosphericWeathering)+volcanic*.035;
   const oxide=clamp(p.ironFraction*.75+detail*.2),hydration=clamp(p.waterFraction*.16+p.volatileFraction*.12);
   color=[.22+oxide*.35+regional*.08+hydration*.035,.19+oxide*.12+detail*.05+hydration*.045,.16+detail*.04+hydration*.055];rough=clamp(.82-atmosphericWeathering*.18);material=1;
  }
- if(p.kind==='desert'){const dune=fbm([d[0]*55,d[1]*13,d[2]*55],seed+241,3);height+=(dune-.5)*.055;color=[.48+dune*.2,.27+dune*.13,.12+dune*.07];rough=.94;material=6;}
+ if(p.kind==='desert'){const dune=fbm([d[0]*55,d[1]*13,d[2]*55],seed+241,3);height+=(dune-.5)*(.04+generatorParams.windActivity*.06);color=[.48+dune*(.16+generatorParams.windActivity*.08),.27+dune*(.11+generatorParams.windActivity*.04),.12+dune*.07];rough=clamp(.90+generatorParams.windActivity*.1);material=6;}
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&frost>.02){color=color.map((v,i)=>v+((i===0?.84:i===1?.9:.96)-v)*frost) as [number,number,number];height*=1-frost*.3;rough=rough*(1-frost)+.32*frost;material=4;}
  height*=clamp(1-p.erosion*.55,.2,1.2)*clamp(1-atmosphericWeathering*.12,.75,1)*clamp(Math.sqrt(9.81/Math.max(.15,p.gravityMS2)),.45,1.7);
  // Мікрорельєф має фізичний масштаб і не перевищує частку допустимого перепаду висот.
@@ -256,6 +265,22 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const agedTone:Vec3=p.kind==='icy'?[.035,.045,.06]:p.kind==='volcanic'?[.04,.018,.008]:[.035,.024,.016];
   color=[0,1,2].map(index=>clamp(color[index]*(1-agedPatina*.18)+agedTone[index]*agedPatina)) as [number,number,number];
  }
+ if(p.bodyId!=='moon'&&generatorParams.mineralDiversity>0){
+  const mineralTone=(materialProvince-.5)*generatorParams.mineralDiversity*.10;
+  color=[clamp(color[0]+mineralTone*.85),clamp(color[1]+mineralTone*.35),clamp(color[2]-mineralTone*.25)];
+  rough=clamp(rough+generatorParams.windActivity*.035);
+ }
+ // Pan's broad equatorial ice-and-dust ridge is formed by ring accretion.
+ if(p.bodyId==='pan'){
+  const ridge=Math.exp(-Math.pow(d[1]/.11,2));
+  const ringDust=Math.exp(-Math.pow((Math.abs(d[1])-.19)/.055,2));
+  height+=ridge*.55-ringDust*.025;
+  const ridgeBlend=clamp(ridge*.34);
+  color=[color[0]+(.68-color[0])*ridgeBlend,color[1]+(.59-color[1])*ridgeBlend,color[2]+(.47-color[2])*ridgeBlend];
+  color=color.map(value=>clamp(value*(1-ringDust*.06))) as [number,number,number];
+  rough=clamp(rough+ridge*.04);
+  material=4;
+ }
  color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};
 }
@@ -278,7 +303,7 @@ function heightLimitM(p:SurfaceProfile):{negative:number;positive:number}{
  const known:Record<string,readonly [number,number]>={
   earth:[11000,9000],mars:[22000,22000],moon:[11000,11000],mercury:[10000,10000],venus:[12000,12000],
   io:[17000,17000],europa:[3000,3000],ganymede:[10000,10000],callisto:[10000,10000],titan:[5000,5000],
-  triton:[2000,2000],phobos:[5000,5000],deimos:[3000,3000]
+  triton:[2000,2000],phobos:[5000,5000],deimos:[3000,3000],pan:[1800,1800]
  };
  const limits=known[p.bodyId.toLowerCase()];
  if(limits)return{negative:limits[0],positive:limits[1]};

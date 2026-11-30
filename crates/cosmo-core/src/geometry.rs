@@ -109,6 +109,17 @@ mod tests {
   let tile=resolve_tile(3,"012").unwrap();let mesh=build_tile_mesh(&tile,16,6_371_000.0).unwrap();
   assert_eq!(mesh.directions.len()/3,153);assert_eq!(mesh.indices.len(),16*16*3);assert!(mesh.positions.iter().all(|v|v.is_finite()));
  }
+ #[test]
+ fn twenty_face_atlas_resolves_every_root_face_center(){
+  for face in 0..20{let tile=base_tile(face).unwrap();let direction=barycentric_direction(tile.triangle,1.0/3.0,1.0/3.0).unwrap();let (resolved,u,v)=locate_face(direction).unwrap();assert_eq!(resolved,face);let reconstructed=barycentric_direction(base_tile(resolved).unwrap().triangle,u,v).unwrap();assert!(reconstructed.sub(direction).norm()<1e-10);}
+ }
+ #[test]
+ fn twenty_face_atlas_covers_deterministic_spherical_samples(){
+  let mut seed=0x12345678_u32;let mut seen=[false;20];
+  for _ in 0..4000{seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);let y=(seed as f64/u32::MAX as f64)*2.0-1.0;seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);let angle=seed as f64/u32::MAX as f64*std::f64::consts::TAU;let r=(1.0-y*y).sqrt();let d=Vec3::new(r*angle.cos(),y,r*angle.sin());let (face,u,v)=locate_face(d).unwrap();assert!(face<20);assert!(u>=-1e-9&&v>=-1e-9&&u+v<=1.0+1e-9);let again=locate_face(d).unwrap();assert_eq!(face,again.0);assert!((u-again.1).abs()<1e-12&&(v-again.2).abs()<1e-12);seen[face as usize]=true;}
+  assert!(seen.iter().all(|value|*value));
+ }
+
 }
 
 

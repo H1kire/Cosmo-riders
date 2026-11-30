@@ -128,8 +128,34 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    if forest_mask>0.35 { color=[color[0]*(1.0-forest_mask)+0.035*forest_mask,color[1]*(1.0-forest_mask)+0.22*forest_mask,color[2]*(1.0-forest_mask)+0.055*forest_mask]; material=17; rough=clamp(rough*(1.0-forest_mask*0.25)+forest_mask*0.88,0.0,1.0); }
   }
  }
+ color=enrich_terrain_detail(color,d,p,material);
  color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}
+}
+
+/// Coherent multi-scale colour detail shared by every solid-world surface class.
+/// Direction-space sampling keeps the same mineral/grain pattern across tile and face borders.
+fn enrich_terrain_detail(input:[f64;3],d:Vec3,p:&SurfaceProfile,material:u8)->[f64;3]{
+ let seed=p.seed as u32;
+ let macro_field=fbm(d.scale(3.6),seed.wrapping_add(2003),4);
+ let regional=fbm(d.scale(17.0),seed.wrapping_add(2011),4);
+ let mineral=fbm(d.scale(41.0),seed.wrapping_add(2027),3);
+ let grain=fbm(d.scale(103.0),seed.wrapping_add(2039),3);
+ let speck=fbm(d.scale(211.0),seed.wrapping_add(2053),2);
+ let striation=1.0-(fbm(d.scale(34.0),seed.wrapping_add(2063),4)-0.5).abs()*2.0;
+ let broad=(macro_field-0.5)*0.24+(regional-0.5)*0.18;
+ let fine=(mineral-0.5)*0.14+(grain-0.5)*0.07+(speck-0.5)*0.035;
+ let contrast=1.0+broad+fine;
+ let tint=(striation-0.5)*0.035;
+ let accent=match material{
+  2|6=>[0.012,0.006,-0.004],3|9=>[-0.003,0.004,0.015],4=>[0.012,0.016,0.026],
+  5|11|18=>[0.02,0.008,-0.006],14=>[0.018,0.01,-0.004],_=>[0.004,0.003,0.002]
+ };
+ [
+  clamp(input[0]*contrast+tint*0.7+(regional-0.5)*0.012+accent[0]*fine*4.0,0.0,1.0),
+  clamp(input[1]*contrast-tint*0.12+(grain-0.5)*0.012+accent[1]*fine*4.0,0.0,1.0),
+  clamp(input[2]*contrast-tint*0.5+(mineral-0.5)*0.012+accent[2]*fine*4.0,0.0,1.0)
+ ]
 }
 
 /// Seeded chromatic palette variation. Keeps material identity intact while

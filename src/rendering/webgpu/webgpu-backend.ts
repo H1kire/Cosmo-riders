@@ -1171,8 +1171,9 @@ export class WebGPUBackend {
     const visibleBodies = orderedBodies.filter(body =>
       isRenderSphereVisible(body.position, modelRadius(body.model), frame)
     );
-    const bodiesById=new Map(frame.bodies.map(body=>[body.id,body] as const));
-    const drawBodySphere = (modelOverride: ArrayLike<number>, disableProceduralRelief = false) => {
+    for (const body of visibleBodies) {
+      const usesGeodesicSurface = Boolean(body.surfaceProfile && body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
+      const drawBodySphere = (modelOverride: ArrayLike<number>) => {
         pass.setPipeline(this.pipeline);
         const resources = this.resourcesFor(body.id);
         const mesh = this.meshResources.get(Math.max(0, Math.min(3, Math.floor(body.lod)))) ?? this.meshResources.get(2)!;
@@ -1184,8 +1185,7 @@ export class WebGPUBackend {
         const dy = frame.sunPosition[1] - body.position[1];
         const dz = frame.sunPosition[2] - body.position[2];
         const length = Math.hypot(dx, dy, dz) || 1;
-        // A base coverage sphere must be perfectly smooth: it sits below every
-        // allowed generated height and must never occlude a negative terrain valley.
+        // One full-sphere pass owns both procedural color and relief.
         matrix.set([dx / length, dy / length, dz / length, body.star ? 1 : 0], 36);
         matrix.set([body.kind, body.seed, body.waterFraction, body.iceFraction], 40);
         matrix.set(body.gasGiant ? [body.gasGiant.type, body.gasGiant.bandStrength, body.gasGiant.stormStrength, body.gasGiant.jetCount] : [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], 44);

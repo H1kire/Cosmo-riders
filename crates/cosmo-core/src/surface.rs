@@ -106,8 +106,10 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  color=color.map(|value|clamp(value*(1.0+micro_tone),0.0,1.0));
  rough=clamp(rough+(micro-0.5)*0.045,0.0,1.0);
  height+=(detail-0.5)*0.006;
+ let mut terrain_mask=0.0;
  if p.kind!="gas-giant"&&p.kind!="ice-giant" {
-  let (varied_height,terrain_rough,terrain_mask)=terrain_variation(d,p,seed,height);
+  let (varied_height,terrain_rough,mask)=terrain_variation(d,p,seed,height);
+  terrain_mask=mask;
   height=varied_height;
   rough=clamp(rough*(1.0-terrain_mask*0.22)+terrain_rough*terrain_mask*0.22,0.0,1.0);
   // Stable material IDs: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice,

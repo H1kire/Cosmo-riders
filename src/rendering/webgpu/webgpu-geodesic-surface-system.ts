@@ -187,11 +187,11 @@ export class WebGPUGeodesicSurfaceSystem {
   }
 
   /**
-   * Keeps a parent planet's twenty canonical pages resident while a child moon
-   * is being inspected. The parent is not drawn here; only its root texture pages
-   * are pinned, so a satellite cannot evict the parent's entire surface.
+   * Retains every GPU page already generated for a body while its parent-planet
+   * system remains focused. No new LOD is forced: resident pages stay pinned,
+   * while CPU/IndexedDB remains the backing store for pages outside GPU memory.
    */
-  retainBodyRoots(body:BodyLike,profile:SurfaceProfile,cameraPosition:ArrayLike<number>):void{
+  retainBodySurface(body:BodyLike,profile:SurfaceProfile,cameraPosition:ArrayLike<number>):void{
     if(this.disposed||profile.kind==='gas-giant'||profile.kind==='ice-giant')return;
     const dx=(Number(cameraPosition[0])-body.position[0])*METERS_PER_AU;
     const dy=(Number(cameraPosition[1])-body.position[1])*METERS_PER_AU;
@@ -201,12 +201,12 @@ export class WebGPUGeodesicSurfaceSystem {
     this.active.add(body.id);
     this.frameRetainedRootBodies.add(body.id);
     runtime.setRootCpuResidencyPinned(true);
-    runtime.setVisibleTiles(baseGeoTiles());
-    runtime.prefetchRootTiles(1);
-    if(this.pages.ready&&this.uploadsRemainingThisFrame>0){
-      const started=runtime.startVisibleTileUploads(()=>0,1);
-      this.uploadsRemainingThisFrame=Math.max(0,this.uploadsRemainingThisFrame-started);
-    }
+    runtime.retainResidentPages();
+  }
+
+  /** Compatibility alias for solid ancestors retained by older callers. */
+  retainBodyRoots(body:BodyLike,profile:SurfaceProfile,cameraPosition:ArrayLike<number>):void{
+    this.retainBodySurface(body,profile,cameraPosition);
   }
 
   drawBody(
@@ -569,7 +569,14 @@ export class WebGPUGeodesicSurfaceSystem {
 
   endFrame(): void {
     for (const [id, runtime] of this.runtimes) if (!this.active.has(id)) runtime.setVisibleTiles([]);
-    for(const id of this.retainedRootBodies)if(!this.frameRetainedRootBodies.has(id))this.runtimes.get(id)?.setRootCpuResidencyPinned(false);
+    for(const id of this.retainedRootBodies)if(!this.frameRetainedRootBodies.has(id)){
+      const runtime=this.runtimes.get(id);
+      runtime?.clearRetainedPages();
+      runtime?.setRootCpuResidencyPinned(false);
+      // A different parent system is now focused: demote old GPU pages to the
+      // persistent CPU/IndexedDB cache, except leaves still drawn this frame.
+      runtime?.demoteGpuPages();
+    }
     this.retainedRootBodies=new Set(this.frameRetainedRootBodies);
     if (!this.renderer) return;
 

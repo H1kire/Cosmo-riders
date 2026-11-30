@@ -85,6 +85,7 @@ export interface WebGPUFrame {
   atmosphereSamples?: number;
   cloudDetail?: number;
   bodies: readonly WebGPUBodyDraw[];
+  focusedBodyId?: string | null;
   orbits: readonly WebGPUOrbitDraw[];
   rings: readonly WebGPURingDraw[];
   sunPosition: readonly [number, number, number];
@@ -100,6 +101,21 @@ interface BodyGpuResources { uniform: any; bindGroup: any; }
 interface MeshGpuResources { positions: any; normals: any; indices: any; indexCount: number; }
 interface OrbitGpuResources { vertex: any; uniform: any; bindGroup: any; capacity: number; points: Float32Array | null; count: number; }
 interface RingGpuResources { uniform: any; bindGroup: any; }
+
+function rootPlanetSystemId(bodyId:string|undefined|null,bodies:ReadonlyMap<string,WebGPUBodyDraw>):string|null{
+ if(!bodyId)return null;
+ let body=bodies.get(bodyId);
+ if(!body)return null;
+ const visited=new Set<string>();
+ while(body.parentId&&body.parentId!=='sun'){
+  if(visited.has(body.id))return null;
+  visited.add(body.id);
+  const parent=bodies.get(body.parentId);
+  if(!parent)return null;
+  body=parent;
+ }
+ return body.parentId==='sun'?body.id:null;
+}
 
 function modelRadius(model: ArrayLike<number>): number {
   return Math.hypot(Number(model[0]), Number(model[1]), Number(model[2]));
@@ -1175,20 +1191,16 @@ export class WebGPUBackend {
     );
     const visibleBodyIds=new Set(visibleBodies.map(body=>body.id));
     const bodiesById=new Map(frame.bodies.map(body=>[body.id,body] as const));
-    // A visible moon keeps its solid parent (and any solid ancestor) at root-page
-    // residency even when the parent's sphere is outside the current view frustum.
-    for(const child of visibleBodies){
-      let ancestorId=child.parentId??null;
-      const visited=new Set<string>([child.id]);
-      while(ancestorId&&!visited.has(ancestorId)){
-        visited.add(ancestorId);
-        const ancestor=bodiesById.get(ancestorId);
-        if(!ancestor)break;
-        if(!visibleBodyIds.has(ancestor.id)&&ancestor.surfaceProfile&&
-          ancestor.surfaceProfile.kind!=='gas-giant'&&ancestor.surfaceProfile.kind!=='ice-giant'){
-          this.geodesicSystem?.retainBodyRoots(ancestor,ancestor.surfaceProfile,frame.cameraPosition);
+    // The focused parent planet defines the active gravitational system.
+    // Keep all already-uploaded solid surfaces in that system resident, including
+    // sibling moons that are temporarily outside the camera frustum.
+    const focusedSystemId=rootPlanetSystemId(frame.focusedBodyId,bodiesById);
+    if(focusedSystemId){
+      for(const candidate of frame.bodies){
+        if(!candidate.surfaceProfile||candidate.surfaceProfile.kind==='gas-giant'||candidate.surfaceProfile.kind==='ice-giant')continue;
+        if(rootPlanetSystemId(candidate.id,bodiesById)===focusedSystemId){
+          this.geodesicSystem?.retainBodySurface(candidate,candidate.surfaceProfile,frame.cameraPosition);
         }
-        ancestorId=ancestor.parentId??null;
       }
     }
     const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant'));

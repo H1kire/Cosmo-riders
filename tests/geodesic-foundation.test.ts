@@ -635,7 +635,7 @@ test('active WebGPU geodesic system uses screen-error LOD, balanced topology and
  assert.ok(system.includes('state.stitchMask'));
  assert.ok(system.includes('tile, profile.meanRadiusM, this.settings.meshResolution, state.stitchMask'));
  assert.ok(system.includes('topology.runtime.reconcile('));
- assert.ok(system.includes('            availablePageBudget\n          );'));
+ assert.ok(system.includes('            selectionBudget\n          );'));
  assert.ok(!system.includes('availablePageBudget - source.length'));
  assert.ok(meshBuilder.includes('buildStitchIndexTemplate'));
  assert.ok(meshBuilder.includes('coarseEdgeMask'));

@@ -200,7 +200,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.frameRetainedRootBodies.add(body.id);
     if(this.retainedRootBodies.has(body.id))return;
     runtime.setRootCpuResidencyPinned(true);
-    runtime.retainResidentPages();
+    runtime.retainResidentRootPages();
   }
 
   /** Compatibility alias for solid ancestors retained by older callers. */
@@ -355,8 +355,13 @@ export class WebGPUGeodesicSurfaceSystem {
     const signature = selection.tiles.map(tile => tile.id.key).sort().join(',');
     if (signature !== topology.visibleSignature && !topology.transition) {
       const source = topology.runtime.getTileStates().filter(state => state.visible);
-      const canCrossfade = source.length > 0 &&
-        source.length + Math.max(20, selection.tiles.length) <= availablePageBudget;
+      // availablePageBudget already excludes pinned/reserved pages. Count only target
+      // pages that must be uploaded; source pages are already resident and must not be
+      // charged twice, otherwise large moon LODs stall at the twenty root faces.
+      const additionalTargetPages = selection.tiles.reduce(
+        (count, tile) => count + (runtime.hasResidentPage(tile) ? 0 : 1), 0
+      );
+      const canCrossfade = source.length > 0 && additionalTargetPages <= availablePageBudget;
       if (source.length > 0 && !canCrossfade) {
         // Не перемикаємо дерево без бюджету на одночасне старе й нове покриття:
         // інакше старі сторінки будуть відкріплені раніше, ніж завантажаться нові.

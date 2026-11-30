@@ -139,7 +139,6 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  let nearest=2,second=2,first:Plate|undefined;
  for(const plate of plateSet){const q=1-(d[0]*plate.direction[0]+d[1]*plate.direction[1]+d[2]*plate.direction[2]);if(q<nearest){second=nearest;nearest=q;first=plate;}else if(q<second)second=q;}
  const boundary=1-smooth(.006,.055,second-nearest),plate=first!;
- const tectonic=boundary*generatorParams.crustalComplexity;
  const ioLikeVolcanism=p.volcanicActivity>.85&&p.sulfurFraction>.25;
  const volcanicFrequency=ioLikeVolcanism?9:19;
  const volcanic=fbm([d[0]*volcanicFrequency,d[1]*volcanicFrequency,d[2]*volcanicFrequency],seed+71,4)*p.volcanicActivity;
@@ -157,6 +156,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   windActivity:p.bodyId==='moon'?0:clamp(p.erosion*(.25+atmosphericWeathering*.75)*(1-p.iceFraction*.55)),
   cryovolcanicActivity:p.bodyId==='moon'?p.volcanicActivity:clamp(p.volcanicActivity*.25+p.tectonicActivity*p.iceFraction*.6+p.volatileFraction*.18)
  };
+ const tectonic=boundary*generatorParams.crustalComplexity;
  const detail=fbm([d[0]*47,d[1]*47,d[2]*47],seed+97,3);
  const materialProvince=fbm([d[0]*4.2,d[1]*4.2,d[2]*4.2],seed+1981,4)*.78+fbm([d[0]*8.4,d[1]*8.4,d[2]*8.4],seed+1983,3)*.22;
  // Додаткові мікродеталі відкриваються поступово разом із геодезичним LOD.

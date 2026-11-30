@@ -160,7 +160,7 @@ test('transient worker page failures are retried and recovered without losing th
 
 test('permanent surface profile validation failures are not retried', async () => {
   class InvalidPool extends FakePool {
-    async request(input: SurfaceTileRequest) {
+    async request(input: SurfaceTileRequest): Promise<SurfaceTileData> {
       this.generationRequests++;
       throw new SurfaceWorkerTaskError('tile', surfaceTileKey(input), 'task', 'Surface profile radius is invalid.');
     }

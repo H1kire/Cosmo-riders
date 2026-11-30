@@ -308,9 +308,12 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
 });
 
 
-test('surface diagnostics distinguish selected topology from ready and actually drawn tiles', async () => {
+test('surface diagnostics distinguish full-body coverage from optional geodesic detail', async () => {
   const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
+  const [source,backend] = await Promise.all([
+    readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8')
+  ]);
   assert.ok(source.includes('selectedGeodesicTiles:'));
   assert.ok(source.includes('targetResidentPages:'));
   assert.ok(source.includes('targetResidentMeshes:'));
@@ -318,4 +321,19 @@ test('surface diagnostics distinguish selected topology from ready and actually 
   assert.ok(source.includes('targetPendingTiles:'));
   assert.ok(source.includes('drawnTiles,'));
   assert.ok(source.includes('this.frameVisibleTiles.add(item.key)'));
+  assert.ok(backend.includes('surfaceBaseCoverageBodies:0'));
+  assert.ok(backend.includes('surfaceDetailSelectedTiles:0'));
+  assert.ok(backend.includes('surfaceDetailReadyTiles:0'));
+  assert.ok(backend.includes('surfaceDetailDrawnTiles:0'));
+  assert.ok(backend.includes('surfaceDetailPendingTiles:0'));
+});
+
+test('shared GPU allocation reserves root coverage and at least 96 detail pages when hardware permits', async () => {
+  const { resolveSurfacePageAllocation } = await import('../src/rendering/webgpu/webgpu-backend.ts');
+  const single = resolveSurfacePageAllocation(128, 1, 256, 0);
+  const crowded = resolveSurfacePageAllocation(128, 8, 256, 0);
+  assert.equal(single.requiredRootPages, 20);
+  assert.equal(single.maxPages, 116);
+  assert.equal(crowded.requiredRootPages, 160);
+  assert.equal(crowded.maxPages, 256);
 });

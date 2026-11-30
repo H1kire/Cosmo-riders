@@ -233,7 +233,7 @@ function atmosphereSample(d:Vec3,p:SurfaceProfile):{color:[number,number,number]
  else{color=[.045+bands*.1+storm*.12,.12+bands*.18+storm*.14,.32+bands*.3+storm*.2];rough=.68;}
  const compositionBlue=clamp(p.volatileFraction*.42),compositionHaze=clamp(p.sulfurFraction*.35+p.volatileFraction*.18);
  color=[color[0]*(1-compositionBlue*.18)+compositionHaze*.035,color[1]*(1-compositionHaze*.08)+compositionBlue*.045,color[2]*(1-compositionBlue*.12)+compositionBlue*.075];
- return{color:enrichPalette(color,d,p,10),height:0,rough,material:10};
+ return{color:enrichPalette(enrichTerrainDetail(color,d,p,10),d,p,10),height:0,rough,material:10};
 }
 function heightLimitM(p:SurfaceProfile):{negative:number;positive:number}{
  const known:Record<string,readonly [number,number]>={

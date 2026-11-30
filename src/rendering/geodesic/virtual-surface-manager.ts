@@ -11,7 +11,7 @@ const TILE_GENERATION_MAX_RETRIES=2;
 function retryableTileFailure(error:unknown):boolean{
  if(error instanceof DOMException&&error.name==='AbortError')return false;
  if(!(error instanceof SurfaceWorkerTaskError))return false;
- if(error.phase==='runtime'||error.phase==='startup')return true;
+ if(error.phase==='runtime')return true;
  return /queue reached|postMessage failed|returned no data|invalid task response|could not be deserialized/i.test(error.message);
 }
 function retryDelay(ms:number,signal:AbortSignal):Promise<void>{

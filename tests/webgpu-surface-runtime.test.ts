@@ -85,6 +85,22 @@ test('WebGPU runtime unpins pages when geodesic visibility changes', async () =>
   runtime.dispose();
 });
 
+test('focused-system retention keeps already uploaded pages pinned across visible LOD changes',async()=>{
+ const device=fakeDevice(),manager=new FakeManager();
+ const runtime=new WebGPUSurfaceRuntime(device,'retained-system',profile,{resolution:8,gutter:0,maxPages:2},manager as any);
+ for(let i=0;i<5;i++)runtime.initializeStep();
+ const root=baseGeoTiles()[0];
+ runtime.setVisibleTiles([root]);
+ await runtime.uploadVisibleTiles();
+ assert.equal(runtime.pages.pinnedPages,1);
+ assert.equal(runtime.retainResidentPages(),1);
+ runtime.setVisibleTiles([]);
+ assert.equal(runtime.pages.pinnedPages,1,'system-retained page must survive normal visibility unpin');
+ runtime.clearRetainedPages();
+ assert.equal(runtime.pages.pinnedPages,0,'changing parent system must release retained GPU pin');
+ runtime.dispose();
+});
+
 test('synchronous surface upload scheduling respects one shared per-frame request allowance',()=>{
   const device=fakeDevice(),manager=new FakeManager();
   const runtime=new WebGPUSurfaceRuntime(device,'global-upload-budget',profile,{resolution:8,gutter:0,maxPages:4},manager as any);

@@ -91,7 +91,7 @@ const checks: Array<[string, () => Promise<void>]> = [
     if (!source.includes('this.webgpuOrbits.push(') || !source.includes('this.webgpuRings.push(') || !source.includes('webgpuDraw.atmosphere=') || !source.includes('webgpuDraw.clouds=')) throw new Error('Orbits, rings, atmospheres and clouds must be part of the WebGPU scene frame.');
     if (!backend.includes("getContext('webgpu')") || !backend.includes('requestAdapter') || !backend.includes('requestDevice') || !backend.includes('createRenderPipelineAsync')) throw new Error('WebGPU device, canvas context and render pipelines must be initialized natively.');
     if (!backend.includes('const SHADER') || !backend.includes('const RING_SHADER') || !backend.includes('const ORBIT_SHADER') || !backend.includes('private encodePost')) throw new Error('WebGPU must own planetary, ring, orbit and post-processing pipelines.');
-    if (!backend.includes('createSurfaceCoverageModel(body.model,body.surfaceProfile!)') || !backend.includes('drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),true);') || !backend.includes('disableProceduralRelief ? -1 : body.star ? 1 : 0')) throw new Error('The base-colour sphere must be drawn beneath the geodesic surface before texture tiles are composited.');
+    if (!backend.includes('drawBodySphere(body.model);') || !backend.includes('metrics.proceduralSurfaceBodies++') || backend.includes('geodesicSystem') || backend.includes('createSurfaceCoverageModel')) throw new Error('Solid bodies must render once through the full-sphere procedural shader without geodesic tile overlays.');
     if (!backend.includes('surfaceShadowVisibility') || !backend.includes('shadowOccluders') || !backend.includes('angularDiskOverlap') || !backend.includes('ringParams')) throw new Error('WebGPU surface shading must use per-fragment finite-disc eclipses and ring-plane shadows.');
     if (!backend.includes('surfaceParams') || !backend.includes('body.surfaceParams.x') || !backend.includes('body.surfaceParams.y') || !backend.includes('cloudField(') || !backend.includes('cloudVolume(')) throw new Error('WebGPU materials must consume geological properties and advected volumetric cloud density fields.');
     if (source.includes('HDRPipeline') || source.includes('this.hdr.begin') || source.includes('this.hdr.present') || source.includes('RingRenderer') || source.includes('lineProgram')) throw new Error('Legacy HDR, ring and orbit presentation paths must not remain in Solar3DView.');
@@ -136,34 +136,18 @@ const checks: Array<[string, () => Promise<void>]> = [
     if(!loader.includes("this.root?.classList.remove('is-hidden','is-ready')")||!loader.includes("this.root?.classList.add('is-hidden')"))throw new Error('LoadingScreen must retain explicit show and ready transitions.');
     if(!rootPage.includes('src="./lab/main.ts"')||!labPage.includes('src="./main.ts"'))throw new Error('Published entry-point module paths are inconsistent.');
   }],
-  ['Active WebGPU geodesic pipeline budgets pages, meshes and worker uploads', async () => {
-    const quality=await readFile(new URL('../src/rendering/quality/quality-settings.ts',import.meta.url),'utf8');
-    const system=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
-    const pages=await readFile(new URL('../src/rendering/webgpu/webgpu-surface-page-cache.ts',import.meta.url),'utf8');
-    const renderer=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts',import.meta.url),'utf8');
-    const surfaceRuntime=await readFile(new URL('../src/rendering/webgpu/webgpu-surface-runtime.ts',import.meta.url),'utf8');
-    const manager=await readFile(new URL('../src/rendering/geodesic/virtual-surface-manager.ts',import.meta.url),'utf8');
-    const solar=await readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8');
+  ['Active WebGPU renderer uses full-sphere procedural surfaces without tile LOD', async () => {
     const backend=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
-    const meshWorker=await readFile(new URL('../src/rendering/geodesic/surface-tile-worker.ts',import.meta.url),'utf8');
-    const pool=await readFile(new URL('../src/rendering/geodesic/surface-worker-pool.ts',import.meta.url),'utf8');
-    const meshSource=await readFile(new URL('../src/rendering/geodesic/tile-mesh.ts',import.meta.url),'utf8');
-    for(const level of ['low','medium','high','ultra']){
-      if(!quality.includes(level+':{pageResolution:')||!quality.includes('geodesic:GEODESIC_QUALITY_PRESETS.'+level))throw new Error('Missing geodesic quality profile: '+level);
-    }
-    if(!backend.includes('new WebGPUGeodesicSurfaceSystem')||!backend.includes('this.geodesicSystem?.drawBody(')||!system.includes('WebGPUGeodesicSurfaceRenderer.create('))throw new Error('The live WebGPU backend must own the active geodesic renderer and draw path.');
-    if(!system.includes('this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame')||!system.includes('this.pages.initializeStep()')||!system.includes('runtime.requestTileMesh(')||!system.includes('settings.gpuBudgetBytes')||!system.includes('settings.cpuBudgetBytes'))throw new Error('The active geodesic system must incrementally allocate pages and bound uploads, CPU memory and GPU memory.');
-    if(!pages.includes('maxTextureDimension2D')||!pages.includes('maxTextureArrayLayers')||!pages.includes('initializeStep(): boolean')||!pages.includes('this.capacity = Math.min(maxLayers, maxPages, Math.floor(budgetBytes / bytesPerPage))'))throw new Error('The active WebGPU page cache must validate texture-array limits and allocate within its memory budget.');
-    if(!surfaceRuntime.includes('this.manager.requestMesh(')||!manager.includes('this.cpuBudgetBytes')||!manager.includes('this.pool.requestMesh(')||!pool.includes('maxPendingTasks'))throw new Error('CPU mesh generation and cached surface data must use the bounded shared worker pool.');
-    if(!meshWorker.includes("kind:'mesh'")||!meshWorker.includes('build_geodesic_tile_mesh(')||!meshWorker.includes('transferables(arrays)')||!meshWorker.includes('await ensureWasm()')||!meshSource.includes('resolution>64'))throw new Error('Mesh workers must build the real WASM geodesic mesh and transfer bounded arrays.');
-    if(!renderer.includes('pass.drawIndexed(')||!renderer.includes('binding: 5')||!system.includes('rendererInitializationError'))throw new Error('The active WebGPU geodesic renderer must draw indexed meshes with the five-channel page data and preserve initialization errors.');
-    if(solar.includes('rebuildGeodesicRenderer')||solar.includes('GeodesicPlanetRenderer')||solar.includes("getContext('webgl2')")||!solar.includes("window.dispatchEvent(new CustomEvent('graphics-diagnostics'")||!solar.includes('this.requestedGraphics={...this.requestedGraphics,...value,geodesic:')||!solar.includes('this.graphics=this.applyAdaptiveGraphics(this.requestedGraphics)'))throw new Error('Solar3DView must stay on the single WebGPU path and publish live adaptive graphics diagnostics.');
-    if(!solar.includes("const canvas=this.canvas;canvas.classList.add('solar-webgpu-canvas')")||solar.includes("getContext('webgl2')")||!pages.includes('initializeStep(): boolean'))throw new Error('Solar3DView must use one WebGPU canvas with incremental surface allocation and no WebGL2 fallback.');
-    if(!solar.includes('readonly ready:Promise<void>')||!solar.includes('private async initialize():Promise<void>')||!solar.includes('await this.yieldToBrowser()')||!solar.includes('1920*1080')||solar.includes("getContext('webgl2')")||!solar.includes('PerformanceObserver')||!solar.includes('longestSynchronousChunkMs')||!solar.includes('longestLongTaskMs'))throw new Error('Native WebGPU initialization must expose optional Long Task diagnostics, enforce a conservative render-pixel budget and avoid WebGL contexts.');
-    const qualitySettings=await readFile(new URL('../src/rendering/quality/quality-settings.ts',import.meta.url),'utf8');
-    if(!qualitySettings.includes('ultra:{pageResolution:160,meshResolution:64')||qualitySettings.includes('meshResolution:96'))throw new Error('Every graphics preset must stay within the stitcher resolution contract.');
-    if(planetaryLabelOpacity(1000,10)!==planetaryOrbitOpacity(1000,10)||!solar.includes('node.style.opacity=String(labelOpacity)')||solar.includes('projectedFade'))throw new Error('Planet labels and orbit lines must share one smooth fade without a projected-radius cutoff.');
-    if(!system.includes('rendererInitializationError')||!pool.includes('rejectQueuedWithoutWorkers')||!pool.includes('reply?.type===\'ready\'')||!pool.includes('this.maxWorkerRestarts'))throw new Error('WebGPU geodesic failures must preserve the first renderer error and bound worker restarts.');
+    const solar=await readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8');
+    const panel=await readFile(new URL('../lab/graphics-settings.ts',import.meta.url),'utf8');
+    const html=await readFile(new URL('../lab/index.html',import.meta.url),'utf8');
+    if(!backend.includes('drawBodySphere(body.model);')||!backend.includes('metrics.proceduralSurfaceBodies++'))throw new Error('Every solid surface must use the full-sphere procedural shader.');
+    if(backend.includes('geodesicSystem')||backend.includes('surfaceDetailReadyTiles')||backend.includes('surfaceDetailDrawnTiles')||backend.includes('surfaceUploadsPerFrame'))throw new Error('The active backend must not schedule tile LOD, page uploads or tile diagnostics.');
+    if(solar.includes('geodesicSettings:')||solar.includes('geodesicTargetErrorPx:')||solar.includes('surfaceCacheDiagnostics'))throw new Error('Solar3DView must not pass or publish inactive tile-cache state.');
+    if(panel.includes('visibleGeodesicTiles')||panel.includes('targetReadyTiles')||panel.includes('drawnTiles')||panel.includes('surfaceUploadsPerFrame')||panel.includes('gfx-uploads-per-frame'))throw new Error('Graphics diagnostics must not expose tile readiness, drawn counts or upload controls.');
+    if(html.includes('gfx-uploads-per-frame'))throw new Error('The obsolete geodesic upload-budget control must be removed from the UI.');
+    if(!backend.includes('fn noise3(')||!backend.includes('fn fbm3(')||!backend.includes('body.detail ?? 1'))throw new Error('The full-sphere shader must retain procedural material detail and quality scaling.');
+    if(!solar.includes('this.adaptiveQuality.addFrameTime(workloadMs)')||!solar.includes('this.graphics=this.applyAdaptiveGraphics(this.requestedGraphics)'))throw new Error('Adaptive quality must continue to update the active full-sphere renderer.');
   }],
   ['Rendering uses non-mutating fractional snapshots', async () => {
     const physics = await readFile(new URL('../src/physics/physics-world.ts', import.meta.url), 'utf8');

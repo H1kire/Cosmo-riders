@@ -183,10 +183,18 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   let aged_tone=if p.kind=="icy"{[0.035,0.045,0.06]}else if p.kind=="volcanic"{[0.04,0.018,0.008]}else{[0.035,0.024,0.016]};
   color=[0,1,2].map(|index|clamp(color[index]*(1.0-aged_patina*0.18)+aged_tone[index]*aged_patina,0.0,1.0));
  }
- if p.body_id!="moon"&&mineral_diversity>0.0{
-  let mineral_tone=(material_province-0.5)*mineral_diversity*0.10;
-  color=[clamp(color[0]+mineral_tone*0.85,0.0,1.0),clamp(color[1]+mineral_tone*0.35,0.0,1.0),clamp(color[2]-mineral_tone*0.25,0.0,1.0)];
-  rough=clamp(rough+wind_activity*0.035,0.0,1.0);
+ if p.body_id!="moon"{
+  // Shared multi-scale visual detail reuses fields already sampled above.
+  // No extra per-texel FBM work and no added geometric relief spikes.
+  let regional_contrast=(regional-0.5)*0.16;
+  let grain_contrast=(detail-0.5)*0.075+(micro-0.5)*0.045;
+  let mineral_contrast=(material_province-0.5)*mineral_diversity*0.12;
+  color=[
+   clamp(color[0]*(1.0+regional_contrast+grain_contrast)+mineral_contrast*0.82+grain_contrast*0.018,0.0,1.0),
+   clamp(color[1]*(1.0+regional_contrast*0.68+grain_contrast*0.78)+mineral_contrast*0.34+grain_contrast*0.012,0.0,1.0),
+   clamp(color[2]*(1.0+regional_contrast*0.42+grain_contrast*0.58)-mineral_contrast*0.26+grain_contrast*0.02,0.0,1.0)
+  ];
+  rough=clamp(rough+(detail-0.5)*0.06+(micro-0.5)*0.025+wind_activity*0.035,0.0,1.0);
  }
  // Pan's broad equatorial ice-and-dust ridge is formed by ring accretion.
  if p.body_id=="pan"{

@@ -9,6 +9,18 @@ test('shared WebGPU surface cache reserves 20 root pages for every later visible
   assert.equal(resolveAvailableSurfacePageBudget(256, 256, 0), 0);
 });
 
+test('surface page allocation prioritizes earlier visible bodies when total root demand exceeds GPU array layers', () => {
+  let occupied = 0;
+  for (let body = 0; body < 12; body++) {
+    const remaining = 20 - body;
+    const available = resolveAvailableSurfacePageBudget(256, occupied, remaining, 20);
+    assert.equal(available, 20, 'visible body ' + body + ' must retain one complete 20-face root cover');
+    occupied += 20;
+  }
+  assert.equal(resolveAvailableSurfacePageBudget(256, occupied, 8, 20), 0,
+    'once twelve root covers consume 240 layers, later bodies must use the permanent base-sphere fallback');
+});
+
 test('surface page reservation clamps invalid and fractional budget inputs safely', () => {
   assert.equal(resolveAvailableSurfacePageBudget(256, 12.9, 2.8), 204);
   assert.equal(resolveAvailableSurfacePageBudget(256, -10, -1), 256);

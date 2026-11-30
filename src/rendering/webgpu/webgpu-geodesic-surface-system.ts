@@ -62,7 +62,14 @@ export function resolveAvailableSurfacePageBudget(
   const safeOccupied = Number.isFinite(occupied) ? Math.max(0, Math.min(safeCapacity, Math.floor(occupied))) : safeCapacity;
   const safeRemaining = Number.isFinite(remainingSurfaceBodies) ? Math.max(0, Math.floor(remainingSurfaceBodies)) : 0;
   const safeMinimum = Number.isFinite(minimumRootPages) ? Math.max(1, Math.floor(minimumRootPages)) : 20;
-  return Math.max(0, safeCapacity - safeOccupied - safeRemaining * safeMinimum);
+  const freeCapacity = safeCapacity - safeOccupied;
+  // Reserve for later bodies only while preserving one complete root cover for
+  // the current (higher-priority) body. If total root demand exceeds the array
+  // layer limit, earlier bodies must receive pages first instead of all being
+  // blocked until the final few bodies in the draw order.
+  if (freeCapacity < safeMinimum) return 0;
+  const futureReserve = Math.min(safeRemaining * safeMinimum, freeCapacity - safeMinimum);
+  return Math.max(0, freeCapacity - futureReserve);
 }
 const LOD_CROSSFADE_MS = 420;
 const clockNow = () => typeof performance !== 'undefined' ? performance.now() : Date.now();

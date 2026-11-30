@@ -66,7 +66,7 @@ The current profile system has explicit Solar System presets and coarse heuristi
 
 Future profile expansion should add normalized composition fractions, state/phase information and process parameters only when their meaning is clear. Do not infer that a gas is a solid surface material solely from its chemical name.
 
-## Active derived geology controls — algorithm version 11
+## Active derived geology controls — algorithm version 12
 
 The active geodesic generator now derives additional deterministic controls from the existing physical profile. They reuse existing profile fields and noise samples; they do not add new FBM evaluations per texel:
 

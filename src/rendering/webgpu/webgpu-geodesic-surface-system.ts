@@ -1,6 +1,7 @@
 import { GeodesicSurfaceRuntime, type GeodesicTileState } from '../geodesic/geodesic-surface-runtime.ts';
 import { selectGeodesicLod, type GeodesicLodStats } from '../geodesic/quadtree-selector.ts';
 import { baseGeoTiles, type GeoTile, type Vec3 } from '../geodesic/icosphere.ts';
+import { createProgressiveRefinementGroups } from '../geodesic/progressive-lod-transition.ts';
 import { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.ts';
 import type { SurfaceProfile } from '../geodesic/surface-tile.ts';
 import { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
@@ -29,6 +30,8 @@ interface TopologyTransition {
   targetSignature: string;
   /** Час початку змішування після повної готовності цільового покриття. */
   blendStartedAt: number | null;
+  readonly completedSourceKeys: Set<string>;
+  readonly blendStartedAtBySource: Map<string,number>;
 }
 interface PlanetTopology {
   readonly runtime: GeodesicSurfaceRuntime;
@@ -336,7 +339,7 @@ export class WebGPUGeodesicSurfaceSystem {
         // на наступних кадрах, коли спільний бюджет дозволить безпечний crossfade.
       } else {
         const nextTransition: TopologyTransition | null = canCrossfade
-          ? { source, targetSignature: signature, blendStartedAt: null }
+          ? { source, targetSignature: signature, blendStartedAt: null, completedSourceKeys:new Set<string>(), blendStartedAtBySource:new Map<string,number>() }
           : null;
         try {
           // Спочатку атомарно приймаємо нове дерево. Незавершений transition не можна
@@ -430,6 +433,7 @@ export class WebGPUGeodesicSurfaceSystem {
     const targetReady = targetItems.length > 0 && targetReadyTiles===targetItems.length;
     this.frameBodyTileStats.set(body.id,{selected:targetItems.length,targetResidentPages,targetResidentMeshes,targetReady:targetReadyTiles,targetPending:targetItems.length-targetReadyTiles});
     if (topology.transition) {
+      const transition = topology.transition;
       const sourceItems = sourceStates.map(state => ({ state, layer: runtime.getPageLayer(state.tile.id.key), key: body.id + '|' + state.tile.id.key + '|s' + state.stitchMask }));
       const sourceReady = sourceItems.length > 0 && sourceItems.every(item => item.layer !== undefined && renderer.hasMesh(item.key));
       this.desiredMeshes.set(body.id, desired);
@@ -440,44 +444,91 @@ export class WebGPUGeodesicSurfaceSystem {
         return false;
       }
 
-      // Батьківська сітка спершу повністю заповнює кадр і записує коректну глибину.
+      const progressiveGroups=createProgressiveRefinementGroups(
+        sourceStates.map(item=>item.tile),
+        states.map(item=>item.tile)
+      );
+      if(progressiveGroups){
+        const sourceByKey=new Map(sourceItems.map(item=>[item.state.tile.id.key,item]));
+        const targetByKey=new Map(targetItems.map(item=>[item.state.tile.id.key,item]));
+        let waitingForGroups=false;
+        for(const group of progressiveGroups){
+          const source=sourceByKey.get(group.source.id.key);
+          const targets=group.targets.map(tile=>targetByKey.get(tile.id.key)).filter((item):item is typeof targetItems[number]=>Boolean(item));
+          if(!source||targets.length!==group.targets.length){
+            waitingForGroups=true;
+            continue;
+          }
+          if(transition.completedSourceKeys.has(group.source.id.key)){
+            this.drawTileStates(pass,targets,renderer,viewProjection,model,profile.meanRadiusM,lightDirection,cameraPosition,{
+              transitionAlpha:1,morph:bodyMorph,transitionRole:'blend',forceMorph:true
+            });
+            this.drawTileStates(pass,targets,renderer,viewProjection,model,profile.meanRadiusM,lightDirection,cameraPosition,{
+              transitionAlpha:1,morph:bodyMorph,transitionRole:'depth',forceMorph:true
+            });
+            continue;
+          }
+          const groupReady=targets.length>0&&targets.every(item=>item.layer!==undefined&&renderer.hasMesh(item.key));
+          if(!groupReady){
+            waitingForGroups=true;
+            this.drawTileStates(pass,[source],renderer,viewProjection,model,profile.meanRadiusM,lightDirection,cameraPosition,{morph:bodyMorph});
+            continue;
+          }
+          const startedAt=transition.blendStartedAtBySource.get(group.source.id.key)??clockNow();
+          transition.blendStartedAtBySource.set(group.source.id.key,startedAt);
+          const blend=Math.min(1,Math.max(0,(clockNow()-startedAt)/LOD_CROSSFADE_MS));
+          this.drawTileStates(pass,[source],renderer,viewProjection,model,profile.meanRadiusM,lightDirection,cameraPosition,{
+            morph:bodyMorph,forceMorph:true,transitionRole:'source'
+          });
+          this.drawTileStates(pass,targets,renderer,viewProjection,model,profile.meanRadiusM,lightDirection,cameraPosition,{
+            transitionAlpha:blend,morph:bodyMorph,transitionRole:'blend',forceMorph:true
+          });
+          this.drawTileStates(pass,targets,renderer,viewProjection,model,profile.meanRadiusM,lightDirection,cameraPosition,{
+            transitionAlpha:1,morph:bodyMorph,transitionRole:'depth',forceMorph:true
+          });
+          if(blend>=1)transition.completedSourceKeys.add(group.source.id.key);
+        }
+        if(transition.completedSourceKeys.size===progressiveGroups.length){
+          topology.transition=null;
+          runtime.setVisibleTiles(targetTiles);
+          runtime.retainMeshes(new Set(states.map(state=>state.tile.id.key+':'+this.settings.meshResolution+':'+profile.meanRadiusM+':'+state.stitchMask)));
+          this.desiredMeshes.set(body.id,new Set(targetItems.map(item=>item.key)));
+        }else if(waitingForGroups){
+          this.frameBodiesWaitingTarget++;
+          this.frameMissingPageTiles+=targetItems.filter(item=>item.layer===undefined).length;
+          this.frameMissingMeshTiles+=targetItems.filter(item=>!renderer.hasMesh(item.key)).length;
+        }
+        return true;
+      }
+
+      // Coarsening/non-nested transitions keep the conservative whole-cover path.
       this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph, forceMorph: true, transitionRole: 'source' });
       if (!targetReady) {
         this.frameBodiesWaitingTarget++;
         this.frameMissingPageTiles+=targetItems.filter(item=>item.layer===undefined).length;
         this.frameMissingMeshTiles+=targetItems.filter(item=>!renderer.hasMesh(item.key)).length;
-        // Поки дочірні меші готуються, батьківське покриття також має записати depth,
-        // інакше наступні оболонки та тіла можуть помилково малюватися крізь планету.
         this.drawTileStates(pass, sourceItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
-          morph: bodyMorph,
-          forceMorph: true,
-          transitionRole: 'depth'
+          morph: bodyMorph, forceMorph: true, transitionRole: 'depth'
         });
         return true;
       }
-
-      const transition = topology.transition;
       if (transition.blendStartedAt === null) transition.blendStartedAt = clockNow();
       const blend = Math.min(1, Math.max(0, (clockNow() - transition.blendStartedAt) / LOD_CROSSFADE_MS));
-      // Фрагментний alpha blending виконує попіксельне змішування кольорів дочірніх і батьківських сторінок.
       this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
-        transitionAlpha: blend,
-        morph: bodyMorph,
-        transitionRole: 'blend',
-        forceMorph: true
+        transitionAlpha: blend, morph: bodyMorph, transitionRole: 'blend', forceMorph: true
       });
-      // Фіксуємо глибину дочірньої геометрії лише після її кольорового змішування.
       this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, {
-        transitionAlpha: 1,
-        morph: bodyMorph,
-        transitionRole: 'depth',
-        forceMorph: true
+        transitionAlpha: 1, morph: bodyMorph, transitionRole: 'depth', forceMorph: true
       });
       if (blend >= 1) {
         topology.transition = null;
         runtime.setVisibleTiles(targetTiles);
         runtime.retainMeshes(new Set(states.map(state => state.tile.id.key + ':' + this.settings.meshResolution + ':' + profile.meanRadiusM + ':' + state.stitchMask)));
         this.desiredMeshes.set(body.id, new Set(targetItems.map(item => item.key)));
+      }
+      return true;
+    }
+    this.desiredMeshes.set(body.id, new Set(targetItems.map(item => item.key)));
       }
       return true;
     }

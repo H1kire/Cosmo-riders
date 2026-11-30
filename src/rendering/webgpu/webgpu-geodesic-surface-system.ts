@@ -377,7 +377,7 @@ export class WebGPUGeodesicSurfaceSystem {
           topology.runtime.reconcile(
             selection.tiles,
             new Set(selection.tiles.map(tile => tile.id.key)),
-            nextTransition ? availablePageBudget - source.length : availablePageBudget
+            availablePageBudget
           );
           topology.transition = nextTransition;
           topology.visibleSignature = signature;

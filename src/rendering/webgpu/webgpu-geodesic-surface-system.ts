@@ -76,6 +76,9 @@ export class WebGPUGeodesicSurfaceSystem {
   private readonly runtimes = new Map<string, WebGPUSurfaceRuntime>();
   private readonly topologies = new Map<string, PlanetTopology>();
   private readonly active = new Set<string>();
+  /** Parent bodies kept at canonical root detail while one of their satellites is in view. */
+  private retainedRootBodies = new Set<string>();
+  private readonly frameRetainedRootBodies = new Set<string>();
   private readonly desiredMeshes = new Map<string, Set<string>>();
   private readonly pendingMeshes = new Set<string>();
   /** Shared relief-morph clock prevents cracks between tiles uploaded in different frames. */
@@ -177,10 +180,33 @@ export class WebGPUGeodesicSurfaceSystem {
   }
 
   beginFrame(): void {
-    this.active.clear();this.desiredMeshes.clear();
+    this.active.clear();this.desiredMeshes.clear();this.frameRetainedRootBodies.clear();
     // Знімаємо попередньокадрові pin-и до пріоритетного repin видимих тіл у порядку projected size.
     for (const runtime of this.runtimes.values()) runtime.setVisibleTiles([]);
     this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameBodyTileStats.clear();this.frameReservedPageCount=0;this.frameBodiesAttempted=0;this.frameBodiesOutOfRange=0;this.frameBodiesBudgetBlocked=0;this.frameBodiesWaitingSource=0;this.frameBodiesWaitingTarget=0;this.frameBodiesWaitingRenderer=0;this.frameMissingPageTiles=0;this.frameMissingMeshTiles=0;
+  }
+
+  /**
+   * Keeps a parent planet's twenty canonical pages resident while a child moon
+   * is being inspected. The parent is not drawn here; only its root texture pages
+   * are pinned, so a satellite cannot evict the parent's entire surface.
+   */
+  retainBodyRoots(body:BodyLike,profile:SurfaceProfile,cameraPosition:ArrayLike<number>):void{
+    if(this.disposed||profile.kind==='gas-giant'||profile.kind==='ice-giant')return;
+    const dx=(Number(cameraPosition[0])-body.position[0])*METERS_PER_AU;
+    const dy=(Number(cameraPosition[1])-body.position[1])*METERS_PER_AU;
+    const dz=(Number(cameraPosition[2])-body.position[2])*METERS_PER_AU;
+    if(!isSurfaceDetailInRange(Math.hypot(dx,dy,dz)))return;
+    const runtime=this.runtimes.get(body.id)??this.runtimeFor(body.id,profile);
+    this.active.add(body.id);
+    this.frameRetainedRootBodies.add(body.id);
+    runtime.setRootCpuResidencyPinned(true);
+    runtime.setVisibleTiles(baseGeoTiles());
+    runtime.prefetchRootTiles(1);
+    if(this.pages.ready&&this.uploadsRemainingThisFrame>0){
+      const started=runtime.startVisibleTileUploads(()=>0,1);
+      this.uploadsRemainingThisFrame=Math.max(0,this.uploadsRemainingThisFrame-started);
+    }
   }
 
   drawBody(
@@ -543,6 +569,8 @@ export class WebGPUGeodesicSurfaceSystem {
 
   endFrame(): void {
     for (const [id, runtime] of this.runtimes) if (!this.active.has(id)) runtime.setVisibleTiles([]);
+    for(const id of this.retainedRootBodies)if(!this.frameRetainedRootBodies.has(id))this.runtimes.get(id)?.setRootCpuResidencyPinned(false);
+    this.retainedRootBodies=new Set(this.frameRetainedRootBodies);
     if (!this.renderer) return;
 
     // Зберігаємо нещодавно використані меші короткий час, щоб панорамування камери

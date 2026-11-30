@@ -386,4 +386,17 @@ mod tests {
   }
  }
 
+ #[test]
+ fn parent_and_child_tiles_sample_identical_global_macro_surface_at_matching_directions(){
+  let profile=earth();let parent=resolve_tile(0,"").unwrap();let child=resolve_tile(0,"0").unwrap();
+  for (u,v) in [(0.0,0.0),(0.5,0.0),(0.0,0.5),(0.5,0.5),(0.25,0.25)]{
+   let parent_direction=barycentric_direction(parent.triangle,u*0.5,v*0.5).unwrap();
+   let child_direction=barycentric_direction(child.triangle,u,v).unwrap();
+   assert!(parent_direction.sub(child_direction).norm()<1e-12);
+   let a=sample_global_direction(parent_direction,&profile).unwrap();
+   let b=sample_global_direction(child_direction,&profile).unwrap();
+   assert_eq!(a.albedo,b.albedo);assert_eq!(a.height_m,b.height_m);assert_eq!(a.roughness,b.roughness);assert_eq!(a.material_id,b.material_id);
+  }
+ }
+
 }

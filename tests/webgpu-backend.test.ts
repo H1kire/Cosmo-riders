@@ -60,6 +60,7 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.match(backend, /drawBodySphere\(body\.model\);\s*metrics\.proceduralSurfaceBodies\+\+;/);
   assert.match(solar, /geodesicSettings:this\.graphics\.geodesic/);
   assert.match(solar, /geodesicTargetErrorPx:/);
+  assert.match(solar, /geodesicTargetErrorPx:/);
   assert.match(backend, /WebGPUGeodesicSurfaceSystem/);
   assert.match(backend, /depthWriteEnabled: true, depthCompare: 'less'/);
   assert.match(backend, /body\.lod/);

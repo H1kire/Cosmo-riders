@@ -1306,10 +1306,11 @@ export class WebGPUBackend {
           // The pre-drawn base-colour sphere remains underneath the generated texture.
           continue;
         }
-        // Same WebGPU scene sphere remains visible until geodesic pages/meshes are ready.
+        // The already-drawn coverage sphere is the permanent full-body fallback.
+        // Do not cover it with a second lower-detail sphere when GPU pages are busy.
         metrics.surfaceFallbackBodies++;
+        continue;
       }
-      drawBodySphere(body.model);
     }
     this.geodesicSystem?.endFrame();
     const geoStats=this.geodesicSystem?.getFrameDiagnostics();

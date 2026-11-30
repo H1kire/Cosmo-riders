@@ -1088,7 +1088,7 @@ export class WebGPUBackend {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (requested === 4 && !this.disposed) {
-        this.disposeGpuResources(true);
+        this.disposeGpuResources();
         this.msaaSamples = 1;
         try {
           this.configure(this.renderScale);

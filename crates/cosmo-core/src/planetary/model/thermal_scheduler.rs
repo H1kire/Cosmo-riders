@@ -57,10 +57,9 @@ fn schedule_job(
     if snapshot.reservoirs.len() > policy.max_reservoirs_per_job {
         return Err(ThermalSchedulerError::SnapshotExceedsReservoirBudget);
     }
+    let remaining = target_time - snapshot.accounted_at_game_micros;
     let end = snapshot.accounted_at_game_micros
-        .checked_add(policy.max_step_game_micros)
-        .ok_or(ThermalSchedulerError::InvalidPolicy)?
-        .min(target_time);
+        + policy.max_step_game_micros.min(remaining);
     Ok(Some(ThermalScheduledJob {
         scope: snapshot.scope.clone(),
         interval_start_game_micros: snapshot.accounted_at_game_micros,
@@ -208,6 +207,14 @@ mod tests {
         ];
         let plan = build_thermal_schedule(&global, &regions, &[1], 100, None, policy()).unwrap();
         assert!(plan.jobs.is_empty());
+    }
+
+    #[test]
+    fn caps_step_without_overflow_near_maximum_game_time() {
+        let start = i64::MAX - 10;
+        let global = snapshot(ThermalScope::Global, start);
+        let plan = build_thermal_schedule(&global, &[], &[], i64::MAX, None, policy()).unwrap();
+        assert_eq!(plan.jobs[0].interval_end_game_micros, i64::MAX);
     }
 
     #[test]

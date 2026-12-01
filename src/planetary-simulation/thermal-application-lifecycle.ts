@@ -245,6 +245,12 @@ export class PlanetaryThermalApplicationSession {
       throw new Error("thermalCatchUpBudgetInvalid");
     }
     validateRegionIds(input.activeRegionIds);
+    for (const id of input.activeRegionIds) {
+      if (!this.regionalSnapshots.has(id)) {
+        const snapshot = await this.loadRegion({ kind: "regional", regionId: id });
+        this.regionalSnapshots.set(id, snapshot);
+      }
+    }
     const startedAt = Date.now();
     let steps = 0;
     let status: PlanetaryThermalCatchUpResult["status"] = "budget-exhausted";

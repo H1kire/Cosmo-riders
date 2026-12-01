@@ -142,3 +142,31 @@ test("registry rejects a selection whose declared scope differs from the schedul
     { modelId: "atmospheric-storms", version: "1.0.0", scope: { kind: "regional", regionId: 5 } },
   ]), { ok: false, error: "invalidScope", detail: "atmospheric-storms@1.0.0" });
 });
+
+
+test("registry snapshots validated descriptors, parameters and budgets", () => {
+  const mutableBudget = {
+    scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 2 },
+    maxSourceEvents: 8,
+    maxTransferEvents: 16,
+  };
+  const mutableRegistration = registration();
+  const registry = new PlanetaryPhysicalEventModelRegistry("9", mutableBudget);
+  assert.deepEqual(registry.register(mutableRegistration), { ok: true });
+
+  mutableBudget.scheduling.maxDefinitions = 0;
+  (mutableRegistration.parameterValues as Record<string, string | number | boolean>).heatTransfer = 999;
+  (mutableRegistration.descriptor.events[0] as { cadenceGameMicros: string }).cadenceGameMicros = "1";
+
+  const result = registry.resolveForScope({ kind: "global" }, [
+    { modelId: "atmospheric-storms", version: "1.0.0", scope: { kind: "global" } },
+  ]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.model.definitions[0].cadenceGameMicros, "1000000");
+  assert.equal(result.model.schedulingBudget.maxDefinitions, 8);
+  assert.equal(result.model.resolveEffects({
+    eventId: "immutable-event", eventTypeId: "atmospheric-storm",
+    occurredAtGameMicros: "1", bucketIndex: "0", importance: "significant",
+  })[0].energyJ, 12.5);
+});

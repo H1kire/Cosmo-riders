@@ -108,8 +108,8 @@ pub fn build_thermal_schedule(
 
     let mut region_by_id = std::collections::HashMap::new();
     for snapshot in regional {
-        let region_id = match snapshot.scope {
-            ThermalScope::Regional { region_id } => region_id,
+        let region_id = match &snapshot.scope {
+            ThermalScope::Regional { region_id } => *region_id,
             ThermalScope::Global => return Err(ThermalSchedulerError::ScopeMismatch),
         };
         if region_by_id.insert(region_id, snapshot).is_some() {
@@ -208,6 +208,16 @@ mod tests {
         ];
         let plan = build_thermal_schedule(&global, &regions, &[1], 100, None, policy()).unwrap();
         assert!(plan.jobs.is_empty());
+    }
+
+    #[test]
+    fn rejects_snapshots_above_reservoir_budget() {
+        let mut global = snapshot(ThermalScope::Global, 0);
+        global.reservoirs.push(global.reservoirs[0].clone());
+        let mut constrained = policy();
+        constrained.max_reservoirs_per_job = 1;
+        assert_eq!(build_thermal_schedule(&global, &[], &[], 100, None, constrained),
+            Err(ThermalSchedulerError::SnapshotExceedsReservoirBudget));
     }
 
     #[test]

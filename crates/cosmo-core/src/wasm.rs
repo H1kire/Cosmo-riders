@@ -162,3 +162,47 @@ pub fn validate_thermal_reservoir_snapshot_json(snapshot_json: String) -> Result
     }).collect();
     serde_json::to_string(&output).map_err(js_error)
 }
+
+
+fn thermal_integration_error_name(error: crate::planetary::model::ThermalIntegrationError) -> &'static str {
+    use crate::planetary::model::ThermalIntegrationError::*;
+    match error {
+        InvalidInterval => "invalidInterval",
+        SnapshotTimeMismatch => "snapshotTimeMismatch",
+        ScopeMismatch => "scopeMismatch",
+        DuplicateReservoirId => "duplicateReservoirId",
+        DuplicateEventId => "duplicateEventId",
+        SequenceNotIncreasing => "sequenceNotIncreasing",
+        EventOutsideInterval => "eventOutsideInterval",
+        InvalidEnergy => "invalidEnergy",
+        InvalidEndpoint => "invalidEndpoint",
+        SameEndpoint => "sameEndpoint",
+        SourceEnergyUnavailable => "sourceEnergyUnavailable",
+        NumericOverflow => "numericOverflow",
+        EmptyEventId => "emptyEventId",
+        BudgetExceeded => "budgetExceeded",
+    }
+}
+
+/// Atomically replay a same-scope thermal transfer batch using the Rust core.
+/// Inputs and output use the existing camelCase JSON contracts.
+#[wasm_bindgen]
+pub fn apply_thermal_transfer_batch_json(
+    opening_snapshot_json: String,
+    transfer_batch_json: String,
+    max_events: u32,
+    max_reservoirs: u32,
+) -> Result<String, JsValue> {
+    let opening: crate::planetary::model::ThermalReservoirSnapshot =
+        serde_json::from_str(&opening_snapshot_json).map_err(js_error)?;
+    let batch: crate::planetary::model::ThermalTransferBatch =
+        serde_json::from_str(&transfer_batch_json).map_err(js_error)?;
+    let budget = crate::planetary::model::ThermalIntegrationBudget {
+        max_events: max_events as usize,
+        max_reservoirs: max_reservoirs as usize,
+    };
+    let candidate = crate::planetary::model::apply_thermal_transfer_batch_with_budget(
+        &opening, &batch, budget,
+    ).map_err(|error| js_error(thermal_integration_error_name(error)))?;
+    serde_json::to_string(&candidate).map_err(js_error)
+}

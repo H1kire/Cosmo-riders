@@ -133,3 +133,12 @@ test("runtime provider adapts explicit model selections without implicit version
   assert.equal(model.planetSeed, "77");
   assert.equal(model.definitions[0].eventTypeId, "atmospheric-storm");
 });
+
+
+test("registry rejects a selection whose declared scope differs from the scheduled scope", () => {
+  const registry = new PlanetaryPhysicalEventModelRegistry("1", budget);
+  assert.deepEqual(registry.register(registration()), { ok: true });
+  assert.deepEqual(registry.resolveForScope({ kind: "regional", regionId: 4 }, [
+    { modelId: "atmospheric-storms", version: "1.0.0", scope: { kind: "regional", regionId: 5 } },
+  ]), { ok: false, error: "invalidScope", detail: "atmospheric-storms@1.0.0" });
+});

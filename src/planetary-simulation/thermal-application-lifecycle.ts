@@ -19,9 +19,26 @@ export interface PlanetaryThermalApplicationLifecycleOptions {
   readonly createInitialSnapshot: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>;
 }
 
+export interface PlanetaryThermalCatchUpBudget {
+  readonly maxSteps: number;
+  readonly maxWallClockMs: number;
+}
+
 export interface PlanetaryThermalActivation {
   readonly bodyId: string;
   readonly activeRegionIds: readonly number[];
+  /** Current authoritative game time; if supplied, bounded offline catch-up runs before activation completes. */
+  readonly currentGameMicros?: string;
+  readonly catchUpBudget?: PlanetaryThermalCatchUpBudget;
+}
+
+export interface PlanetaryThermalCatchUpResult {
+  readonly status: "complete" | "budget-exhausted" | "blocked";
+  readonly steps: number;
+  readonly elapsedWallClockMs: number;
+  readonly targetGameMicros: string;
+  readonly remainingScopes: readonly string[];
+  readonly reason?: string;
 }
 
 /** Opens an isolated IndexedDB database for one planet; scope keys are body-local. */
@@ -83,6 +100,14 @@ export class PlanetaryThermalApplicationLifecycle {
         () => this.sessions.delete(input.bodyId),
       );
       this.sessions.set(input.bodyId, session);
+      if (input.currentGameMicros !== undefined) {
+        const catchUp = await session.catchUp({
+          targetGameMicros: input.currentGameMicros,
+          activeRegionIds: input.activeRegionIds,
+          budget: input.catchUpBudget ?? { maxSteps: 8, maxWallClockMs: 12 },
+        });
+        session.setLastCatchUpResult(catchUp);
+      }
       return session;
     } catch (error) {
       runtime?.dispose();
@@ -141,6 +166,7 @@ export class PlanetaryThermalApplicationSession {
   private activeTickFinished: Promise<void> | null = null;
   private finishActiveTick: (() => void) | null = null;
   private regionCursor: number | null = null;
+  private lastCatchUpResult: PlanetaryThermalCatchUpResult | null = null;
 
   constructor(
     readonly bodyId: string,
@@ -203,6 +229,94 @@ export class PlanetaryThermalApplicationSession {
       this.finishActiveTick = null;
       this.activeTickFinished = null;
     }
+  }
+
+  async catchUp(input: {
+    readonly targetGameMicros: string;
+    readonly activeRegionIds: readonly number[];
+    readonly budget: PlanetaryThermalCatchUpBudget;
+    readonly signal?: AbortSignal;
+  }): Promise<PlanetaryThermalCatchUpResult> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (!/^(0|[1-9][0-9]*)$/.test(input.targetGameMicros)) throw new Error("thermalCatchUpTargetInvalid");
+    if (!Number.isSafeInteger(input.budget.maxSteps) || input.budget.maxSteps < 1
+        || !Number.isFinite(input.budget.maxWallClockMs) || input.budget.maxWallClockMs <= 0) {
+      throw new Error("thermalCatchUpBudgetInvalid");
+    }
+    validateRegionIds(input.activeRegionIds);
+    const startedAt = Date.now();
+    let steps = 0;
+    let status: PlanetaryThermalCatchUpResult["status"] = "budget-exhausted";
+    let reason: string | undefined;
+
+    const remaining = (): string[] => {
+      const scopes: string[] = [];
+      if (BigInt(this.globalSnapshot.accountedAtGameMicros) < BigInt(input.targetGameMicros)) scopes.push("global");
+      for (const id of [...input.activeRegionIds].sort((a, b) => a - b)) {
+        const snapshot = this.regionalSnapshots.get(id);
+        if (snapshot && BigInt(snapshot.accountedAtGameMicros) < BigInt(input.targetGameMicros)) scopes.push(`regional:${id}`);
+      }
+      return scopes;
+    };
+
+    while (true) {
+      if (input.signal?.aborted) throw new DOMException("Thermal catch-up aborted.", "AbortError");
+      const pending = remaining();
+      if (pending.length === 0) {
+        status = "complete";
+        break;
+      }
+      if (steps >= input.budget.maxSteps || Date.now() - startedAt >= input.budget.maxWallClockMs) {
+        status = "budget-exhausted";
+        break;
+      }
+      try {
+        const result = await this.tick({
+          activeRegionIds: input.activeRegionIds,
+          targetGameMicros: input.targetGameMicros,
+          signal: input.signal,
+        });
+        if (!result.ok) {
+          status = "blocked";
+          reason = result.error;
+          break;
+        }
+        const rejected = result.value.results.find(item => item.status === "rejected");
+        if (rejected) {
+          status = "blocked";
+          reason = `${rejected.scopeKey}:${rejected.reason}`;
+          break;
+        }
+        if (result.value.results.length === 0) {
+          status = "blocked";
+          reason = "thermalCatchUpMadeNoProgress";
+          break;
+        }
+        steps++;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") throw error;
+        status = "blocked";
+        reason = error instanceof Error ? error.message : String(error);
+        break;
+      }
+    }
+
+    return {
+      status,
+      steps,
+      elapsedWallClockMs: Date.now() - startedAt,
+      targetGameMicros: input.targetGameMicros,
+      remainingScopes: remaining(),
+      ...(reason ? { reason } : {}),
+    };
+  }
+
+  setLastCatchUpResult(result: PlanetaryThermalCatchUpResult): void {
+    this.lastCatchUpResult = result;
+  }
+
+  get catchUpResult(): PlanetaryThermalCatchUpResult | null {
+    return this.lastCatchUpResult;
   }
 
   async close(): Promise<void> {

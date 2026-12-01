@@ -317,17 +317,18 @@ test('aged moons use distinct deterministic impact fields instead of sharing one
  assert.notDeepEqual(phobosTile.height,deimosTile.height,'Phobos and Deimos must not reuse the same impact relief');
 });
 
-test('geodesic profiles version the expanded generator and keep vegetation opt-in',()=>{
- const barren=createGeologicalProfile(earth as never);
- const living=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:true}} as never);
- assert.equal(barren.algorithmVersion,13);
- assert.equal(barren.lifeEnabled,false);
+test('geodesic profiles version the expanded generator and enable Earth life by default',()=>{
+ const living=createGeologicalProfile(earth as never);
+ const barren=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:false}} as never);
+ assert.equal(living.algorithmVersion,14);
  assert.equal(living.lifeEnabled,true);
+ assert.equal(barren.lifeEnabled,false);
 });
 
 test('life biome metadata participates in geodesic surface page cache identity',()=>{
- const request={planetId:'earth',seed:profile.seed,tile:tileId(0),resolution:32,gutter:1,profile};
- const lifeProfile={...profile,lifeEnabled:true};
+ const barrenProfile={...profile,lifeEnabled:false};
+ const request={planetId:'earth',seed:profile.seed,tile:tileId(0),resolution:32,gutter:1,profile:barrenProfile};
+ const lifeProfile={...barrenProfile,lifeEnabled:true};
  assert.notEqual(surfaceTileKey(request),surfaceTileKey({...request,profile:lifeProfile}));
 });
 
@@ -343,7 +344,7 @@ test('Pan-level shared material detail is applied to all non-Moon bodies without
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(profile.includes('algorithmVersion:13'));
+ assert.ok(profile.includes('algorithmVersion:14'));
  assert.ok(rust.includes('Pan\'s broad equatorial ice-and-dust ridge'));
 });
 

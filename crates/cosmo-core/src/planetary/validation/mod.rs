@@ -589,3 +589,107 @@ pub fn validate_water_transfer_batch(
 
     out
 }
+
+
+#[cfg(test)]
+mod water_transfer_tests {
+    use super::*;
+    use crate::planetary::model::{WaterReservoirMasses, WaterTransferEvent};
+
+    fn inventory(time: i64, surface_liquid: f64, vapor: f64) -> WaterMassLedger {
+        WaterMassLedger {
+            accounted_at_game_micros: time,
+            reservoirs: WaterReservoirMasses {
+                surface_liquid_kg: surface_liquid,
+                atmospheric_vapor_kg: vapor,
+                ..WaterReservoirMasses::default()
+            },
+        }
+    }
+
+    fn event(
+        id: &str,
+        sequence: u64,
+        time: i64,
+        kind: WaterTransferKind,
+        source: WaterReservoir,
+        destination: WaterReservoir,
+        mass_kg: f64,
+    ) -> WaterTransferEvent {
+        WaterTransferEvent {
+            event_id: id.into(),
+            sequence,
+            occurred_at_game_micros: time,
+            kind,
+            source,
+            destination,
+            mass_kg,
+        }
+    }
+
+    #[test]
+    fn accepts_internal_transfer_and_replays_inventory() {
+        let opening = inventory(100, 10.0, 0.0);
+        let closing = inventory(200, 7.0, 3.0);
+        let batch = WaterTransferBatch {
+            interval_start_game_micros: 100,
+            interval_end_game_micros: 200,
+            events: vec![event(
+                "evap-1", 1, 150, WaterTransferKind::Evaporation,
+                WaterReservoir::SurfaceLiquid, WaterReservoir::AtmosphericVapor, 3.0,
+            )],
+        };
+        assert!(validate_water_transfer_batch(&opening, &closing, &batch).is_empty());
+    }
+
+    #[test]
+    fn accepts_explicit_external_input() {
+        let opening = inventory(100, 10.0, 0.0);
+        let closing = inventory(200, 12.0, 0.0);
+        let batch = WaterTransferBatch {
+            interval_start_game_micros: 100,
+            interval_end_game_micros: 200,
+            events: vec![event(
+                "input-1", 1, 150, WaterTransferKind::ExternalInput,
+                WaterReservoir::ExternalBoundary, WaterReservoir::SurfaceLiquid, 2.0,
+            )],
+        };
+        assert!(validate_water_transfer_batch(&opening, &closing, &batch).is_empty());
+    }
+
+    #[test]
+    fn rejects_overdraw_and_closing_inventory_mismatch() {
+        let opening = inventory(100, 1.0, 0.0);
+        let closing = inventory(200, 0.0, 2.0);
+        let batch = WaterTransferBatch {
+            interval_start_game_micros: 100,
+            interval_end_game_micros: 200,
+            events: vec![event(
+                "evap-1", 1, 150, WaterTransferKind::Evaporation,
+                WaterReservoir::SurfaceLiquid, WaterReservoir::AtmosphericVapor, 2.0,
+            )],
+        };
+        let issues = validate_water_transfer_batch(&opening, &closing, &batch);
+        assert!(issues.iter().any(|x| x.code == ValidationCode::TransferSourceInsufficient));
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_sequence_and_invalid_boundary_direction() {
+        let opening = inventory(100, 10.0, 0.0);
+        let closing = inventory(200, 10.0, 0.0);
+        let batch = WaterTransferBatch {
+            interval_start_game_micros: 100,
+            interval_end_game_micros: 200,
+            events: vec![
+                event("same", 2, 150, WaterTransferKind::Other,
+                    WaterReservoir::SurfaceLiquid, WaterReservoir::AtmosphericVapor, 1.0),
+                event("same", 2, 160, WaterTransferKind::ExternalInput,
+                    WaterReservoir::SurfaceLiquid, WaterReservoir::AtmosphericVapor, 1.0),
+            ],
+        };
+        let issues = validate_water_transfer_batch(&opening, &closing, &batch);
+        assert!(issues.iter().any(|x| x.code == ValidationCode::DuplicateTransferEventId));
+        assert!(issues.iter().any(|x| x.code == ValidationCode::TransferSequenceNotIncreasing));
+        assert!(issues.iter().any(|x| x.code == ValidationCode::TransferBoundaryDirectionInvalid));
+    }
+}

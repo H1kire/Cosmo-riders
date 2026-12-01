@@ -87,3 +87,32 @@ pub fn temperature_from_sensible_energy_k(
     let temperature = reference_temperature_k + energy_j / capacity;
     (temperature.is_finite() && temperature > 0.0).then_some(temperature)
 }
+
+
+#[cfg(test)]
+mod serde_contract_tests {
+    use super::*;
+
+    #[test]
+    fn transfer_batch_uses_decimal_strings_for_64_bit_integers() {
+        let batch = ThermalTransferBatch {
+            interval_start_game_micros: 9_007_199_254_740_993,
+            interval_end_game_micros: 9_007_199_254_740_999,
+            events: vec![ThermalTransferEvent {
+                event_id: "event-1".into(),
+                sequence: 9_007_199_254_741_001,
+                occurred_at_game_micros: 9_007_199_254_740_995,
+                process: ThermalTransferProcess::Conduction,
+                source_reservoir_id: "hot".into(),
+                destination_reservoir_id: "cold".into(),
+                energy_j: 12.5,
+            }],
+        };
+        let json = serde_json::to_value(&batch).unwrap();
+        assert_eq!(json["intervalStartGameMicros"], "9007199254740993");
+        assert_eq!(json["events"][0]["sequence"], "9007199254741001");
+        let restored: ThermalTransferBatch = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.interval_start_game_micros, batch.interval_start_game_micros);
+        assert_eq!(restored.events[0].sequence, batch.events[0].sequence);
+    }
+}

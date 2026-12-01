@@ -18,7 +18,7 @@ const policy = {
 };
 
 test("runtime schedules, executes and commits significant events with their cursor", async () => {
-  let committed: ThermalTransferBatch | null = null;
+  const committed: ThermalTransferBatch[] = [];
   const opening = globalSnapshot("0");
   const runtime = createPlanetaryThermalRuntime({
     policy,
@@ -36,7 +36,7 @@ test("runtime schedules, executes and commits significant events with their curs
         };
       },
       async compareAndCommit(input) {
-        committed = input.batch;
+        committed.push(input.batch);
         return true;
       },
     },
@@ -81,12 +81,13 @@ test("runtime schedules, executes and commits significant events with their curs
       previousRegionCursor: null,
     });
     assert.equal(result.ok, true);
-    assert.ok(committed);
-    assert.equal(committed!.events.length, 1);
-    assert.equal(committed!.sourceEventIds?.length, 1);
-    assert.deepEqual(committed!.nextEventCursors, [{ eventTypeId: "test-storm", nextBucketIndex: "2" }]);
-    assert.match(committed!.events[0].eventId, /^pe-[0-9a-f]{16}:0$/);
-    assert.equal(committed!.events[0].energyJ, 12);
+    assert.equal(committed.length, 1);
+    const batch = committed[0];
+    assert.equal(batch.events.length, 1);
+    assert.equal(batch.sourceEventIds?.length, 1);
+    assert.deepEqual(batch.nextEventCursors, [{ eventTypeId: "test-storm", nextBucketIndex: "2" }]);
+    assert.match(batch.events[0].eventId, /^pe-[0-9a-f]{16}:0$/);
+    assert.equal(batch.events[0].energyJ, 12);
   } finally {
     runtime.dispose();
   }

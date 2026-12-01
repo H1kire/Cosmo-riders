@@ -11,13 +11,14 @@ Implemented layers:
 - composed planetary thermal runtime wiring scheduler, bounded Rust/WASM Workers, Rust validation, and host-provided atomic persistence;
 - hybrid thermal checkpoint/journal contracts with deterministic revision-chain recovery validation;
 - browser IndexedDB persistence with per-scope heads, atomic head+journal+idempotency commits, abort rollback and checkpoint compaction;
+- runtime persistence adapter that verifies checkpoint+journal recovery before exposing revisions, forwards transfer batches into atomic CAS commits, and supports recovered-state loading and checkpoint creation;
 - Rust/WASM thermal snapshot validation and atomic transfer execution bridges for Global and Regional reservoir state.
 
 Responsibilities reserved for later stages:
 - concrete thermal forcing and exchange-proposal generation;
 - complete planetary snapshot and transition validation through WASM;
 - offline catch-up orchestration and automatic IndexedDB schema migration policy;
-- checkpoint/journal recovery validation contracts and transactional storage API;
+- app-lifecycle integration for loading recovered snapshots and scheduling bounded offline catch-up;
 - full planetary environment simulation loop and Global/Regional reconciliation.
 
 Rules:

@@ -7,6 +7,7 @@ pub mod planet_definition;
 pub mod planet_state;
 pub mod region_id;
 pub mod thermal_reservoir;
+pub mod thermal_transfer;
 pub mod water_mass_ledger;
 pub mod water_transfer;
 
@@ -16,5 +17,6 @@ pub use planet_definition::PlanetDefinition;
 pub use planet_state::{GlobalState, PlanetarySnapshot, RegionalState, PLANETARY_STATE_SCHEMA_VERSION};
 pub use region_id::RegionId;
 pub use thermal_reservoir::{ThermalReservoir, ThermalReservoirKind, ThermalReservoirSnapshot, ThermalScope};
+pub use thermal_transfer::{temperature_from_sensible_energy_k, ThermalBoundaryAccounting, ThermalBoundaryDirection, ThermalBoundaryTransferBatch, ThermalBoundaryTransferEvent, ThermalTransferBatch, ThermalTransferEvent, ThermalTransferProcess};
 pub use water_mass_ledger::{WaterMassLedger, WaterReservoirMasses};
 pub use water_transfer::{apply_water_transfer, reservoir_mass_kg, set_reservoir_mass_kg, WaterReservoir, WaterTransferBatch, WaterTransferEvent, WaterTransferKind};

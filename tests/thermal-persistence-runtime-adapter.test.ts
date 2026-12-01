@@ -157,7 +157,8 @@ test("adapter restores source event identities and preserves them through checkp
   const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, { createTransactionId: () => "event-tx" });
   await adapter.initialize(scope, snapshot("0"));
   const eventBatch = {
-    intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [],
+    intervalStartGameMicros: "0", intervalEndGameMicros: "10",
+    events: [{ eventId: "volcanic-event-7:0", sequence: "1", occurredAtGameMicros: "5", process: "other" as const, sourceReservoirId: "surface", destinationReservoirId: "atmosphere", energyJ: 1 }],
     sourceEventIds: ["volcanic-event-7"],
     nextEventCursors: [{ eventTypeId: "volcanic", nextBucketIndex: "9" }],
   };
@@ -172,7 +173,8 @@ test("adapter restores source event identities and preserves them through checkp
   assert.equal(await adapter.compareAndCommit({
     scope, expectedRevision: "1", opening: snapshot("10"), candidate: snapshot("20"),
     batch: {
-      intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [],
+      intervalStartGameMicros: "10", intervalEndGameMicros: "20",
+      events: [{ eventId: "volcanic-event-7:0", sequence: "1", occurredAtGameMicros: "15", process: "other", sourceReservoirId: "surface", destinationReservoirId: "atmosphere", energyJ: 1 }],
       sourceEventIds: ["volcanic-event-7"],
     },
   }), false);

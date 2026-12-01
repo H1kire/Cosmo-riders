@@ -187,6 +187,15 @@ mod tests {
     }
 
     #[test]
+    fn rejects_batches_over_scheduler_budget_before_replay() {
+        let result = apply_thermal_transfer_batch_with_budget(
+            &snapshot(), &batch(1.0),
+            ThermalIntegrationBudget { max_events: 0, max_reservoirs: 10 },
+        );
+        assert_eq!(result, Err(ThermalIntegrationError::BudgetExceeded));
+    }
+
+    #[test]
     fn rejects_overdraw_and_duplicate_event_ids() {
         assert_eq!(apply_thermal_transfer_batch(&snapshot(), &batch(2_000_000.0)),
             Err(ThermalIntegrationError::SourceEnergyUnavailable));

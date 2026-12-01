@@ -69,3 +69,12 @@ See:
 
 GitHub Actions builds the Rust/WASM package before running the TypeScript audit and Vite deployment. A successful CI build is not a substitute for visual/runtime testing on the target browser and GPU.
 
+## Copyright and usage
+
+Copyright © 2026 Cosmo-riders. All rights reserved.
+
+The source code in this repository is publicly available for viewing and educational inspection only. No permission is granted to use, copy, modify, distribute, sublicense, or commercially exploit this project or any part of its source code without prior written permission from the copyright holder.
+
+For licensing or usage permission inquiries, contact the repository owner through GitHub.
+
+This notice expresses the copyright holder's intent; it is not a grant of an open-source license.

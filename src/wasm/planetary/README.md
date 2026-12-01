@@ -1,5 +1,12 @@
-# Planetary Simulation Worker
+# Planetary Simulation WASM Bridge
 
-Dedicated Worker boundary for the Rust planetary simulation core. It remains separate from the orbital PhysicsWorld Worker and the geodesic surface-generation Worker.
+The planetary domain remains separate from the orbital PhysicsWorld Worker and geodesic surface-generation Worker.
 
-The protocol will use versioned commands, typed snapshots, transferable buffers, explicit cancellation/staleness handling and transactional publication. No SharedArrayBuffer or WASM threads are required for the initial design.
+Current exports:
+- `validate_thermal_reservoir_snapshot_json`: validates one serialized Global or Regional thermal reservoir snapshot using the canonical Rust validator.
+
+TypeScript integration:
+- `thermal-validation.ts` initializes the generated wasm-bindgen package and exposes the coordinator-compatible `validateThermalCandidateWithRust` adapter.
+- `thermal-validation-types.ts` contains transport-independent structured diagnostics.
+
+The generated `src/wasm/pkg` package is produced by the repository's existing WASM build workflow; generated output is not committed as source. No SharedArrayBuffer or WASM threads are required.

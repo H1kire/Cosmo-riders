@@ -16,7 +16,7 @@ Implemented layers:
 - bounded, resumable offline thermal catch-up on activation, with per-step validation and transactional commits, max-step/event/reservoir budgets, and wall-clock pause limits;
 - pure deterministic Global/Regional event scheduling from planet seed, scope, event cadence and game-time interval, with stable event IDs, resumable significant-event cursors, and arithmetic aggregation of background occurrences;
 - bounded significant-event execution planning that maps domain events to validated thermal transfer proposals without inventing physical coefficients;
-- durable source-event idempotency ledger committed atomically with thermal snapshots, carried through IndexedDB checkpoint compaction, and verified during recovery;
+- durable source-event idempotency ledger and deterministic event cursors committed atomically with thermal snapshots, carried through IndexedDB checkpoint compaction, and verified during recovery;
 - Rust/WASM thermal snapshot validation and atomic transfer execution bridges for Global and Regional reservoir state.
 
 Responsibilities reserved for later stages:

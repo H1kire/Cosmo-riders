@@ -21,6 +21,8 @@ export interface ThermalTransferBatch {
   readonly intervalStartGameMicros: string;
   readonly intervalEndGameMicros: string;
   readonly events: readonly ThermalTransferEvent[];
+  /** Significant source-event IDs whose effects are represented by this batch. */
+  readonly sourceEventIds?: readonly string[];
 }
 
 export type ThermalBoundaryDirection = "globalToRegional" | "regionalToGlobal";

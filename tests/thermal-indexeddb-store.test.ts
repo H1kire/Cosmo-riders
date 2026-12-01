@@ -112,6 +112,7 @@ test("source event identities are atomic, unique across commits, and retained by
     const firstBatch = {
       intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [transfer("storm-event-1:0")],
       sourceEventIds: ["storm-event-1"],
+      nextEventCursors: [{ eventTypeId: "storm", nextBucketIndex: "12" }],
     };
     assert.equal(await store.commit(commitInput({ batch: firstBatch })), true);
 
@@ -129,6 +130,7 @@ test("source event identities are atomic, unique across commits, and retained by
     }), true);
     const loaded = await store.load(scope);
     assert.deepEqual(loaded.checkpoint?.appliedEventIds, ["storm-event-1"]);
+    assert.deepEqual(loaded.checkpoint?.eventCursors, [{ eventTypeId: "storm", nextBucketIndex: "12" }]);
     assert.equal(loaded.journal.length, 0);
 
     assert.equal(await store.commit(commitInput({

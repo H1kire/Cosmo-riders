@@ -1,10 +1,29 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
-import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
+import type { ThermalTransferBatch, ThermalTransferEvent } from "./contracts/thermal-transfer";
+import {
+  planDeterministicPlanetaryEvents,
+  type PlanetaryEventDefinition,
+  type PlanetaryEventCursor,
+  type PlanetaryEventSchedulingBudget,
+} from "./contracts/deterministic-event-scheduler";
+import {
+  buildThermalEventExecutionPlan,
+  type ThermalEventEffect,
+} from "./thermal-event-execution";
 import type { ThermalSchedulerPolicy, ThermalScheduledJob } from "./contracts/thermal-scheduler";
 import { PlanetaryThermalCoordinator, type ThermalCoordinatorResult, type ThermalTaskExecutor } from "./thermal-coordinator";
 import { ThermalWorkerPool } from "./thermal-worker-pool";
 
+export interface PlanetaryThermalRecoveredState {
+  readonly snapshot: ThermalReservoirSnapshot;
+  readonly revision: string;
+  readonly lastSequence: string;
+  readonly appliedEventIds: readonly string[];
+  readonly eventCursors: readonly PlanetaryEventCursor[];
+}
+
 export interface PlanetaryThermalPersistence {
+  loadRecovered?(scope: ThermalScope): Promise<PlanetaryThermalRecoveredState>;
   readRevision(scope: ThermalScope, opening: ThermalReservoirSnapshot): Promise<string | null>;
   compareAndCommit(input: {
     readonly scope: ThermalScope;
@@ -16,9 +35,23 @@ export interface PlanetaryThermalPersistence {
   }): Promise<boolean>;
 }
 
+export interface PlanetaryThermalEventModel {
+  readonly planetSeed: string;
+  readonly definitions: readonly PlanetaryEventDefinition[];
+  readonly schedulingBudget: PlanetaryEventSchedulingBudget;
+  readonly maxSourceEvents: number;
+  readonly maxTransferEvents: number;
+  /** Pure, deterministic domain model. No generic physical coefficients are assumed. */
+  readonly resolveEffects: (event: import("./contracts/deterministic-event-scheduler").ScheduledPlanetaryEvent) => readonly ThermalEventEffect[];
+}
+
 export interface PlanetaryThermalRuntimeOptions {
   readonly policy: ThermalSchedulerPolicy;
   readonly persistence: PlanetaryThermalPersistence;
+  readonly eventModelForScope?: (
+    job: ThermalScheduledJob,
+    opening: ThermalReservoirSnapshot,
+  ) => PlanetaryThermalEventModel | null | Promise<PlanetaryThermalEventModel | null>;
   readonly prepareBatch: (
     job: ThermalScheduledJob,
     opening: ThermalReservoirSnapshot,
@@ -80,9 +113,64 @@ export function createPlanetaryThermalRuntime(options: PlanetaryThermalRuntimeOp
     const bridge = await import("../wasm/planetary/thermal-validation");
     await bridge.validateThermalCandidateWithRust(opening, candidate, job);
   });
+  const prepareBatch = async (
+    job: ThermalScheduledJob,
+    opening: ThermalReservoirSnapshot,
+    signal?: AbortSignal,
+  ): Promise<ThermalTransferBatch> => {
+    const base = await options.prepareBatch(job, opening, signal);
+    if (!options.eventModelForScope) return base;
+    if (!options.persistence.loadRecovered) {
+      throw new Error("thermalEventIntegrationRequiresRecoveredPersistenceState");
+    }
+    const recovered = await options.persistence.loadRecovered(job.scope);
+    if (JSON.stringify(recovered.snapshot) !== JSON.stringify(opening)) {
+      throw new Error("thermalEventIntegrationOpeningSnapshotStale");
+    }
+    const model = await options.eventModelForScope(job, opening);
+    if (!model) return base;
+
+    let firstSequence = 1n;
+    for (const event of base.events) {
+      if (!/^(0|[1-9][0-9]*)$/.test(event.sequence)) throw new Error("thermalBaseBatchSequenceInvalid");
+      const sequence = BigInt(event.sequence);
+      if (sequence >= firstSequence) firstSequence = sequence + 1n;
+    }
+    const scheduled = planDeterministicPlanetaryEvents({
+      planetSeed: model.planetSeed,
+      scope: job.scope,
+      intervalStartGameMicros: job.intervalStartGameMicros,
+      intervalEndGameMicros: job.intervalEndGameMicros,
+      definitions: model.definitions,
+      cursors: recovered.eventCursors,
+      budget: model.schedulingBudget,
+    });
+    if (!scheduled.ok) throw new Error(`thermalEventScheduleRejected:${scheduled.error}`);
+    const execution = buildThermalEventExecutionPlan({
+      intervalStartGameMicros: job.intervalStartGameMicros,
+      intervalEndGameMicros: job.intervalEndGameMicros,
+      events: scheduled.plan.events,
+      nextEventCursors: scheduled.plan.cursors,
+      alreadyAppliedEventIds: recovered.appliedEventIds,
+      firstTransferSequence: firstSequence.toString(),
+      maxSourceEvents: model.maxSourceEvents,
+      maxTransferEvents: model.maxTransferEvents,
+      resolveEffects: model.resolveEffects,
+    });
+    if (!execution.ok) throw new Error(`thermalEventExecutionRejected:${execution.error}`);
+    const sourceIds = new Set([...(base.sourceEventIds ?? []), ...execution.plan.appliedSourceEventIds]);
+    const combinedEvents: readonly ThermalTransferEvent[] = [...base.events, ...execution.plan.batch.events];
+    return {
+      intervalStartGameMicros: job.intervalStartGameMicros,
+      intervalEndGameMicros: job.intervalEndGameMicros,
+      events: combinedEvents,
+      ...(sourceIds.size ? { sourceEventIds: [...sourceIds].sort() } : {}),
+      nextEventCursors: execution.plan.batch.nextEventCursors ?? recovered.eventCursors,
+    };
+  };
   const coordinator = new PlanetaryThermalCoordinator(options.policy, {
     executor,
-    prepareBatch: options.prepareBatch,
+    prepareBatch,
     validateCandidate,
     readRevision: options.persistence.readRevision.bind(options.persistence),
     compareAndCommit: options.persistence.compareAndCommit.bind(options.persistence),

@@ -18,6 +18,13 @@ pub enum ThermalIntegrationError {
     SourceEnergyUnavailable,
     NumericOverflow,
     EmptyEventId,
+    BudgetExceeded,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ThermalIntegrationBudget {
+    pub max_events: usize,
+    pub max_reservoirs: usize,
 }
 
 /// Convert a calculated proposal into a journal event. The caller owns the
@@ -54,6 +61,21 @@ pub fn apply_thermal_transfer_batch(
     opening: &ThermalReservoirSnapshot,
     batch: &ThermalTransferBatch,
 ) -> Result<ThermalReservoirSnapshot, ThermalIntegrationError> {
+    apply_thermal_transfer_batch_with_budget(opening, batch, ThermalIntegrationBudget {
+        max_events: usize::MAX, max_reservoirs: usize::MAX,
+    })
+}
+
+/// Bounded variant for the planetary scheduler. Limits are checked before
+/// cloning or replaying, so an oversized batch consumes no partial work.
+pub fn apply_thermal_transfer_batch_with_budget(
+    opening: &ThermalReservoirSnapshot,
+    batch: &ThermalTransferBatch,
+    budget: ThermalIntegrationBudget,
+) -> Result<ThermalReservoirSnapshot, ThermalIntegrationError> {
+    if batch.events.len() > budget.max_events || opening.reservoirs.len() > budget.max_reservoirs {
+        return Err(ThermalIntegrationError::BudgetExceeded);
+    }
     if batch.interval_start_game_micros < 0
         || batch.interval_end_game_micros < batch.interval_start_game_micros {
         return Err(ThermalIntegrationError::InvalidInterval);

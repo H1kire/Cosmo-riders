@@ -6,7 +6,7 @@ export type ThermalIntegrationError =
   | "invalidInterval" | "snapshotTimeMismatch" | "duplicateReservoirId"
   | "duplicateEventId" | "sequenceNotIncreasing" | "eventOutsideInterval"
   | "invalidEnergy" | "invalidEndpoint" | "sameEndpoint"
-  | "sourceEnergyUnavailable" | "numericOverflow" | "emptyEventId";
+  | "sourceEnergyUnavailable" | "numericOverflow" | "emptyEventId" | "budgetExceeded";
 
 export function proposalToThermalEvent(
   proposal: ThermalExchangeProposal, eventId: string, sequence: string, occurredAtGameMicros: string,
@@ -20,10 +20,20 @@ export function proposalToThermalEvent(
 }
 
 /** Applies a complete batch to a fresh snapshot; failures never expose partial state. */
+export interface ThermalIntegrationBudget {
+  readonly maxEvents: number;
+  readonly maxReservoirs: number;
+}
+
 export function applyThermalTransferBatch(
   opening: ThermalReservoirSnapshot, batch: ThermalTransferBatch,
+  budget: ThermalIntegrationBudget = { maxEvents: Number.MAX_SAFE_INTEGER, maxReservoirs: Number.MAX_SAFE_INTEGER },
 ): { readonly ok: true; readonly snapshot: ThermalReservoirSnapshot }
  | { readonly ok: false; readonly error: ThermalIntegrationError } {
+  if (!Number.isSafeInteger(budget.maxEvents) || budget.maxEvents < 0
+      || !Number.isSafeInteger(budget.maxReservoirs) || budget.maxReservoirs < 0
+      || batch.events.length > budget.maxEvents || opening.reservoirs.length > budget.maxReservoirs)
+    return { ok: false, error: "budgetExceeded" };
   let start: bigint, end: bigint;
   try { start = BigInt(batch.intervalStartGameMicros); end = BigInt(batch.intervalEndGameMicros); }
   catch { return { ok: false, error: "invalidInterval" }; }

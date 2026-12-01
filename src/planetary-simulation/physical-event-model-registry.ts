@@ -59,7 +59,10 @@ function validateParameterDefinition(definition: PhysicalEventParameterDefinitio
       && definition.allowedValues.every(value => typeof value === "string" && value.trim().length > 0)
       && new Set(definition.allowedValues).size === definition.allowedValues.length;
   }
-  return definition.allowedValues === undefined;
+  if (definition.type === "decimalString" || definition.type === "boolean" || definition.type === "string") {
+    return definition.allowedValues === undefined;
+  }
+  return false;
 }
 
 function validateRegistration(registration: PhysicalEventModelRegistration): PhysicalEventModelRegistryError | null {
@@ -132,7 +135,25 @@ export class PlanetaryPhysicalEventModelRegistry {
     if (invalid) return { ok: false, error: invalid };
     const key = `${registration.descriptor.modelId}@${registration.descriptor.version}`;
     if (this.registrations.has(key)) return { ok: false, error: "duplicateModelVersion" };
-    this.registrations.set(key, registration);
+    const descriptor = registration.descriptor;
+    const frozenRegistration: PhysicalEventModelRegistration = Object.freeze({
+      descriptor: Object.freeze({
+        ...descriptor,
+        supportedScopes: Object.freeze([...descriptor.supportedScopes]),
+        parameters: Object.freeze(descriptor.parameters.map(parameter => Object.freeze({
+          ...parameter,
+          ...(parameter.allowedValues ? { allowedValues: Object.freeze([...parameter.allowedValues]) } : {}),
+        }))),
+        events: Object.freeze(descriptor.events.map(event => Object.freeze({
+          ...event,
+          supportedScopes: Object.freeze([...event.supportedScopes]),
+          parameterKeys: Object.freeze([...event.parameterKeys]),
+        }))),
+      }),
+      parameterValues: Object.freeze({ ...registration.parameterValues }),
+      resolveEffects: registration.resolveEffects,
+    });
+    this.registrations.set(key, frozenRegistration);
     return { ok: true };
   }
 

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PlanetaryThermalPersistenceRuntimeAdapter } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
+import { createPlanetaryThermalRuntime } from "../src/planetary-simulation/thermal-runtime.ts";
 import type {
   PlanetaryThermalPersistenceStore,
   ThermalPersistenceCheckpoint,
@@ -99,4 +100,33 @@ test("adapter checkpoints recovered revision and sequence", async () => {
   assert.equal(loaded.checkpoint?.revision, "1");
   assert.equal(loaded.checkpoint?.checkpointSequence, "1");
   assert.equal(loaded.journal.length, 0);
+});
+
+test("composed thermal runtime persists a validated tick through the IndexedDB adapter contract", async () => {
+  const store = new MemoryStore();
+  const persistence = new PlanetaryThermalPersistenceRuntimeAdapter(store, { createTransactionId: () => "runtime-tick-1" });
+  await persistence.initialize(scope, snapshot("0"));
+  const runtime = createPlanetaryThermalRuntime({
+    policy: { maxStepGameMicros: "10", maxRegionsPerTick: 1, maxEventsPerJob: 4, maxReservoirsPerJob: 2 },
+    persistence,
+    async prepareBatch(job) { return batch(job.intervalStartGameMicros, job.intervalEndGameMicros); },
+    executor: {
+      async submit({ job, openingSnapshot }) {
+        return { ...openingSnapshot, accountedAtGameMicros: job.intervalEndGameMicros };
+      },
+    },
+    async validateCandidate(_opening, candidate) {
+      assert.equal(candidate.accountedAtGameMicros, "10");
+    },
+  });
+  const result = await runtime.tick({
+    global: snapshot("0"), regional: [], activeRegionIds: [],
+    targetGameMicros: "10", previousRegionCursor: null,
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.value.results[0]?.status, "committed");
+  const recovered = await persistence.loadRecovered(scope);
+  assert.equal(recovered.revision, "1");
+  assert.equal(recovered.snapshot.accountedAtGameMicros, "10");
+  runtime.dispose();
 });

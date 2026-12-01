@@ -94,3 +94,35 @@ test("recovery rejects duplicate source event identities across transactions", (
   const result = recoverThermalPersistence(checkpoint, [first, second], scope);
   assert.deepEqual(result, { ok: false, error: "duplicateAppliedEvent", detail: "storm-1" });
 });
+
+
+test("recovery restores the latest significant-event cursor set", () => {
+  const anchored = { ...checkpoint, eventCursors: [{ eventTypeId: "storm", nextBucketIndex: "4" }] };
+  const next = entry({
+    batch: {
+      intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [],
+      nextEventCursors: [{ eventTypeId: "storm", nextBucketIndex: "9" }],
+    },
+  });
+  const result = recoverThermalPersistence(anchored, [next], scope);
+  assert.equal(result.ok, true);
+  if (result.ok) assert.deepEqual(result.eventCursors, [{ eventTypeId: "storm", nextBucketIndex: "9" }]);
+});
+
+test("recovery rejects malformed or duplicate event cursors", () => {
+  const malformed = { ...checkpoint, eventCursors: [{ eventTypeId: "storm", nextBucketIndex: "NaN" }] };
+  assert.deepEqual(recoverThermalPersistence(malformed, [], scope), {
+    ok: false, error: "invalidCheckpoint",
+  });
+  const duplicate = entry({
+    batch: {
+      intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [],
+      nextEventCursors: [
+        { eventTypeId: "storm", nextBucketIndex: "1" },
+        { eventTypeId: "storm", nextBucketIndex: "2" },
+      ],
+    },
+  });
+  const result = recoverThermalPersistence(checkpoint, [duplicate], scope);
+  assert.deepEqual(result, { ok: false, error: "invalidEventCursor", detail: "tx-13" });
+});

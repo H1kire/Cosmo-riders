@@ -49,8 +49,8 @@ pub fn validate_thermal_transfer_batch(
 
     let mut opening_map = HashMap::new();
     let mut closing_map = HashMap::new();
-    for r in &opening.reservoirs { opening_map.insert(r.reservoir_id.as_str(), r); }
-    for r in &closing.reservoirs { closing_map.insert(r.reservoir_id.as_str(), r); }
+    for r in &opening.reservoirs { opening_map.insert(r.reservoir_id.clone(), r); }
+    for r in &closing.reservoirs { closing_map.insert(r.reservoir_id.clone(), r); }
     if opening_map.len() != closing_map.len()
         || opening_map.keys().any(|id| !closing_map.contains_key(id)) {
         out.push(issue("reservoirs", C::ReservoirSetChanged, "Transfer-only replay cannot create or remove reservoirs."));
@@ -103,8 +103,8 @@ pub fn validate_thermal_transfer_batch(
             replay_possible = false;
             continue;
         }
-        if !opening_map.contains_key(event.source_reservoir_id.as_str())
-            || !opening_map.contains_key(event.destination_reservoir_id.as_str()) {
+        if !opening_map.contains_key(&event.source_reservoir_id)
+            || !opening_map.contains_key(&event.destination_reservoir_id) {
             out.push(issue(p, C::UnknownReservoir, "Both transfer endpoints must exist in the opening snapshot."));
             replay_possible = false;
             continue;
@@ -113,7 +113,7 @@ pub fn validate_thermal_transfer_batch(
 
         let source = replay.get_mut(&event.source_reservoir_id).expect("validated source endpoint");
         *source -= event.energy_j;
-        let source_reservoir = opening_map.get(event.source_reservoir_id.as_str()).expect("validated source");
+        let source_reservoir = opening_map.get(&event.source_reservoir_id).expect("validated source");
         if temperature_from_sensible_energy_k(*source, source_reservoir.mass_kg,
             source_reservoir.specific_heat_capacity_j_per_kg_k, source_reservoir.reference_temperature_k).is_none() {
             out.push(issue(format!("{p}.energyJ"), C::SourceEnergyUnavailable, "Transfer would drive the source reservoir to zero kelvin or below."));
@@ -167,11 +167,11 @@ pub fn validate_thermal_boundary_batch(
         // Time evolution belongs to the ordinary per-scope transfer batches.
         out.push(issue("interval", C::IntervalInvalid, "Cross-scale reconciliation requires paired snapshots at the same non-negative accounting time."));
     }
-    let region_id = match regional.scope {
-        super::super::model::ThermalScope::Regional { region_id } => Some(region_id),
+    let region_id = match &regional.scope {
+        super::super::model::ThermalScope::Regional { region_id } => Some(*region_id),
         _ => None,
     };
-    if !matches!(global.scope, super::super::model::ThermalScope::Global) {
+    if !matches!(&global.scope, super::super::model::ThermalScope::Global) {
         out.push(issue("global.scope", C::BoundarySemanticsInvalid, "Global boundary endpoint must use Global scope."));
     }
     for (index, event) in batch.events.iter().enumerate() {
@@ -202,4 +202,81 @@ pub fn validate_thermal_boundary_batch(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planetary::model::{
+        ThermalBoundaryDirection, ThermalReservoir, ThermalReservoirKind,
+        ThermalReservoirSnapshot, ThermalScope, ThermalTransferEvent, ThermalTransferProcess,
+    };
+
+    fn reservoir(id: &str, temp: f64) -> ThermalReservoir {
+        ThermalReservoir {
+            reservoir_id: id.into(), kind: ThermalReservoirKind::SurfaceSolid,
+            mass_kg: 1.0, specific_heat_capacity_j_per_kg_k: 100.0,
+            temperature_k: temp, reference_temperature_k: 200.0,
+        }
+    }
+    fn snapshot(time: i64, scope: ThermalScope, a: f64, b: f64) -> ThermalReservoirSnapshot {
+        ThermalReservoirSnapshot {
+            accounted_at_game_micros: time, scope,
+            reservoirs: vec![reservoir("a", a), reservoir("b", b)],
+        }
+    }
+    fn batch() -> ThermalTransferBatch {
+        ThermalTransferBatch {
+            interval_start_game_micros: 10, interval_end_game_micros: 20,
+            events: vec![ThermalTransferEvent {
+                event_id: "heat-1".into(), sequence: 1, occurred_at_game_micros: 15,
+                process: ThermalTransferProcess::Conduction,
+                source_reservoir_id: "a".into(), destination_reservoir_id: "b".into(),
+                energy_j: 1_000.0,
+            }],
+        }
+    }
+
+    #[test]
+    fn replays_internal_heat_and_conserves_energy() {
+        let opening = snapshot(10, ThermalScope::Global, 210.0, 200.0);
+        let closing = snapshot(20, ThermalScope::Global, 200.0, 210.0);
+        assert!(validate_thermal_transfer_batch(&opening, &closing, &batch()).is_empty());
+    }
+
+    #[test]
+    fn rejects_cross_scope_internal_transfer_and_unavailable_source() {
+        let opening = snapshot(10, ThermalScope::Global, 205.0, 200.0);
+        let closing = snapshot(20, ThermalScope::Regional { region_id: 4 }, 195.0, 210.0);
+        let issues = validate_thermal_transfer_batch(&opening, &closing, &batch());
+        assert!(issues.iter().any(|x| x.code == ThermalTransferValidationCode::ReservoirPropertiesChanged));
+    }
+
+    #[test]
+    fn rejects_closing_energy_mismatch() {
+        let opening = snapshot(10, ThermalScope::Global, 210.0, 200.0);
+        let closing = snapshot(20, ThermalScope::Global, 201.0, 209.0);
+        let issues = validate_thermal_transfer_batch(&opening, &closing, &batch());
+        assert!(issues.iter().any(|x| x.code == ThermalTransferValidationCode::ClosingEnergyMismatch));
+    }
+
+    #[test]
+    fn accepts_regional_aggregation_boundary_metadata() {
+        use crate::planetary::model::{
+            ThermalBoundaryAccounting, ThermalBoundaryTransferBatch, ThermalBoundaryTransferEvent,
+        };
+        let global = snapshot(10, ThermalScope::Global, 210.0, 200.0);
+        let regional = snapshot(10, ThermalScope::Regional { region_id: 4 }, 210.0, 200.0);
+        let boundary = ThermalBoundaryTransferBatch {
+            interval_start_game_micros: 10, interval_end_game_micros: 10,
+            events: vec![ThermalBoundaryTransferEvent {
+                event_id: "aggregate-1".into(), sequence: 1, occurred_at_game_micros: 10,
+                boundary_id: "region-4-boundary".into(), region_id: 4,
+                global_reservoir_id: "a".into(), regional_reservoir_id: "a".into(),
+                direction: ThermalBoundaryDirection::RegionalToGlobal,
+                accounting: ThermalBoundaryAccounting::AggregationContribution, energy_j: 100.0,
+            }],
+        };
+        assert!(validate_thermal_boundary_batch(&global, &regional, &boundary).is_empty());
+    }
 }

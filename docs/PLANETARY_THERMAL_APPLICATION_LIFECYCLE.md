@@ -120,3 +120,8 @@ The persistence contract stores applied source IDs with each journal transaction
 Checkpoint creation merges all covered event IDs and the latest complete event-cursor set into the new checkpoint before pruning journal rows. Recovery reconstructs the applied-event ledger and latest cursor set in journal sequence order, and rejects duplicate source IDs or malformed cursors across the checkpoint and journal. Existing records without the optional ledger field remain readable as empty-ledger legacy records.
 
 The host must use the recovered `appliedEventIds` and `eventCursors` when building the next scheduling/execution plan and must commit the returned batch and candidate snapshot together. Cursor state and applied identities therefore advance atomically with the thermal state. The guarantee is scoped to this thermal persistence database and source-event IDs; it is not a cross-database or cross-tab lease mechanism. Background aggregate summaries are not executable individual events.
+
+
+### Idempotency ledger retention
+
+The current applied-event identity ledger is intentionally conservative: it retains significant source-event IDs across checkpoints so a replay of an older event is still rejected. Its storage size therefore grows with the number of significant events. IndexedDB commit checks the checkpoint ledger plus retained journal entries before accepting new IDs; checkpointing reduces journal scan work but does not yet compact the identity set. A future bounded compaction policy may replace old IDs with validated per-stream high-water cursors only after the scheduler guarantees that earlier buckets can never be reintroduced. Until then, do not discard applied IDs merely to reduce storage.

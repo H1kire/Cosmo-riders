@@ -190,8 +190,8 @@ export function planDeterministicPlanetaryEvents(input: {
     const typeOrder = compareText(a.eventTypeId, b.eventTypeId);
     return typeOrder || compareText(a.eventId, b.eventId);
   });
-  aggregates.sort((a, b) => a.eventTypeId.localeCompare(b.eventTypeId));
-  nextCursors.sort((a, b) => a.eventTypeId.localeCompare(b.eventTypeId));
+  aggregates.sort((a, b) => compareText(a.eventTypeId, b.eventTypeId));
+  nextCursors.sort((a, b) => compareText(a.eventTypeId, b.eventTypeId));
 
   return {
     ok: true,

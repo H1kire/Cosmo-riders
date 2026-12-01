@@ -61,10 +61,12 @@ class MemoryStore implements PlanetaryThermalPersistenceStore {
         for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) applied.add(id);
       }
     }
-    const latestCursors = this.journal
+    const cursorEntries = this.journal
       .filter(entry => BigInt(entry.sequence) <= BigInt(input.expectedSequence) && entry.batch.nextEventCursors !== undefined)
-      .sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : 1)
-      .at(-1)?.batch.nextEventCursors ?? this.checkpointValue?.eventCursors ?? [];
+      .sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : BigInt(a.sequence) > BigInt(b.sequence) ? 1 : 0);
+    const latestCursors = cursorEntries.length > 0
+      ? cursorEntries[cursorEntries.length - 1].batch.nextEventCursors!
+      : this.checkpointValue?.eventCursors ?? [];
     this.checkpointValue = { ...this.head, checkpointSequence: input.expectedSequence, createdAtUnixMs: input.createdAtUnixMs, appliedEventIds: [...applied].sort(), eventCursors: latestCursors };
     this.journal = this.journal.filter(entry => BigInt(entry.sequence) > BigInt(input.expectedSequence));
     return true;

@@ -1,0 +1,59 @@
+import type { ThermalReservoirSnapshot, ThermalScope } from "./thermal-reservoir";
+import type { ThermalTransferBatch } from "./thermal-transfer";
+
+/** Durable authoritative head for one Global or Regional scope. */
+export interface ThermalPersistenceHead {
+  readonly scope: ThermalScope;
+  readonly revision: string;
+  readonly snapshot: ThermalReservoirSnapshot;
+}
+
+/** A checkpoint is a compact recovery anchor; journal entries after its sequence are replayed. */
+export interface ThermalPersistenceCheckpoint extends ThermalPersistenceHead {
+  readonly checkpointSequence: string;
+  readonly createdAtUnixMs: number;
+}
+
+/**
+ * One committed transaction. The candidate snapshot is retained alongside the
+ * transfer batch so recovery can verify the chain without rerunning physics.
+ */
+export interface ThermalPersistenceJournalEntry {
+  readonly transactionId: string;
+  readonly sequence: string;
+  readonly scope: ThermalScope;
+  readonly previousRevision: string;
+  readonly nextRevision: string;
+  readonly batch: ThermalTransferBatch;
+  readonly snapshot: ThermalReservoirSnapshot;
+  readonly committedAtUnixMs: number;
+}
+
+export interface ThermalPersistenceCommit {
+  readonly transactionId: string;
+  readonly scope: ThermalScope;
+  readonly expectedRevision: string;
+  readonly opening: ThermalReservoirSnapshot;
+  readonly candidate: ThermalReservoirSnapshot;
+  readonly batch: ThermalTransferBatch;
+}
+
+/**
+ * Backend contract. commit() MUST atomically append the journal entry and
+ * advance the authoritative head. checkpoint() MUST atomically publish the
+ * checkpoint and prune journal entries covered by it.
+ */
+export interface PlanetaryThermalPersistenceStore {
+  load(scope: ThermalScope): Promise<{
+    readonly head: ThermalPersistenceHead | null;
+    readonly checkpoint: ThermalPersistenceCheckpoint | null;
+    readonly journal: readonly ThermalPersistenceJournalEntry[];
+  }>;
+  commit(input: ThermalPersistenceCommit): Promise<boolean>;
+  checkpoint(input: {
+    readonly scope: ThermalScope;
+    readonly expectedRevision: string;
+    readonly expectedSequence: string;
+    readonly createdAtUnixMs: number;
+  }): Promise<boolean>;
+}

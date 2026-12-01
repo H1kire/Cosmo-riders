@@ -17,11 +17,12 @@ Implemented layers:
 - pure deterministic Global/Regional event scheduling from planet seed, scope, event cadence and game-time interval, with stable event IDs, resumable significant-event cursors, and arithmetic aggregation of background occurrences;
 - bounded significant-event execution planning that maps domain events to validated thermal transfer proposals without inventing physical coefficients;
 - runtime composition that reads recovered event IDs/cursors, schedules significant events per Global/Regional scope, resolves host-defined physical effects, and commits event transfers with the candidate snapshot;
+- strict versioned physical event model registry with Global/Regional scope declarations, typed parameter contracts, explicit model selection, duplicate stream detection, and a runtime provider adapter;
 - durable source-event idempotency ledger and deterministic event cursors committed atomically with thermal snapshots, carried through IndexedDB checkpoint compaction, and verified during recovery;
 - Rust/WASM thermal snapshot validation and atomic transfer execution bridges for Global and Regional reservoir state.
 
 Responsibilities reserved for later stages:
-- host-provided physical event definitions, forcing parameters and effect models (the runtime intentionally does not invent them);
+- concrete physical event model implementations, calibrated parameter values and their provenance (the registry validates contracts but does not invent or scientifically validate coefficients);
 - concrete thermal forcing and exchange-proposal generation;
 - complete planetary snapshot and transition validation through WASM;
 - automatic IndexedDB schema migration policy;

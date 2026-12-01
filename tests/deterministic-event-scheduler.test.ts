@@ -50,7 +50,7 @@ test("significant event cursors resume without duplicating prior occurrences", (
   if (!resumed.ok) return;
   const previousIds = new Set(first.plan.events.map(event => event.eventId));
   assert.ok(resumed.plan.events.every(event => !previousIds.has(event.eventId)));
-  assert.ok(BigInt(resumed.plan.events[0].bucketIndex) > BigInt(first.plan.events.at(-1)!.bucketIndex));
+  assert.ok(BigInt(resumed.plan.events[0].bucketIndex) > BigInt(first.plan.events[first.plan.events.length - 1].bucketIndex));
 });
 
 test("background events are aggregated arithmetically across long intervals", () => {

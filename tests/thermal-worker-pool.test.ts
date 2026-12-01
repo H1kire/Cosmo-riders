@@ -46,14 +46,14 @@ test("thermal Worker pool is bounded and supersedes stale same-scope tasks safel
       return worker;
     },
   });
-  const first = pool.submit(input("rev-1")).then(
+  const first = pool.submit(input("1")).then(
     () => null,
     error => error as Error,
   );
   await tick();
   assert.equal(workers[0].requests.length, 1);
 
-  const second = pool.submit(input("rev-2"));
+  const second = pool.submit(input("2"));
   const firstError = await first;
   assert.match(firstError?.message ?? "", /superseded/);
   assert.equal(pool.activeCount, 1);

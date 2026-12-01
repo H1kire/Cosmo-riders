@@ -179,11 +179,13 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     let headReady = false;
     let duplicateReady = false;
     let committed = false;
+    let rejected = false;
 
     const finishReads = () => {
       if (!headReady || !duplicateReady) return;
       if (!head || duplicate || head.revision !== input.expectedRevision
           || !sameSnapshot(head.snapshot, input.opening) || !isDecimal(head.lastSequence)) {
+        rejected = true;
         try { transaction.abort(); } catch { /* already completed */ }
         return;
       }
@@ -225,7 +227,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       await done;
       return committed;
     } catch (error) {
-      if (input.signal?.aborted) return false;
+      if (input.signal?.aborted || rejected) return false;
       throw new ThermalIndexedDbError(String(error), "transactionFailed");
     } finally {
       input.signal?.removeEventListener("abort", abortTransaction);
@@ -246,10 +248,12 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const transaction = this.database.transaction([HEADS, CHECKPOINTS, JOURNAL], "readwrite");
     const done = transactionDone(transaction);
     let checkpointed = false;
+    let stale = false;
     const headRequest = transaction.objectStore(HEADS).get(key);
     headRequest.onsuccess = () => {
       const head = headRequest.result as StoredHead | undefined;
       if (!head || head.revision !== input.expectedRevision || head.lastSequence !== input.expectedSequence) {
+        stale = true;
         transaction.abort();
         return;
       }
@@ -270,6 +274,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       await done;
       return checkpointed;
     } catch (error) {
+      if (stale) return false;
       throw new ThermalIndexedDbError(String(error), "transactionFailed");
     }
   }

@@ -55,12 +55,14 @@ test('Rust/WASM surface pages match the retained TypeScript reference channels',
  const catalog=createSolarSystemBodyCatalog() as Array<{id:string;[key:string]:unknown}>;
  const europa=catalog.find(body=>body.id==='europa');
  assert.ok(europa,'Europa must be present in the simulation catalogue');
- const bodies=[
-  {...SOLAR_SYSTEM_DATA.earth,surfaceSeed:101},
-  {...europa,surfaceSeed:77},
-  {...SOLAR_SYSTEM_DATA.saturn,surfaceSeed:88},
-  {id:'sun',massKg:1.98847e30,meanRadiusM:696340000,surfaceSeed:2026}
- ];
+ const namedIds=['mercury','venus','earth','mars','io','europa','ganymede','callisto','titan','enceladus','iapetus','miranda','triton'];
+ const bodies=namedIds.map(id=>{
+  const body=catalog.find(candidate=>candidate.id===id);
+  assert.ok(body,id+' must be present for named geology parity');
+  return {...body,surfaceSeed:id==='earth'?101:body.surfaceSeed??77};
+ });
+ bodies.push({...SOLAR_SYSTEM_DATA.saturn,surfaceSeed:88});
+ bodies.push({id:'sun',massKg:1.98847e30,meanRadiusM:696340000,surfaceSeed:2026});
  for(const body of bodies){
   const profile=createGeologicalProfile(body as never);
   const request={planetId:body.id,seed:profile.seed,tile:tileId(body.id==='earth'?0:4,body.id==='earth'?'2':''),resolution:body.id==='earth'?16:8,gutter:2,profile};

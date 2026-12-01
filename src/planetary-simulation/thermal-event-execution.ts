@@ -120,6 +120,7 @@ export function buildThermalEventExecutionPlan(
         energyJ: effect.energyJ,
       });
       sequence++;
+      if (sequence > U64_MAX) return { ok: false, error: "sequenceOverflow" };
     }
     sourceIds.push(event.eventId);
   }

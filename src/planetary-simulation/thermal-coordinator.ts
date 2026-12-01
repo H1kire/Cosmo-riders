@@ -22,7 +22,7 @@ export interface ThermalCoordinatorAdapters {
     opening: ThermalReservoirSnapshot,
     signal?: AbortSignal,
   ): Promise<ThermalTransferBatch>;
-  /** Connect this to the authoritative Rust/WASM thermal validator when available. Throw on any issue. */
+  /** Run the authoritative Rust/WASM thermal validator. Throw on any issue. */
   validateCandidate(
     opening: ThermalReservoirSnapshot,
     candidate: ThermalReservoirSnapshot,

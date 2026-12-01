@@ -110,6 +110,7 @@ export class PlanetaryThermalApplicationLifecycle {
       }
       return session;
     } catch (error) {
+      this.sessions.delete(input.bodyId);
       runtime?.dispose();
       persistence?.close();
       throw error;

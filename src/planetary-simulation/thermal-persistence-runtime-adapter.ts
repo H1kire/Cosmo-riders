@@ -10,6 +10,7 @@ export interface RecoveredThermalScope {
   readonly revision: string;
   readonly lastSequence: string;
   readonly replayedEntries: number;
+  readonly appliedEventIds: readonly string[];
 }
 
 export interface ThermalPersistenceRuntimeAdapterOptions extends ThermalIndexedDbOptions {
@@ -61,6 +62,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       revision: recovered.head.revision,
       lastSequence: recovered.lastSequence,
       replayedEntries: recovered.replayedEntries,
+      appliedEventIds: recovered.appliedEventIds,
     };
   }
 

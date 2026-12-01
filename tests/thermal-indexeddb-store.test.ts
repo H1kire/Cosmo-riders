@@ -99,3 +99,38 @@ test("checkpoint atomically advances recovery anchor and prunes covered journal"
     store.close();
   }
 });
+
+
+test("source event identities are atomic, unique across commits, and retained by checkpoints", { skip: !available }, async () => {
+  const store = await createStore();
+  try {
+    const firstBatch = {
+      intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [],
+      sourceEventIds: ["storm-event-1"],
+    };
+    assert.equal(await store.commit(commitInput({ batch: firstBatch })), true);
+
+    const duplicateBatch = {
+      intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [],
+      sourceEventIds: ["storm-event-1"],
+    };
+    assert.equal(await store.commit(commitInput({
+      transactionId: "second-transaction", expectedRevision: "1",
+      opening: snapshot("10"), candidate: snapshot("20"), batch: duplicateBatch,
+    })), false);
+
+    assert.equal(await store.checkpoint({
+      scope, expectedRevision: "1", expectedSequence: "1", createdAtUnixMs: 3000,
+    }), true);
+    const loaded = await store.load(scope);
+    assert.deepEqual(loaded.checkpoint?.appliedEventIds, ["storm-event-1"]);
+    assert.equal(loaded.journal.length, 0);
+
+    assert.equal(await store.commit(commitInput({
+      transactionId: "after-checkpoint", expectedRevision: "1",
+      opening: snapshot("10"), candidate: snapshot("20"), batch: duplicateBatch,
+    })), false);
+  } finally {
+    store.close();
+  }
+});

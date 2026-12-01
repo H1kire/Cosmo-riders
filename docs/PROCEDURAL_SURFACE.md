@@ -191,6 +191,17 @@ Preserve the currently working geodesic coverage, twenty-face root topology, til
 
 The first code pass adds a reusable 20-palette registry and an expanded material catalogue (mineral, volcanic, sand, ice, liquid, atmospheric, organic and exotic families). The active Rust/WASM tile generator adds richer deterministic colour separation and multi-scale geological variation. The WebGPU sphere shader adds photosphere granulation, spots, faculae and limb darkening for stars, plus richer seeded gas-giant band colours.
 
-The active geodesic material IDs 11–19 are documented in `GEODESIC_SURFACE_GENERATOR.md`. Vegetation requires the explicit `lifeEnabled` profile flag and suitable environmental bounds. The profile algorithm version is 5.
+The active geodesic material IDs 11–19 are documented in `GEODESIC_SURFACE_GENERATOR.md`. Vegetation requires the explicit `lifeEnabled` profile flag and suitable environmental bounds. The geodesic profile algorithm version is 14.
 
 These are visual heuristics rather than a full climate/geochemistry simulator. In particular, atmospheric gas names do not map directly to pigment colours, and cryogenic liquids are only selected by bounded temperature/pressure heuristics or explicit future profiles.
+
+
+## Implementation update — named Solar-System geology signatures
+
+The active Rust/WASM geodesic sampler now applies deterministic body-space geology signatures after the shared family-level generator. The first named set covers Mercury (impact ejecta and hollows), Venus (tesserae/coronae and basaltic flow provinces), Earth (ocean/land/vegetation/arid regional separation), Mars (iron-oxide desert, basalt and polar frost), Io (sulfur provinces and hot volcanic regions), Europa (lineae, chaos terrain and hydrated-salt accents), Ganymede (grooved and ancient dark terrain), Callisto (old cratered ice and basin-scale variation), Titan (tholin-rich terrain, dunes and hydrocarbon lake masks), Enceladus (bright ice and tiger-stripe fractures), Iapetus (two-tone leading hemisphere and equatorial ridge), Miranda (corona-like terrain), and Triton (nitrogen-frost regions and cantaloupe-like terrain).
+
+Earth's known-body profile now enables the explicit life/vegetation layer by default, while the generator still checks environmental bounds before assigning vegetation material. This avoids treating every wet world as biologically active.
+
+These are deterministic visual signatures, not literal geological maps or claims of confirmed local composition. Their spatial fields are sampled in normalized body-space directions and therefore remain consistent across geodesic faces and LOD. The existing five output channels and worker/cache pipeline are unchanged. The profile/cache algorithm version was incremented to 14 so previously generated pages are not reused under the new appearance rules.
+
+**Still separate work:** the four giant planets continue to use the atmospheric sphere renderer rather than the solid geodesic geology path. Their cloud decks, storms, jet streams, haze and gas-condensate layering need their own body-specific atmospheric pass. Smaller irregular moons not listed above still rely mainly on their existing per-body physical profiles plus the shared family generator; they are not yet all individually sculpted. No claim of final all-body visual parity is made until the remaining moon signatures and the gas/ice-giant atmospheric path are completed and checked in a real WebGPU browser.

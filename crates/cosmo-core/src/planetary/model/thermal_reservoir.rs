@@ -8,7 +8,7 @@ pub enum ThermalReservoirKind {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ThermalScope {
     Global,
     Regional { region_id: u32 },

@@ -50,16 +50,21 @@ export function recoverThermalPersistence(
     return { ok: false, error: "invalidCheckpoint" };
   }
 
-  const entries = [...journal].filter(entry => {
+  const entries: ThermalPersistenceJournalEntry[] = [];
+  for (const entry of journal) {
     const sequence = decimal(entry.sequence);
-    return sequence !== null && sequence > checkpointSequence;
-  });
+    if (sequence === null) return { ok: false, error: "invalidJournalEntry" };
+    if (sequence > checkpointSequence) entries.push(entry);
+  }
   const transactionIds = new Set<string>();
   const sequenceIds = new Set<string>();
   for (const entry of entries) {
     if (!entry.transactionId.trim() || !Number.isFinite(entry.committedAtUnixMs)
-        || entry.committedAtUnixMs < 0 || decimal(entry.sequence) === null
-        || decimal(entry.previousRevision) === null || decimal(entry.nextRevision) === null) {
+        || entry.committedAtUnixMs < 0 || decimal(entry.previousRevision) === null
+        || decimal(entry.nextRevision) === null
+        || !/^\\d+$/.test(entry.batch.intervalStartGameMicros)
+        || !/^\\d+$/.test(entry.batch.intervalEndGameMicros)
+        || !/^\\d+$/.test(entry.snapshot.accountedAtGameMicros)) {
       return { ok: false, error: "invalidJournalEntry" };
     }
     if (!sameScope(entry.scope, expectedScope) || !sameScope(entry.snapshot.scope, expectedScope)) {

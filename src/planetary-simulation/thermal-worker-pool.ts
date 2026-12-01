@@ -73,6 +73,7 @@ export class ThermalWorkerPool {
           const index = this.slots.indexOf(slot);
           if (index >= 0) this.slots.splice(index, 1);
           this.failQueuedIfUnavailable();
+          this.pump();
         };
         this.slots.push(slot);
       } catch (error) {
@@ -129,7 +130,8 @@ export class ThermalWorkerPool {
     for (const slot of this.slots) {
       const task = slot.task;
       if (task?.request.scopeKey === scopeKey) {
-        slot.task = null;
+        // Keep the slot occupied until the old Worker message is drained. Workers
+        // cannot be preempted; reusing this slot early would misroute its reply.
         this.settle(task, new ThermalWorkerTaskError("Thermal task superseded by a newer snapshot revision.", task.request.taskId));
       }
     }

@@ -1,5 +1,5 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
-import type { RecoveredThermalScope } from "./thermal-persistence-runtime-adapter";
+import { PlanetaryThermalPersistenceRuntimeAdapter, type RecoveredThermalScope, type ThermalPersistenceRuntimeAdapterOptions } from "./thermal-persistence-runtime-adapter";
 import type { PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
 
 export interface ThermalApplicationPersistence {
@@ -24,8 +24,16 @@ export interface PlanetaryThermalActivation {
   readonly activeRegionIds: readonly number[];
 }
 
-function scopeKey(scope: ThermalScope): string {
-  return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
+/** Opens an isolated IndexedDB database for one planet; scope keys are body-local. */
+export function openPlanetaryThermalPersistenceForBody(
+  bodyId: string,
+  options: Omit<ThermalPersistenceRuntimeAdapterOptions, "databaseName">,
+): Promise<PlanetaryThermalPersistenceRuntimeAdapter> {
+  validateBodyId(bodyId);
+  return PlanetaryThermalPersistenceRuntimeAdapter.open({
+    ...options,
+    databaseName: `cosmo-riders-planetary-thermal:${encodeURIComponent(bodyId)}`,
+  });
 }
 
 function validateBodyId(bodyId: string): void {

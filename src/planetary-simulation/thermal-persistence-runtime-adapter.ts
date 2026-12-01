@@ -37,11 +37,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
   ) {}
 
   async initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean> {
-    const initialize = (this.store as PlanetaryThermalPersistenceStore & {
-      initialize?: (scope: ThermalScope, snapshot: ThermalReservoirSnapshot, revision?: string) => Promise<boolean>;
-    }).initialize;
-    if (!initialize) throw new Error("Persistence store does not support initialisation.");
-    return initialize.call(this.store, scope, snapshot, "0");
+    return this.store.initialize(scope, snapshot, "0");
   }
 
   async loadRecovered(scope: ThermalScope): Promise<RecoveredThermalScope> {

@@ -158,7 +158,9 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   async commit(input: ThermalPersistenceCommit): Promise<boolean> {
     const key = scopeKey(input.scope);
     const sourceEventIds = input.batch.sourceEventIds ?? [];
-    if (sourceEventIds.some(id => !id.trim()) || new Set(sourceEventIds).size !== sourceEventIds.length) {
+    if (sourceEventIds.some(id => !id.trim()
+        || !input.batch.events.some(event => event.eventId.startsWith(`${id}:`)))
+        || new Set(sourceEventIds).size !== sourceEventIds.length) {
       throw new ThermalIndexedDbError("Invalid source event identity list", "invalidInput");
     }
     if (!input.transactionId.trim() || !isDecimal(input.expectedRevision)

@@ -617,6 +617,23 @@ mod tests {
  }
 
  #[test]
+ fn major_worlds_have_distinct_deterministic_geology_signatures(){
+  let ids=["mercury","venus","earth","mars","io","europa","ganymede","callisto","titan","enceladus","iapetus","miranda","triton"];
+  let mut signatures=std::collections::HashSet::new();
+  for id in ids{
+   let mut profile=earth();profile.body_id=id.into();
+   profile.kind=match id{"venus"|"io"=>"volcanic","europa"|"ganymede"|"callisto"|"titan"|"enceladus"|"iapetus"|"miranda"|"triton"=>"icy",_=>"rocky"}.into();
+   let sample=sample_global_direction(Vec3::new(0.31,0.72,-0.44),&profile).unwrap();
+   let signature=((sample.albedo[0]*255.0).round() as u8,(sample.albedo[1]*255.0).round() as u8,(sample.albedo[2]*255.0).round() as u8,sample.material_id);
+   signatures.insert(signature);
+   let repeat=sample_global_direction(Vec3::new(0.31,0.72,-0.44),&profile).unwrap();
+   assert_eq!(sample.albedo,repeat.albedo,"{id} must be deterministic");
+   assert_eq!(sample.material_id,repeat.material_id,"{id} material must be deterministic");
+  }
+  assert!(signatures.len()>=11,"named worlds must not collapse to one generic palette");
+ }
+
+ #[test]
  fn parent_and_child_tiles_sample_identical_global_macro_surface_at_matching_directions(){
   let profile=earth();let parent=resolve_tile(0,"").unwrap();let child=resolve_tile(0,"0").unwrap();
   for (u,v) in [(0.0,0.0),(0.5,0.0),(0.0,0.5),(0.5,0.5),(0.25,0.25)]{

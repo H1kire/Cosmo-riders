@@ -2,6 +2,7 @@
 
 pub mod energy;
 pub mod thermal;
+pub mod transfer;
 use std::collections::HashSet;
 use super::model::{GlobalState, PlanetClass, PlanetDefinition, PlanetarySnapshot, RegionalState, WaterMassLedger, WaterReservoir, WaterTransferBatch, WaterTransferKind, PLANETARY_STATE_SCHEMA_VERSION};
 

@@ -64,13 +64,23 @@ export function buildThermalEventExecutionPlan(
     applied.add(id);
   }
 
+  if (input.events.length > input.maxSourceEvents) return { ok: false, error: "eventBudgetExceeded" };
   const seenInput = new Set<string>();
+  for (const event of input.events) {
+    if (!event.eventId.trim() || seenInput.has(event.eventId)) {
+      return { ok: false, error: "duplicateInputEvent", detail: event.eventId };
+    }
+    const occurredAt = decimal(event.occurredAtGameMicros);
+    if (occurredAt === null || occurredAt <= start || occurredAt > end || event.importance !== "significant") {
+      return { ok: false, error: "eventOutsideInterval", detail: event.eventId };
+    }
+    seenInput.add(event.eventId);
+  }
   const events = [...input.events].sort((a, b) => {
     const left = BigInt(a.occurredAtGameMicros), right = BigInt(b.occurredAtGameMicros);
     if (left !== right) return left < right ? -1 : 1;
     return a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0;
   });
-  if (events.length > input.maxSourceEvents) return { ok: false, error: "eventBudgetExceeded" };
 
   const sourceIds: string[] = [];
   const skipped: string[] = [];
@@ -78,14 +88,6 @@ export function buildThermalEventExecutionPlan(
   let sequence = firstSequence;
 
   for (const event of events) {
-    if (!event.eventId.trim() || seenInput.has(event.eventId)) {
-      return { ok: false, error: "duplicateInputEvent", detail: event.eventId };
-    }
-    seenInput.add(event.eventId);
-    const occurredAt = decimal(event.occurredAtGameMicros);
-    if (occurredAt === null || occurredAt <= start || occurredAt > end) {
-      return { ok: false, error: "eventOutsideInterval", detail: event.eventId };
-    }
     if (applied.has(event.eventId)) {
       skipped.push(event.eventId);
       continue;
@@ -96,6 +98,7 @@ export function buildThermalEventExecutionPlan(
     catch (error) {
       return { ok: false, error: "invalidEffect", detail: error instanceof Error ? error.message : String(error) };
     }
+    if (!Array.isArray(effects)) return { ok: false, error: "invalidEffect", detail: event.eventId };
     if (effects.length === 0) return { ok: false, error: "emptyEventEffects", detail: event.eventId };
     if (transfers.length + effects.length > input.maxTransferEvents) {
       return { ok: false, error: "eventBudgetExceeded", detail: event.eventId };

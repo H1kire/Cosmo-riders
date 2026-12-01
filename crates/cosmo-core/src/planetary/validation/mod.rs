@@ -8,6 +8,9 @@ pub enum ValidationCode {
     ZeroRotationPeriod, OutOfRange, UnsupportedProfile, UnsupportedField,
     DuplicateRegionId, NegativeGameTime, RegionTimeAfterSnapshot,
     UnsupportedSchemaVersion, UnsupportedModelVersion,
+    WaterIceCoverageExceeded, RevisionNotIncreasing, SimulationTimeRegression,
+    ModelVersionChanged, SchemaVersionChanged, EventSequenceRegression,
+    RegionalTimeRegression,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -68,6 +71,7 @@ pub fn validate_snapshot(snapshot: &PlanetarySnapshot, def: &PlanetDefinition, e
         out.push(issue("simulationTimeGameMicros", ValidationCode::NegativeGameTime, "Simulation time must not be negative."));
     }
     validate_global(&mut out, &snapshot.global, def);
+    validate_water_ice_coverage(&mut out, "global", snapshot.global.surface_water_fraction, snapshot.global.surface_ice_fraction);
     let mut ids = HashSet::with_capacity(snapshot.regions.len());
     for (i, region) in snapshot.regions.iter().enumerate() {
         let base = format!("regions[{i}]");
@@ -80,6 +84,7 @@ pub fn validate_snapshot(snapshot: &PlanetarySnapshot, def: &PlanetDefinition, e
             out.push(issue(format!("{base}.updatedAtGameMicros"), ValidationCode::RegionTimeAfterSnapshot, "Regional time cannot exceed snapshot time."));
         }
         validate_region(&mut out, region, def, &base);
+        validate_water_ice_coverage(&mut out, &base, region.surface_water_fraction, region.surface_ice_fraction);
     }
     out
 }
@@ -153,6 +158,72 @@ fn optional_fraction(out: &mut Vec<ValidationIssue>, path: &str, v: Option<f64>)
     if let Some(v) = v { fraction(out, path, v); }
 }
 
+
+/// Validate monotonic progression between two authoritative snapshots of one body.
+/// Regions may be sparse: a region absent from the new snapshot is not treated as
+/// deleted, and a newly appearing region starts its own event sequence.
+pub fn validate_snapshot_transition(previous: &PlanetarySnapshot, current: &PlanetarySnapshot) -> Vec<ValidationIssue> {
+    let mut out = Vec::new();
+
+    if previous.body_id != current.body_id {
+        out.push(issue("bodyId", ValidationCode::BodyIdMismatch, "A state transition cannot change the celestial body."));
+    }
+    if current.schema_version != previous.schema_version {
+        out.push(issue("schemaVersion", ValidationCode::SchemaVersionChanged, "Schema changes require an explicit migration, not a normal state transition."));
+    }
+    if current.model_version != previous.model_version {
+        out.push(issue("modelVersion", ValidationCode::ModelVersionChanged, "Model changes require an explicit migration or recomputation."));
+    }
+    if current.revision <= previous.revision {
+        out.push(issue("revision", ValidationCode::RevisionNotIncreasing, "Snapshot revision must strictly increase."));
+    }
+    if current.simulation_time_game_micros < previous.simulation_time_game_micros {
+        out.push(issue("simulationTimeGameMicros", ValidationCode::SimulationTimeRegression, "Simulation time cannot move backwards."));
+    }
+
+    for (index, current_region) in current.regions.iter().enumerate() {
+        if let Some(previous_region) = previous.regions.iter().find(|r| r.region_id == current_region.region_id) {
+            let base = format!("regions[{index}]");
+            if current_region.event_sequence < previous_region.event_sequence {
+                out.push(issue(
+                    format!("{base}.eventSequence"),
+                    ValidationCode::EventSequenceRegression,
+                    "Regional event sequence cannot decrease across snapshots.",
+                ));
+            }
+            if current_region.updated_at_game_micros < previous_region.updated_at_game_micros {
+                out.push(issue(
+                    format!("{base}.updatedAtGameMicros"),
+                    ValidationCode::RegionalTimeRegression,
+                    "A region update timestamp cannot move backwards.",
+                ));
+            }
+        }
+    }
+
+    out
+}
+
+fn validate_water_ice_coverage(
+    out: &mut Vec<ValidationIssue>,
+    base: &str,
+    water: Option<f64>,
+    ice: Option<f64>,
+) {
+    // Fractions are normalized coverage over the same surface domain.
+    // The epsilon only absorbs floating-point representation noise.
+    const FLOAT_EPSILON: f64 = 1.0e-9;
+    if let (Some(water), Some(ice)) = (water, ice) {
+        if water.is_finite() && ice.is_finite() && water + ice > 1.0 + FLOAT_EPSILON {
+            out.push(issue(
+                format!("{base}.surfaceWaterFraction"),
+                ValidationCode::WaterIceCoverageExceeded,
+                "Surface water and surface ice coverage cannot exceed the full surface area combined.",
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +290,54 @@ mod tests {
         let mut d = definition(); d.profile.supports_surface_liquid = false;
         let e = validate_snapshot(&snapshot(), &d, 1);
         assert!(e.iter().any(|x| x.code == ValidationCode::UnsupportedField && x.path.ends_with("surfaceWaterFraction")));
+    }
+
+    #[test]
+    fn rejects_water_and_ice_coverage_above_one() {
+        let mut s = snapshot();
+        s.global.surface_water_fraction = Some(0.8);
+        s.global.surface_ice_fraction = Some(0.3);
+        s.regions[0].surface_water_fraction = Some(0.75);
+        s.regions[0].surface_ice_fraction = Some(0.3);
+        let e = validate_snapshot(&s, &definition(), 1);
+        assert!(e.iter().filter(|x| x.code == ValidationCode::WaterIceCoverageExceeded).count() == 2);
+    }
+
+    #[test]
+    fn accepts_monotonic_snapshot_transition() {
+        let previous = snapshot();
+        let mut current = snapshot();
+        current.revision = 2;
+        current.simulation_time_game_micros += 100;
+        current.regions[0].event_sequence += 1;
+        current.regions[0].updated_at_game_micros += 100;
+        assert!(validate_snapshot_transition(&previous, &current).is_empty());
+    }
+
+    #[test]
+    fn rejects_regressing_revision_time_and_event_cursor() {
+        let previous = snapshot();
+        let mut current = snapshot();
+        current.simulation_time_game_micros -= 1;
+        current.regions[0].event_sequence -= 1;
+        current.regions[0].updated_at_game_micros -= 1;
+        let e = validate_snapshot_transition(&previous, &current);
+        assert!(e.iter().any(|x| x.code == ValidationCode::RevisionNotIncreasing));
+        assert!(e.iter().any(|x| x.code == ValidationCode::SimulationTimeRegression));
+        assert!(e.iter().any(|x| x.code == ValidationCode::EventSequenceRegression));
+        assert!(e.iter().any(|x| x.code == ValidationCode::RegionalTimeRegression));
+    }
+
+    #[test]
+    fn rejects_model_or_schema_change_without_migration() {
+        let previous = snapshot();
+        let mut current = snapshot();
+        current.revision += 1;
+        current.schema_version += 1;
+        current.model_version += 1;
+        let e = validate_snapshot_transition(&previous, &current);
+        assert!(e.iter().any(|x| x.code == ValidationCode::SchemaVersionChanged));
+        assert!(e.iter().any(|x| x.code == ValidationCode::ModelVersionChanged));
     }
 
     #[test]

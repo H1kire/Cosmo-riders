@@ -96,6 +96,16 @@ export function recoverThermalPersistence(
     if (sequenceIds.has(entry.sequence)) return { ok: false, error: "duplicateSequence", detail: entry.sequence };
     transactionIds.add(entry.transactionId);
     sequenceIds.add(entry.sequence);
+    const batchSourceIds = entry.batch.sourceEventIds ?? [];
+    if (entry.appliedEventIds !== undefined
+        && (entry.appliedEventIds.length !== batchSourceIds.length
+          || entry.appliedEventIds.some((id, index) => id !== batchSourceIds[index]))) {
+      return { ok: false, error: "invalidJournalEntry", detail: entry.transactionId };
+    }
+    if (batchSourceIds.some(id => !id.trim()
+        || !entry.batch.events.some(event => event.eventId.startsWith(`${id}:`)))) {
+      return { ok: false, error: "invalidJournalEntry", detail: entry.transactionId };
+    }
     if (entry.batch.nextEventCursors !== undefined && !validateEventCursors(entry.batch.nextEventCursors)) {
       return { ok: false, error: "invalidEventCursor", detail: entry.transactionId };
     }

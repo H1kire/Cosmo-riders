@@ -118,16 +118,23 @@ export function createPlanetaryThermalRuntime(options: PlanetaryThermalRuntimeOp
     opening: ThermalReservoirSnapshot,
     signal?: AbortSignal,
   ): Promise<ThermalTransferBatch> => {
+    const ensureActive = () => {
+      if (signal?.aborted) throw new DOMException("Thermal event preparation aborted.", "AbortError");
+    };
+    ensureActive();
     const base = await options.prepareBatch(job, opening, signal);
+    ensureActive();
     if (!options.eventModelForScope) return base;
     if (!options.persistence.loadRecovered) {
       throw new Error("thermalEventIntegrationRequiresRecoveredPersistenceState");
     }
     const recovered = await options.persistence.loadRecovered(job.scope);
+    ensureActive();
     if (JSON.stringify(recovered.snapshot) !== JSON.stringify(opening)) {
       throw new Error("thermalEventIntegrationOpeningSnapshotStale");
     }
     const model = await options.eventModelForScope(job, opening);
+    ensureActive();
     if (!model) return base;
 
     let firstSequence = 1n;

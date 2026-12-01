@@ -63,6 +63,7 @@ See:
 - [Rust/WASM](docs/RUST_WASM.md)
 - [Physics migration](docs/PHYSICS.md)
 - [Procedural surface migration](docs/PROCEDURAL_SURFACE.md)
+- [Fixed 20-face coverage and texture residency strategy](docs/FIXED_20_FACE_SURFACE_STREAMING.md)
 - [WebGPU migration status](docs/WEBGPU_RENDERING.md)
 - [Migration checklist](docs/MIGRATION.md)
 

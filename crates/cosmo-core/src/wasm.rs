@@ -121,3 +121,44 @@ pub fn specific_orbital_energy(position:Float64Array,velocity:Float64Array,mu:f6
  let radius=r.norm();if radius==0.0{return Err(js_error("Orbital energy is undefined at the point-mass centre."));}
  Ok(0.5*speed.norm2()-mu/radius)
 }
+
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WasmThermalValidationIssue {
+    path: String,
+    code: String,
+    message: &'static str,
+}
+
+fn thermal_validation_code_name(code: crate::planetary::validation::thermal::ThermalValidationCode) -> &'static str {
+    use crate::planetary::validation::thermal::ThermalValidationCode::*;
+    match code {
+        NegativeGameTime => "negativeGameTime",
+        EmptyReservoirId => "emptyReservoirId",
+        DuplicateReservoirId => "duplicateReservoirId",
+        MassInvalid => "massInvalid",
+        SpecificHeatCapacityInvalid => "specificHeatCapacityInvalid",
+        TemperatureInvalid => "temperatureInvalid",
+        ReferenceTemperatureInvalid => "referenceTemperatureInvalid",
+        HeatCapacityOverflow => "heatCapacityOverflow",
+        SensibleEnergyOverflow => "sensibleEnergyOverflow",
+    }
+}
+
+/// Validate a serialized Global or Regional thermal snapshot using the Rust core.
+/// Returns a JSON array of structured issues; malformed input is returned as a JS error.
+#[wasm_bindgen]
+pub fn validate_thermal_reservoir_snapshot_json(snapshot_json: String) -> Result<String, JsValue> {
+    let snapshot: crate::planetary::model::ThermalReservoirSnapshot =
+        serde_json::from_str(&snapshot_json).map_err(js_error)?;
+    let issues = crate::planetary::validation::thermal::validate_thermal_reservoir_snapshot(&snapshot);
+    let output: Vec<WasmThermalValidationIssue> = issues.into_iter().map(|item| {
+        WasmThermalValidationIssue {
+            path: item.path,
+            code: thermal_validation_code_name(item.code).to_string(),
+            message: item.message,
+        }
+    }).collect();
+    serde_json::to_string(&output).map_err(js_error)
+}

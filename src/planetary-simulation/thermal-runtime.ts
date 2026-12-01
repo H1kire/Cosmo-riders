@@ -146,6 +146,10 @@ export function createPlanetaryThermalRuntime(options: PlanetaryThermalRuntimeOp
       budget: model.schedulingBudget,
     });
     if (!scheduled.ok) throw new Error(`thermalEventScheduleRejected:${scheduled.error}`);
+    if (base.events.length > job.integrationBudget.maxEvents) {
+      throw new Error("thermalBaseBatchEventBudgetExceeded");
+    }
+    const remainingTransferBudget = job.integrationBudget.maxEvents - base.events.length;
     const execution = buildThermalEventExecutionPlan({
       intervalStartGameMicros: job.intervalStartGameMicros,
       intervalEndGameMicros: job.intervalEndGameMicros,
@@ -154,12 +158,15 @@ export function createPlanetaryThermalRuntime(options: PlanetaryThermalRuntimeOp
       alreadyAppliedEventIds: recovered.appliedEventIds,
       firstTransferSequence: firstSequence.toString(),
       maxSourceEvents: model.maxSourceEvents,
-      maxTransferEvents: model.maxTransferEvents,
+      maxTransferEvents: Math.max(1, Math.min(model.maxTransferEvents, remainingTransferBudget || 1)),
       resolveEffects: model.resolveEffects,
     });
     if (!execution.ok) throw new Error(`thermalEventExecutionRejected:${execution.error}`);
     const sourceIds = new Set([...(base.sourceEventIds ?? []), ...execution.plan.appliedSourceEventIds]);
     const combinedEvents: readonly ThermalTransferEvent[] = [...base.events, ...execution.plan.batch.events];
+    if (combinedEvents.length > job.integrationBudget.maxEvents) {
+      throw new Error("thermalCombinedBatchEventBudgetExceeded");
+    }
     return {
       intervalStartGameMicros: job.intervalStartGameMicros,
       intervalEndGameMicros: job.intervalEndGameMicros,

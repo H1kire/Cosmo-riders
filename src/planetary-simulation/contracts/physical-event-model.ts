@@ -74,7 +74,7 @@ export type PhysicalEventModelRegistryError =
   | "invalidPlanetSeed" | "invalidBudget" | "invalidModelId" | "invalidModelVersion"
   | "duplicateModelVersion" | "invalidScope" | "invalidParameterDefinition"
   | "duplicateParameter" | "unknownParameterValue" | "missingParameterValue"
-  | "invalidParameterValue" | "invalidEventDefinition" | "duplicateEventType"
+  | "invalidParameterValue" | "invalidEventDefinition" | "invalidModelImplementation" | "duplicateEventType"
   | "unknownEventParameter" | "scopeNotSupported" | "modelNotFound";
 
 /** Convenience type for host resolution requests. */

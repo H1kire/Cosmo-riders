@@ -66,6 +66,7 @@ function validateParameterDefinition(definition: PhysicalEventParameterDefinitio
 }
 
 function validateRegistration(registration: PhysicalEventModelRegistration): PhysicalEventModelRegistryError | null {
+  if (typeof registration.resolveEffects !== "function") return "invalidModelImplementation";
   const descriptor = registration.descriptor;
   if (!descriptor.modelId.trim()) return "invalidModelId";
   if (!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(descriptor.version)) return "invalidModelVersion";

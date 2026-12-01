@@ -102,12 +102,26 @@ export class ThermalWorkerPool {
     return new Promise((resolve, reject) => {
       const task: Task = { request, resolve, reject, signal: input.signal, settled: false };
       const previous = this.latestRevisionByScope.get(scopeKey);
-      if (previous !== undefined) this.supersedeScope(scopeKey);
-      this.latestRevisionByScope.set(scopeKey, input.snapshotRevision);
+      if (previous !== undefined) {
+        let previousRevision: bigint, incomingRevision: bigint;
+        try {
+          previousRevision = BigInt(previous);
+          incomingRevision = BigInt(input.snapshotRevision);
+        } catch {
+          reject(new ThermalWorkerTaskError("Snapshot revisions must be decimal integers.", taskId));
+          return;
+        }
+        if (incomingRevision <= previousRevision) {
+          reject(new ThermalWorkerTaskError("Thermal task revision is stale or already scheduled.", taskId));
+          return;
+        }
+        this.supersedeScope(scopeKey);
+      }
       if (this.queue.length + this.slots.filter(slot => slot.task).length >= this.maxPendingTasks) {
         reject(new ThermalWorkerTaskError("Thermal Worker queue reached its configured task limit.", taskId));
         return;
       }
+      this.latestRevisionByScope.set(scopeKey, input.snapshotRevision);
       if (input.signal) {
         task.abort = () => {
           this.removeQueued(task);

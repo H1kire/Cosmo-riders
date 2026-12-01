@@ -87,8 +87,7 @@ export function buildThermalSchedule(
     return { ok: false, error: "invalidRegionId" };
   if (previousRegionCursor !== null) {
     const split = active.findIndex(id => id > previousRegionCursor);
-    if (split < 0) active.push(...active.splice(0, active.length));
-    else active.push(...active.splice(0, split));
+    if (split > 0) active.push(...active.splice(0, split));
   }
   const deferred: number[] = [];
   let selected = 0, cursor = previousRegionCursor;

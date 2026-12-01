@@ -35,6 +35,8 @@ export interface ThermalCoordinatorAdapters {
     readonly expectedRevision: string;
     readonly opening: ThermalReservoirSnapshot;
     readonly candidate: ThermalReservoirSnapshot;
+    readonly batch: ThermalTransferBatch;
+    readonly signal?: AbortSignal;
   }): Promise<boolean>;
 }
 
@@ -109,7 +111,7 @@ export class PlanetaryThermalCoordinator {
         if (input.signal?.aborted) throw new DOMException("Thermal coordinator aborted.", "AbortError");
         await this.adapters.validateCandidate(opening, candidate, job);
         const committed = await this.adapters.compareAndCommit({
-          scope: job.scope, expectedRevision: revision, opening, candidate,
+          scope: job.scope, expectedRevision: revision, opening, candidate, batch, signal: input.signal,
         });
         if (!committed) throw new Error("authoritativeRevisionChanged");
         return { scopeKey, status: "committed" as const, expectedRevision: revision, snapshot: candidate };

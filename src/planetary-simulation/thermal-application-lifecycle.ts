@@ -1,6 +1,5 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { RecoveredThermalScope } from "./thermal-persistence-runtime-adapter";
-import type { PlanetaryThermalPersistenceRuntimeAdapter } from "./thermal-persistence-runtime-adapter";
 import type { PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
 
 export interface ThermalApplicationPersistence {
@@ -47,6 +46,7 @@ function validateRegionIds(ids: readonly number[]): void {
  */
 export class PlanetaryThermalApplicationLifecycle {
   private readonly sessions = new Map<string, PlanetaryThermalApplicationSession>();
+  private readonly activating = new Set<string>();
   private disposed = false;
 
   constructor(private readonly options: PlanetaryThermalApplicationLifecycleOptions) {}
@@ -55,11 +55,13 @@ export class PlanetaryThermalApplicationLifecycle {
     if (this.disposed) throw new Error("thermalApplicationLifecycleDisposed");
     validateBodyId(input.bodyId);
     validateRegionIds(input.activeRegionIds);
-    if (this.sessions.has(input.bodyId)) throw new Error("thermalRuntimeAlreadyActiveForPlanet");
+    if (this.sessions.has(input.bodyId) || this.activating.has(input.bodyId)) throw new Error("thermalRuntimeAlreadyActiveForPlanet");
+    this.activating.add(input.bodyId);
 
-    const persistence = await this.options.openPersistence(input.bodyId);
+    let persistence: ThermalApplicationPersistence | null = null;
     let runtime: ThermalApplicationRuntime | null = null;
     try {
+      persistence = await this.options.openPersistence(input.bodyId);
       const global = await this.loadOrInitialize(persistence, { kind: "global" });
       const regions = new Map<number, ThermalReservoirSnapshot>();
       for (const id of input.activeRegionIds) {
@@ -75,8 +77,10 @@ export class PlanetaryThermalApplicationLifecycle {
       return session;
     } catch (error) {
       runtime?.dispose();
-      persistence.close();
+      persistence?.close();
       throw error;
+    } finally {
+      this.activating.delete(input.bodyId);
     }
   }
 
@@ -125,6 +129,8 @@ export class PlanetaryThermalApplicationSession {
   private closed = false;
   private ticking = false;
   private activeAbort: AbortController | null = null;
+  private activeTickFinished: Promise<void> | null = null;
+  private finishActiveTick: (() => void) | null = null;
   private regionCursor: number | null = null;
 
   constructor(
@@ -146,6 +152,7 @@ export class PlanetaryThermalApplicationSession {
     if (this.ticking) throw new Error("thermalTickAlreadyRunning");
     validateRegionIds(input.activeRegionIds);
     this.ticking = true;
+    this.activeTickFinished = new Promise(resolve => { this.finishActiveTick = resolve; });
     const controller = new AbortController();
     this.activeAbort = controller;
     const abort = () => controller.abort();
@@ -183,6 +190,9 @@ export class PlanetaryThermalApplicationSession {
       input.signal?.removeEventListener("abort", abort);
       if (this.activeAbort === controller) this.activeAbort = null;
       this.ticking = false;
+      this.finishActiveTick?.();
+      this.finishActiveTick = null;
+      this.activeTickFinished = null;
     }
   }
 
@@ -190,6 +200,7 @@ export class PlanetaryThermalApplicationSession {
     if (this.closed) return;
     this.closed = true;
     this.activeAbort?.abort();
+    await this.activeTickFinished;
     this.runtime.dispose();
     this.persistence.close();
     this.onClose();

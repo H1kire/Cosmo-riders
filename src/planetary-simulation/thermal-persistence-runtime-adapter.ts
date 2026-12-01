@@ -1,3 +1,4 @@
+import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
 import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
@@ -11,6 +12,7 @@ export interface RecoveredThermalScope {
   readonly lastSequence: string;
   readonly replayedEntries: number;
   readonly appliedEventIds: readonly string[];
+  readonly eventCursors: readonly PlanetaryEventCursor[];
 }
 
 export interface ThermalPersistenceRuntimeAdapterOptions extends ThermalIndexedDbOptions {
@@ -63,6 +65,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       lastSequence: recovered.lastSequence,
       replayedEntries: recovered.replayedEntries,
       appliedEventIds: recovered.appliedEventIds,
+      eventCursors: recovered.eventCursors,
     };
   }
 

@@ -105,13 +105,13 @@ test("source event identities are atomic, unique across commits, and retained by
   const store = await createStore();
   try {
     const firstBatch = {
-      intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [],
+      intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [transfer("storm-event-1:0")],
       sourceEventIds: ["storm-event-1"],
     };
     assert.equal(await store.commit(commitInput({ batch: firstBatch })), true);
 
     const duplicateBatch = {
-      intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [],
+      intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [transfer("storm-event-1:0")],
       sourceEventIds: ["storm-event-1"],
     };
     assert.equal(await store.commit(commitInput({

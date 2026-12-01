@@ -1,0 +1,107 @@
+import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
+import type { ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry, ThermalPersistenceHead } from "./contracts/thermal-persistence";
+
+export type ThermalRecoveryError =
+  | "missingCheckpoint"
+  | "invalidCheckpoint"
+  | "scopeMismatch"
+  | "invalidJournalEntry"
+  | "duplicateTransaction"
+  | "duplicateSequence"
+  | "journalGap"
+  | "revisionChainMismatch"
+  | "snapshotTimeRegression"
+  | "snapshotTimeMismatch";
+
+export interface ThermalRecoveryResult {
+  readonly ok: true;
+  readonly head: ThermalPersistenceHead;
+  readonly replayedEntries: number;
+  readonly lastSequence: string;
+}
+
+function sameScope(a: ThermalScope, b: ThermalScope): boolean {
+  return a.kind === b.kind && (a.kind === "global"
+    || (b.kind === "regional" && a.regionId === b.regionId));
+}
+
+function decimal(value: string): bigint | null {
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) return null;
+  try { return BigInt(value); } catch { return null; }
+}
+
+/**
+ * Deterministically validates the checkpoint -> journal chain.
+ * It does not mutate storage and never partially returns a recovered head.
+ */
+export function recoverThermalPersistence(
+  checkpoint: ThermalPersistenceCheckpoint | null,
+  journal: readonly ThermalPersistenceJournalEntry[],
+  expectedScope: ThermalScope,
+): ThermalRecoveryResult | { readonly ok: false; readonly error: ThermalRecoveryError; readonly detail?: string } {
+  if (!checkpoint) return { ok: false, error: "missingCheckpoint" };
+  const checkpointSequence = decimal(checkpoint.checkpointSequence);
+  const checkpointRevision = decimal(checkpoint.revision);
+  if (!checkpointSequence || checkpointRevision === null
+      || !Number.isFinite(checkpoint.createdAtUnixMs) || checkpoint.createdAtUnixMs < 0
+      || !sameScope(checkpoint.scope, expectedScope)
+      || !sameScope(checkpoint.snapshot.scope, expectedScope)
+      || !/^\d+$/.test(checkpoint.snapshot.accountedAtGameMicros)) {
+    return { ok: false, error: "invalidCheckpoint" };
+  }
+
+  const entries = [...journal].filter(entry => {
+    const sequence = decimal(entry.sequence);
+    return sequence !== null && sequence > checkpointSequence;
+  });
+  const transactionIds = new Set<string>();
+  const sequenceIds = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.transactionId.trim() || !Number.isFinite(entry.committedAtUnixMs)
+        || entry.committedAtUnixMs < 0 || decimal(entry.sequence) === null
+        || decimal(entry.previousRevision) === null || decimal(entry.nextRevision) === null) {
+      return { ok: false, error: "invalidJournalEntry" };
+    }
+    if (!sameScope(entry.scope, expectedScope) || !sameScope(entry.snapshot.scope, expectedScope)) {
+      return { ok: false, error: "scopeMismatch", detail: entry.transactionId };
+    }
+    if (transactionIds.has(entry.transactionId)) return { ok: false, error: "duplicateTransaction", detail: entry.transactionId };
+    if (sequenceIds.has(entry.sequence)) return { ok: false, error: "duplicateSequence", detail: entry.sequence };
+    transactionIds.add(entry.transactionId);
+    sequenceIds.add(entry.sequence);
+  }
+
+  entries.sort((a, b) => {
+    const left = BigInt(a.sequence), right = BigInt(b.sequence);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+
+  let revision = checkpoint.revision;
+  let sequence = checkpointSequence;
+  let snapshot = checkpoint.snapshot;
+  for (const entry of entries) {
+    const nextSequence = decimal(entry.sequence)!;
+    if (nextSequence !== sequence + 1n) return { ok: false, error: "journalGap", detail: entry.sequence };
+    if (entry.previousRevision !== revision
+        || BigInt(entry.nextRevision) !== BigInt(revision) + 1n) {
+      return { ok: false, error: "revisionChainMismatch", detail: entry.transactionId };
+    }
+    if (entry.batch.intervalStartGameMicros !== snapshot.accountedAtGameMicros
+        || entry.batch.intervalEndGameMicros !== entry.snapshot.accountedAtGameMicros) {
+      return { ok: false, error: "snapshotTimeMismatch", detail: entry.transactionId };
+    }
+    if (BigInt(entry.snapshot.accountedAtGameMicros) < BigInt(snapshot.accountedAtGameMicros)) {
+      return { ok: false, error: "snapshotTimeRegression", detail: entry.transactionId };
+    }
+    revision = entry.nextRevision;
+    sequence = nextSequence;
+    snapshot = entry.snapshot;
+  }
+
+  return {
+    ok: true,
+    head: { scope: expectedScope, revision, snapshot },
+    replayedEntries: entries.length,
+    lastSequence: sequence.toString(),
+  };
+}

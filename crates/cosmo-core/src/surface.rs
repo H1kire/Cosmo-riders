@@ -207,6 +207,119 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   rough=clamp(rough+ridge*0.04,0.0,1.0);
   material=4;
  }
+
+ // Named Solar-System geology signatures. These are deterministic regional
+ // structures layered over the shared global field, not random per-tile decals.
+ // Keep every term in body-space direction coordinates so all 20 faces agree.
+ match p.body_id.to_lowercase().as_str(){
+  "mercury"=>{
+   let hollows=smooth(0.68,0.9,fbm(d.scale(31.0),seed.wrapping_add(2301),4));
+   let ejecta=smooth(0.58,0.86,fbm(d.scale(13.0),seed.wrapping_add(2303),4));
+   height+=hollows*0.012-ejecta*impact_retention*0.018;
+   color=[color[0]*0.68+detail*0.035,color[1]*0.7+detail*0.03,color[2]*0.72+detail*0.025];
+   color=[color[0]+ejecta*0.12,color[1]+ejecta*0.105,color[2]+ejecta*0.085];
+   material=if hollows>0.72{14}else if ejecta>0.68{16}else{1};rough=0.88;
+  },
+  "venus"=>{
+   let tesserae=1.0-(fbm(d.scale(8.0),seed.wrapping_add(2311),5)-0.5).abs()*2.0;
+   let corona=smooth(0.64,0.9,fbm(d.scale(4.0),seed.wrapping_add(2317),4));
+   let lava_flow=smooth(0.62,0.88,fbm(d.scale(17.0),seed.wrapping_add(2321),4)*0.72+volcanic*0.28);
+   height+=tesserae*0.035+corona*0.045-lava_flow*0.012;
+   color=[0.34+regional*0.12+corona*0.12,0.19+regional*0.075+corona*0.075,0.09+regional*0.045+corona*0.035];
+   color=[color[0]+lava_flow*0.08,color[1]+lava_flow*0.035,color[2]+lava_flow*0.012];
+   material=if lava_flow>0.7{19}else{5};rough=0.78+tesserae*0.12;
+  },
+  "earth"=>{
+   let ocean=1.0-smooth(0.43,0.57,macro_n+regional*0.12);
+   let vegetation=smooth(0.42,0.68,fbm(d.scale(5.7),seed.wrapping_add(2333),4))*(1.0-frost);
+   let arid=smooth(0.58,0.78,fbm(d.scale(9.0),seed.wrapping_add(2339),4));
+   color=[color[0]*(1.0-ocean*0.72),color[1]*(1.0-ocean*0.62),color[2]*(1.0-ocean*0.28)];
+   color=[color[0]*(1.0-vegetation*0.42)+vegetation*0.035,color[1]*(1.0-vegetation*0.28)+vegetation*0.19,color[2]*(1.0-vegetation*0.48)+vegetation*0.055];
+   color=[color[0]+arid*0.13,color[1]+arid*0.075,color[2]+arid*0.025];
+   if ocean>0.55{material=3;rough=0.16;}else if vegetation>0.42{material=17;rough=0.82;}else{material=if arid>0.62{6}else{2};}
+  },
+  "mars"=>{
+   let dust=fbm(d.scale(6.5),seed.wrapping_add(2341),4);
+   let basalt=1.0-smooth(0.62,0.84,fbm(d.scale(15.0),seed.wrapping_add(2347),4));
+   let polar=smooth(0.78,0.97,d.y.abs())*clamp((190.0-p.temperature_k)/90.0,0.0,1.0);
+   let hematite=clamp(p.iron_fraction*0.72+dust*0.28,0.0,1.0);
+   height+=(dust-0.5)*0.018+basalt*tectonic*0.012;
+   color=[0.19+hematite*0.31+dust*0.08,0.075+hematite*0.12+dust*0.035,0.035+hematite*0.045+dust*0.02];
+   color=[color[0]+polar*0.48,color[1]+polar*0.48,color[2]+polar*0.46];
+   material=if polar>0.35{15}else if basalt>0.72{19}else{14};rough=0.86;
+  },
+  "io"=>{
+   let sulfur=smooth(0.34,0.72,fbm(d.scale(12.0),seed.wrapping_add(2351),4));
+   let hot=smooth(0.7,0.91,fbm(d.scale(22.0),seed.wrapping_add(2357),4));
+   let silicate=1.0-sulfur;
+   height+=hot*0.055+volcanic*0.025;
+   color=[0.52+0.32*sulfur+0.28*hot,0.24+0.48*sulfur+0.12*hot,0.045+0.12*sulfur+0.025*hot];
+   color=[color[0]*silicate+0.08*silicate,color[1]*silicate+0.055*silicate,color[2]*silicate+0.04*silicate];
+   material=if hot>0.7{18}else if sulfur>0.58{11}else{5};rough=0.62;
+  },
+  "europa"=>{
+   let lineae=smooth(0.62,0.86,1.0-(fbm(d.scale(28.0),seed.wrapping_add(2363),4)-0.5).abs()*2.0);
+   let chaos=smooth(0.61,0.88,fbm(d.scale(7.0),seed.wrapping_add(2369),4));
+   let salt=smooth(0.55,0.82,fbm(d.scale(18.0),seed.wrapping_add(2371),3));
+   height+=lineae*0.018+chaos*0.028;
+   color=[0.64+chaos*0.13+salt*0.08,0.78-lineae*0.14+salt*0.025,0.88-lineae*0.18+salt*0.015];
+   color=[color[0]+lineae*0.12,color[1]-lineae*0.045,color[2]-lineae*0.025];
+   material=if lineae>0.58{16}else if salt>0.65{11}else{4};rough=0.28;
+  },
+  "ganymede"=>{
+   let grooved=smooth(0.48,0.78,1.0-(fbm(d.scale(19.0),seed.wrapping_add(2381),4)-0.5).abs()*2.0);
+   let dark_terrain=smooth(0.42,0.7,fbm(d.scale(5.0),seed.wrapping_add(2383),4));
+   height+=grooved*0.035-impact_retention*0.012;
+   color=[0.52+grooved*0.16-dark_terrain*0.2,0.57+grooved*0.17-dark_terrain*0.19,0.62+grooved*0.18-dark_terrain*0.17];
+   material=if grooved>0.6{16}else{4};rough=0.42+dark_terrain*0.18;
+  },
+  "callisto"=>{
+   let cratered=smooth(0.32,0.68,fbm(d.scale(9.0),seed.wrapping_add(2391),5));
+   let basin=smooth(0.62,0.86,fbm(d.scale(2.8),seed.wrapping_add(2393),4));
+   height-=cratered*impact_retention*0.035; height+=basin*0.012;
+   color=[0.25+cratered*0.12,0.23+cratered*0.11,0.21+cratered*0.1];
+   material=if basin>0.68{16}else{4};rough=0.86;
+  },
+  "titan"=>{
+   let tholin=smooth(0.34,0.7,fbm(d.scale(4.5),seed.wrapping_add(2401),4));
+   let dune=fbm(Vec3::new(d.x*39.0,d.y*12.0,d.z*39.0),seed.wrapping_add(2407),4);
+   let lake=smooth(0.72,0.91,fbm(d.scale(8.0),seed.wrapping_add(2411),4))*(1.0-smooth(96.0,110.0,p.temperature_k));
+   height+=(dune-0.5)*0.025-lake*0.008;
+   color=[0.31+tholin*0.22+dune*0.06,0.19+tholin*0.12+dune*0.045,0.085+tholin*0.055+dune*0.025];
+   color=[color[0]*(1.0-lake*0.82),color[1]*(1.0-lake*0.76),color[2]*(1.0-lake*0.62)];
+   material=if lake>0.35{12}else{if tholin>0.58{13}else{6}};rough=if lake>0.35{0.08}else{0.82};
+  },
+  "enceladus"=>{
+   let tiger= smooth(0.68,0.9,1.0-(fbm(d.scale(34.0),seed.wrapping_add(2421),4)-0.5).abs()*2.0);
+   let plume_deposit=smooth(0.56,0.82,fbm(d.scale(11.0),seed.wrapping_add(2423),4));
+   height+=tiger*0.032+cryovolcanic_activity*0.018;
+   color=[0.78+plume_deposit*0.15,0.84+plume_deposit*0.12,0.91+plume_deposit*0.08];
+   color=[color[0]-tiger*0.1,color[1]-tiger*0.035,color[2]+tiger*0.015];
+   material=if tiger>0.55{16}else{15};rough=0.24;
+  },
+  "iapetus"=>{
+   let dark_leading=smooth(0.08,0.82,d.x*0.5+d.z*0.5+fbm(d.scale(3.0),seed.wrapping_add(2431),3)*0.18);
+   let ridge=(-((d.y/0.12).powi(2))).exp();
+   height+=ridge*0.035;
+   color=[0.72-dark_leading*0.54+ridge*0.05,0.74-dark_leading*0.55+ridge*0.045,0.78-dark_leading*0.57+ridge*0.035];
+   material=if dark_leading>0.55{13}else{4};rough=0.58;
+  },
+  "miranda"=>{
+   let corona=smooth(0.55,0.82,fbm(d.scale(5.0),seed.wrapping_add(2441),4));
+   let chevron=1.0-(fbm(d.scale(22.0),seed.wrapping_add(2447),4)-0.5).abs()*2.0;
+   height+=corona*0.065+chevron*tectonic*0.025;
+   color=[0.42+corona*0.24,0.44+corona*0.25,0.49+corona*0.27];
+   material=if corona>0.62{16}else{4};rough=0.48;
+  },
+  "triton"=>{
+   let nitrogen_frost=smooth(0.62,0.9,fbm(d.scale(4.0),seed.wrapping_add(2451),4));
+   let cantaloupe=1.0-(fbm(d.scale(13.0),seed.wrapping_add(2453),4)-0.5).abs()*2.0;
+   height+=cantaloupe*0.018-nitrogen_frost*0.012;
+   color=[0.42+nitrogen_frost*0.38,0.34+nitrogen_frost*0.39,0.31+nitrogen_frost*0.4];
+   material=if nitrogen_frost>0.55{15}else{16};rough=0.32;
+  },
+  _=>{}
+ }
  color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}
 }

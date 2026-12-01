@@ -5,6 +5,7 @@ import type { SurfaceProfile, SurfaceKind } from './surface-tile.ts';
 type BodyLike=Pick<CelestialBody,'id'|'massKg'|'meanRadiusM'|'surfaceSeed'|'surface'|'rotationPeriodSeconds'>;
 const G=6.67430e-11;
 const KNOWN:Record<string,Partial<SurfaceProfile>>={
+ sun:{kind:'gas-giant',temperatureK:5772,pressurePa:0,waterFraction:0,iceFraction:0,ironFraction:0,silicateFraction:0,volatileFraction:0,sulfurFraction:0,tectonicActivity:0,volcanicActivity:0,erosion:0,age:0},
  mercury:{kind:'rocky',temperatureK:440,pressurePa:0,waterFraction:0,iceFraction:.01,ironFraction:.68,silicateFraction:.29,volatileFraction:.005,sulfurFraction:.01,tectonicActivity:.01,volcanicActivity:.01,erosion:0,age:.85},
  venus:{kind:'volcanic',temperatureK:737,pressurePa:9.2e6,waterFraction:0,iceFraction:0,ironFraction:.3,silicateFraction:.68,volatileFraction:.02,sulfurFraction:.08,tectonicActivity:.24,volcanicActivity:.52,erosion:.3,age:.36},
  earth:{kind:'oceanic',temperatureK:288,pressurePa:101325,waterFraction:.71,iceFraction:.025,ironFraction:.32,silicateFraction:.62,volatileFraction:.03,sulfurFraction:.01,tectonicActivity:.8,volcanicActivity:.32,erosion:.78,age:.18},
@@ -87,7 +88,7 @@ export function createGeologicalProfile(body:BodyLike):SurfaceProfile{
   tectonicActivity:clamp(source.tectonicActivity??known.tectonicActivity??.2),
   volcanicActivity:clamp(source.volcanicActivity??known.volcanicActivity??.1),
   erosion:clamp(source.erosion??known.erosion??.25),age:clamp(source.impactAge??known.age??.5),
-  rotationPeriodSeconds:body.rotationPeriodSeconds??null,lifeEnabled:source.lifeEnabled??false,algorithmVersion:12
+  rotationPeriodSeconds:body.rotationPeriodSeconds??null,lifeEnabled:source.lifeEnabled??false,algorithmVersion:13
  };
  return Object.freeze(profile);
 }

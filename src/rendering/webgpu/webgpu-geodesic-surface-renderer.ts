@@ -322,8 +322,11 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let mapNormal = normalize((u.model * vec4<f32>(encodedNormal, 0.0)).xyz);
   let geometricNormal = normalize(input.worldNormal);
   let normal = normalize(mix(geometricNormal, mapNormal, 0.96 * clamp(u.params.w, 0.0, 1.0)));
-  let roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
   let materialId = i32(round(textureSample(materialTex, surfaceSampler, input.uv, layer).r * 255.0));
+  var roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
+  if (materialId == 10) { roughness = max(roughness, 0.48); }
+  if (materialId == 11) { roughness = max(roughness, 0.66); }
+  if (materialId == 12) { roughness = min(roughness, 0.38); }
   var metallic = 0.0;
   if (materialId == 2) { metallic = 0.12; }
   if (materialId == 14) { metallic = 0.42; }
@@ -340,7 +343,11 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let geometry = geometrySmith(nDotV, nDotL, roughness);
   let specular = (distribution * geometry * fresnel) / max(4.0 * nDotV * max(nDotL, 0.0001), 0.0001);
   let diffuseWeight = (vec3<f32>(1.0) - fresnel) * (1.0 - metallic);
-  let diffuse = diffuseWeight * baseColor / PI;
+  var materialColor = baseColor;
+  if (materialId == 10) { materialColor *= vec3<f32>(0.96, 1.0, 1.04); }
+  if (materialId == 11) { materialColor *= vec3<f32>(1.04, 1.0, 0.94); }
+  if (materialId == 12) { materialColor *= vec3<f32>(1.10, 1.03, 0.90); }
+  let diffuse = diffuseWeight * materialColor / PI;
   let direct = (diffuse + specular) * nDotL * shadowVisibility(input.worldPosition) * max(u.cameraPosition.w, 0.0);
 
   // Небесне заповнення зберігає читабельність нічного боку без фальшивого другого джерела світла.

@@ -126,7 +126,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,12);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,13);
 });
 
 
@@ -320,7 +320,7 @@ test('aged moons use distinct deterministic impact fields instead of sharing one
 test('geodesic profiles version the expanded generator and keep vegetation opt-in',()=>{
  const barren=createGeologicalProfile(earth as never);
  const living=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:true}} as never);
- assert.equal(barren.algorithmVersion,12);
+ assert.equal(barren.algorithmVersion,13);
  assert.equal(barren.lifeEnabled,false);
  assert.equal(living.lifeEnabled,true);
 });
@@ -343,6 +343,26 @@ test('Pan-level shared material detail is applied to all non-Moon bodies without
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(profile.includes('algorithmVersion:12'));
+ assert.ok(profile.includes('algorithmVersion:13'));
  assert.ok(rust.includes('Pan\'s broad equatorial ice-and-dust ridge'));
+});
+
+test('active surface renderer uses exactly twenty canonical faces per body',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
+ const start=source.indexOf('private drawCanonicalRootFaces('),end=source.indexOf('afterSubmit(): void',start);
+ assert.ok(start>=0&&end>start);const body=source.slice(start,end);
+ assert.ok(body.includes('baseGeoTiles()')&&body.includes('selected:20'));
+ assert.ok(!body.includes('selectGeodesicLod')&&!body.includes('childrenOf'));
+});
+test('gas giants and the Sun populate all five generated texture channels',()=>{
+ const jupiter=createGeologicalProfile({id:'jupiter',massKg:1.8982e27,meanRadiusM:69911000,surfaceSeed:42} as never);
+ const giant=generateSurfaceTile({planetId:'jupiter',seed:jupiter.seed,tile:tileId(0),resolution:32,gutter:2,profile:jupiter});
+ assert.ok(giant.height.some(value=>value!==0));assert.ok(new Set(giant.roughness).size>1);
+ assert.ok(new Set(giant.materialId).size>1);assert.ok(new Set(giant.normal).size>2);
+ const sun=createGeologicalProfile({id:'sun',massKg:1.98847e30,meanRadiusM:696340000,surfaceSeed:2026} as never);
+ const photosphere=generateSurfaceTile({planetId:'sun',seed:sun.seed,tile:tileId(0),resolution:32,gutter:2,profile:sun});
+ assert.ok(photosphere.albedo.some((value,index)=>index%4===0&&value!==photosphere.albedo[0]));
+ assert.ok(photosphere.height.some(value=>value!==0));assert.ok(new Set(photosphere.roughness).size>1);
+ assert.ok(photosphere.materialId.every(value=>value===18));
 });

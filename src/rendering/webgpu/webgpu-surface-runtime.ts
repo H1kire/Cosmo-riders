@@ -76,6 +76,7 @@ export class WebGPUSurfaceRuntime {
 
   get ready(): boolean { return this.pages.ready; }
   get visibleTileCount(): number { return this.visible.size; }
+  get pinnedPageCount(): number { return this.pinned.size; }
   get pendingUploads(): number { return this.inFlight.size; }
   get residentPages(): number { return this.pages.residentPages; }
   get residentMeshes(): number { return this.meshes.size; }

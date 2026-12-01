@@ -293,7 +293,13 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  return{color,height,rough,material};
 }
 function atmosphereSample(d:Vec3,p:SurfaceProfile):{color:[number,number,number];height:number;rough:number;material:number}{
- const latitude=d[1],seed=p.seed,flow=fbm([d[0]*5,d[1]*17,d[2]*5],seed+301,5);
+ const latitude=d[1],seed=p.seed;
+ if(p.bodyId.toLowerCase()==='sun'){
+  const granulation=fbm([d[0]*92,d[1]*92,d[2]*92],seed+701,3),cellDetail=fbm([d[0]*218,d[1]*218,d[2]*218],seed+733,2),plume=fbm([d[0]*13,d[1]*13,d[2]*13],seed+761,4);
+  const brightness=clamp(.58+granulation*.34+cellDetail*.08+plume*.05),color:[number,number,number]=[brightness,clamp(brightness*(.72+granulation*.12)),clamp(brightness*(.36+cellDetail*.12))];
+  return{color,height:(granulation-.5)*.012+(cellDetail-.5)*.003,rough:clamp(.22+cellDetail*.28),material:18};
+ }
+ const flow=fbm([d[0]*5,d[1]*17,d[2]*5],seed+301,5);
  const cloud=fbm([d[0]*19,d[1]*39,d[2]*19],seed+331,4);
  const vortex=fbm([d[0]*8+flow,d[1]*5,d[2]*8-flow],seed+367,5);
  const jet=Math.sin((latitude*(p.kind==='gas-giant'?38:25)+flow*.13)*Math.PI*2);
@@ -305,7 +311,8 @@ function atmosphereSample(d:Vec3,p:SurfaceProfile):{color:[number,number,number]
  else{color=[.045+bands*.1+storm*.12,.12+bands*.18+storm*.14,.32+bands*.3+storm*.2];rough=.68;}
  const compositionBlue=clamp(p.volatileFraction*.42),compositionHaze=clamp(p.sulfurFraction*.35+p.volatileFraction*.18);
  color=[color[0]*(1-compositionBlue*.18)+compositionHaze*.035,color[1]*(1-compositionHaze*.08)+compositionBlue*.045,color[2]*(1-compositionBlue*.12)+compositionBlue*.075];
- return{color:enrichPalette(color,d,p,10),height:0,rough,material:10};
+ const cloudTop=(bands-.5)*.01+(storm-.35)*.02+(flow-.5)*.004,stormRoughness=clamp(rough+storm*.18-cloud*.12),material=storm>.42?12:bands>.5?11:10;
+ return{color:enrichPalette(color,d,p,material),height:cloudTop,rough:stormRoughness,material};
 }
 function heightLimitM(p:SurfaceProfile):{negative:number;positive:number}{
  const known:Record<string,readonly [number,number]>={

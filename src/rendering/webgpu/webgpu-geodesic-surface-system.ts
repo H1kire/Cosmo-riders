@@ -188,8 +188,7 @@ export class WebGPUGeodesicSurfaceSystem {
 
   beginFrame(): void {
     this.active.clear();this.desiredMeshes.clear();this.frameRetainedRootBodies.clear();
-    // Знімаємо попередньокадрові pin-и до пріоритетного repin видимих тіл у порядку projected size.
-    for (const runtime of this.runtimes.values()) runtime.setVisibleTiles([]);
+    // Visible root-face pins persist across frames; setVisibleTiles() applies only actual set differences.
     this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameBodyTileStats.clear();this.frameReservedPageCount=0;this.frameBodiesAttempted=0;this.frameBodiesOutOfRange=0;this.frameBodiesBudgetBlocked=0;this.frameBodiesWaitingSource=0;this.frameBodiesWaitingTarget=0;this.frameBodiesWaitingRenderer=0;this.frameMissingPageTiles=0;this.frameMissingMeshTiles=0;
   }
 
@@ -199,15 +198,10 @@ export class WebGPUGeodesicSurfaceSystem {
    * the camera; generated detail remains available through the CPU/IndexedDB cache.
    */
   retainBodySurface(body:BodyLike,profile:SurfaceProfile,_cameraPosition:ArrayLike<number>):void{
-    if(this.disposed||profile.kind==='gas-giant'||profile.kind==='ice-giant')return;
-    // Retain only an existing runtime. Do not create work or scan page history every frame.
-    const runtime=this.runtimes.get(body.id);
-    if(!runtime)return;
-    this.active.add(body.id);
-    this.frameRetainedRootBodies.add(body.id);
-    if(this.retainedRootBodies.has(body.id))return;
-    runtime.setRootCpuResidencyPinned(true);
-    runtime.retainResidentRootPages();
+    if(this.disposed)return;
+    const runtime=this.runtimes.get(body.id)??this.runtimeFor(body.id,profile);
+    this.active.add(body.id);this.frameRetainedRootBodies.add(body.id);
+    runtime.setVisibleTiles([]);runtime.setRootCpuResidencyPinned(true);runtime.demoteGpuPages();runtime.prefetchRootTiles(1);
   }
 
   /** Compatibility alias for solid ancestors retained by older callers. */
@@ -263,6 +257,8 @@ export class WebGPUGeodesicSurfaceSystem {
     const cameraDistance = Math.hypot(...localCamera);
     const residency = this.residency.update(body.id, cameraDistance);
     const existingRuntime = this.runtimes.get(body.id);
+    // Production surface topology is fixed: exactly twenty canonical icosahedron faces.
+    return this.drawCanonicalRootFaces(pass,body,profile,localCamera,sunPosition,viewProjection,cameraPosition,remainingSurfaceBodies);
 
     // Beyond the Saturn–Titan apocentre range, render the lightweight native
     // WebGPU body sphere only. Keep cached surface data during the 15 s grace
@@ -606,16 +602,38 @@ export class WebGPUGeodesicSurfaceSystem {
     return true;
   }
 
+  private drawCanonicalRootFaces(pass:any,body:BodyLike,profile:SurfaceProfile,localCamera:Vec3,sunPosition:readonly [number,number,number],viewProjection:ArrayLike<number>,cameraPosition:ArrayLike<number>,remainingSurfaceBodies:number):boolean{
+    const roots=baseGeoTiles(),runtime=this.runtimes.get(body.id)??this.runtimeFor(body.id,profile),topology=this.topologyFor(body.id);
+    this.active.add(body.id);runtime.setRootCpuResidencyPinned(true);
+    topology.runtime.setVisible(new Set(roots.map(tile=>tile.id.key)));
+    topology.visibleSignature=roots.map(tile=>tile.id.key).sort().join(',');
+    const stats:GeodesicLodStats={tested:20,culledFrustum:0,culledHorizon:0,split:0,leaves:20,maxLevel:0,maxScreenErrorPx:0};
+    topology.lastSelection={tiles:roots,stats};topology.lastStats=stats;topology.splitKeys.clear();topology.transition=null;
+    const occupied=Math.max(Math.max(0,this.pages.pinnedPages-runtime.pinnedPageCount),this.frameReservedPageCount);
+    const available=resolveAvailableSurfacePageBudget(this.pages.capacity,occupied,remainingSurfaceBodies,20);
+    if(available<20){this.frameBodiesBudgetBlocked++;return false;}this.frameReservedPageCount+=20;
+    runtime.setVisibleTiles(roots);const states=topology.runtime.getTileStates();
+    const meshKeys=new Set(states.map(state=>body.id+'|'+state.tile.id.key+'|s'+state.stitchMask));runtime.retainMeshes(meshKeys);
+    if(this.pages.ready&&this.uploadsRemainingThisFrame>0){const started=runtime.startVisibleTileUploads(tile=>dot(tileCenter(tile),localCamera)/Math.max(1,Math.hypot(...localCamera)),this.uploadsRemainingThisFrame);this.uploadsRemainingThisFrame=Math.max(0,this.uploadsRemainingThisFrame-started);}
+    const renderer=this.renderer;if(!renderer){this.frameBodiesWaitingRenderer++;return false;}
+    const lightDirection=normalize([sunPosition[0]-body.position[0],sunPosition[1]-body.position[1],sunPosition[2]-body.position[2]]),desired=new Set<string>();
+    for(const state of states){const key=body.id+'|'+state.tile.id.key+'|s'+state.stitchMask;desired.add(key);if(this.meshRequestsRemainingThisFrame>0&&!renderer.hasMesh(key)&&!this.pendingMeshes.has(key)&&this.manager.pendingCount<this.manager.workerPool.maxPendingTasks){this.meshRequestsRemainingThisFrame--;this.pendingMeshes.add(key);void runtime.requestTileMesh(state.tile,profile.meanRadiusM,this.settings.meshResolution,0,100).then(mesh=>{if(!this.disposed&&this.renderer===renderer&&this.desiredMeshes.get(body.id)?.has(key))renderer.uploadMesh(mesh,key);}).catch(error=>{this.meshTaskErrors++;this.lastMeshTaskError=error instanceof Error?error.message:String(error);}).finally(()=>this.pendingMeshes.delete(key));}}
+    this.desiredMeshes.set(body.id,desired);
+    const items=states.map(state=>({state,layer:runtime.getPageLayer(state.tile.id.key),key:body.id+'|'+state.tile.id.key+'|s'+state.stitchMask}));
+    const residentPages=items.filter(item=>item.layer!==undefined).length,residentMeshes=items.filter(item=>renderer.hasMesh(item.key)).length,ready=items.filter(item=>item.layer!==undefined&&renderer.hasMesh(item.key));
+    this.frameBodyTileStats.set(body.id,{selected:20,targetResidentPages:residentPages,targetResidentMeshes:residentMeshes,targetReady:ready.length,targetPending:20-ready.length});
+    this.frameMissingPageTiles+=20-residentPages;this.frameMissingMeshTiles+=20-residentMeshes;
+    this.drawTileStates(pass,ready,renderer,viewProjection,body.model,profile.meanRadiusM,lightDirection,cameraPosition);return ready.length>0;
+  }
+
   afterSubmit(): void { this.renderer?.afterSubmit(); }
 
   endFrame(): void {
-    for (const [id, runtime] of this.runtimes) if (!this.active.has(id)) runtime.setVisibleTiles([]);
+    for (const [id, runtime] of this.runtimes) if (!this.active.has(id)) { runtime.setVisibleTiles([]); runtime.setRootCpuResidencyPinned(false); runtime.demoteGpuPages(); }
     for(const id of this.retainedRootBodies)if(!this.frameRetainedRootBodies.has(id)){
       const runtime=this.runtimes.get(id);
       runtime?.clearRetainedPages();
-      runtime?.setRootCpuResidencyPinned(false);
-      // A different parent system is now focused: demote old GPU pages to the
-      // persistent CPU/IndexedDB cache, except leaves still drawn this frame.
+      if(!this.active.has(id))runtime?.setRootCpuResidencyPinned(false);
       runtime?.demoteGpuPages();
     }
     this.retainedRootBodies=new Set(this.frameRetainedRootBodies);
@@ -670,7 +688,7 @@ export class WebGPUGeodesicSurfaceSystem {
       const audit=topology.runtime.topologyAudit,states=topology.runtime.getTileStates();
       const pipeline=this.frameBodyTileStats.get(bodyId);
       const drawnTiles=[...this.frameVisibleTiles].filter(key=>key.startsWith(bodyId+'|')).length;
-      return {bodyId,valid:audit?.valid??false,activeTiles:states.length,selectedTiles:topology.lastSelection?.tiles.length??0,visibleTopologyTiles:states.filter(state=>state.visible).length,drawnTiles,targetResidentPages:pipeline?.targetResidentPages??0,targetResidentMeshes:pipeline?.targetResidentMeshes??0,targetReadyTiles:pipeline?.targetReady??0,targetPendingTiles:pipeline?.targetPending??(topology.lastSelection?.tiles.length??0),neighborPairs:topology.runtime.neighborMap.links.length/2,uncoveredEdges:audit?.uncoveredEdges??-1,overcoveredEdges:audit?.overcoveredEdges??-1,balanceViolations:audit?.balanceViolations??-1,maxNeighborLevelDifference:audit?.maxNeighborLevelDifference??-1,faceCoverageError:audit?.faceCoverageError??-1,missingFaces:audit?.missingFaces??[],transitionActive:Boolean(topology.transition),selectionTested:topology.lastStats?.tested??0,selectionSplit:topology.lastStats?.split??0,selectionMaxLevel:topology.lastStats?.maxLevel??0};
+      return {bodyId,valid:audit?.valid??false,activeTiles:states.length,selectedTiles:20,visibleTopologyTiles:states.filter(state=>state.visible).length,drawnTiles,targetResidentPages:pipeline?.targetResidentPages??0,targetResidentMeshes:pipeline?.targetResidentMeshes??0,targetReadyTiles:pipeline?.targetReady??0,targetPendingTiles:pipeline?.targetPending??(topology.lastSelection?.tiles.length??0),neighborPairs:topology.runtime.neighborMap.links.length/2,uncoveredEdges:audit?.uncoveredEdges??-1,overcoveredEdges:audit?.overcoveredEdges??-1,balanceViolations:audit?.balanceViolations??-1,maxNeighborLevelDifference:audit?.maxNeighborLevelDifference??-1,faceCoverageError:audit?.faceCoverageError??-1,missingFaces:audit?.missingFaces??[],transitionActive:Boolean(topology.transition),selectionTested:topology.lastStats?.tested??0,selectionSplit:topology.lastStats?.split??0,selectionMaxLevel:topology.lastStats?.maxLevel??0};
     });
     return {valid:bodies.length>0&&bodies.every(body=>body.valid),bodyCount:bodies.length,invalidBodies:bodies.filter(body=>!body.valid).length,activeTiles:bodies.reduce((sum,body)=>sum+body.activeTiles,0),visibleTiles:bodies.reduce((sum,body)=>sum+body.visibleTopologyTiles,0),uncoveredEdges:bodies.reduce((sum,body)=>sum+Math.max(0,body.uncoveredEdges),0),overcoveredEdges:bodies.reduce((sum,body)=>sum+Math.max(0,body.overcoveredEdges),0),balanceViolations:bodies.reduce((sum,body)=>sum+Math.max(0,body.balanceViolations),0),transitionBodies:bodies.filter(body=>body.transitionActive).length,bodies};
   }

@@ -20,10 +20,8 @@ export function resolveSurfacePageAllocation(pageResolution:number,solidBodyCoun
  const bodies=Number.isFinite(solidBodyCount)?Math.max(0,Math.floor(solidBodyCount)):0;
  const layers=Number.isFinite(maxArrayLayers)?Math.max(1,Math.min(1024,Math.floor(maxArrayLayers))):256;
  const pageSize=resolution+4;
- // Keep a meaningful shared detail pool even when many bodies exist.
- // The root-face reserve protects every visible body; this extra pool serves LOD refinement.
- const detailReserve=Math.min(128,Math.max(96,bodies*8));
- const maxPages=Math.min(layers,Math.max(20,bodies*20+detailReserve));
+ // Exactly twenty texture pages are budgeted per body; no Quadtree detail reserve.
+ const maxPages=Math.min(layers,Math.max(20,bodies*20));
  const gpuBudgetBytes=Math.max(Number.isFinite(minimumBudgetBytes)?Math.max(0,minimumBudgetBytes):0,pageSize*pageSize*14*maxPages);
  return{maxPages,gpuBudgetBytes,requiredRootPages:bodies*20,pageBytes:pageSize*pageSize*14};
 }
@@ -1154,7 +1152,7 @@ export class WebGPUBackend {
     const requestedMsaa = resolveMsaaSamples(frame.msaaSamples);
     if (requestedMsaa !== this.msaaSamples) { void this.reconfigureMsaa(requestedMsaa); return; }
 
-    const solidSurfaceBodyCount=frame.bodies.filter(body=>body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant').length;
+    const solidSurfaceBodyCount=frame.bodies.filter(body=>Boolean(body.surfaceProfile)).length;
     const pageAllocation=resolveSurfacePageAllocation(
       frame.geodesicSettings?.pageResolution??128,
       solidSurfaceBodyCount,
@@ -1183,7 +1181,7 @@ export class WebGPUBackend {
     const metrics:Record<string,number>={
       frameIndex:Number(this.frameMetrics.frameIndex??0)+1,drawCalls:0,renderPasses:1,postProcessingPasses:0,
       bodyCount:frame.bodies.length,
-      surfaceBodyCount:frame.bodies.filter(b=>b.surfaceProfile&&b.surfaceProfile.kind!=='gas-giant'&&b.surfaceProfile.kind!=='ice-giant').length,
+      surfaceBodyCount:frame.bodies.filter(b=>Boolean(b.surfaceProfile)).length,
       atmosphereBodyCount:frame.bodies.filter(b=>Boolean(b.atmosphere)).length,
       cloudBodyCount:frame.bodies.filter(b=>Boolean(b.clouds?.length)).length,
       cloudLayerCount:frame.bodies.reduce((n,b)=>n+(b.clouds?.length??0),0),
@@ -1229,28 +1227,22 @@ export class WebGPUBackend {
       };
       return projectedPriority(b) - projectedPriority(a);
     });
-    const visibleBodies = orderedBodies.filter(body =>
-      isRenderSphereVisible(body.position, modelRadius(body.model), frame)
-    );
+    const projectedRadiusPixels=(body:WebGPUFrame['bodies'][number])=>{const radius=modelRadius(body.model),distance=Math.hypot(body.position[0]-Number(camera[0]),body.position[1]-Number(camera[1]),body.position[2]-Number(camera[2])),focal=(frame.viewportHeightPx??height)/(2*Math.tan((frame.verticalFovRadians??Math.PI/3)/2));return radius*focal/Math.max(distance,radius*1e-6,1e-12);};
+    const visibleBodies = orderedBodies.filter(body => body.star || (projectedRadiusPixels(body)>=5&&isRenderSphereVisible(body.position,modelRadius(body.model),frame)));
     const bodiesById=new Map(frame.bodies.map(body=>[body.id,body] as const));
     // The focused parent planet defines the active gravitational system.
     // Keep all already-uploaded solid surfaces in that system resident, including
     // sibling moons that are temporarily outside the camera frustum.
     const focusedSystemId=rootPlanetSystemId(frame.focusedBodyId,bodiesById);
     if(focusedSystemId){
-      for(const candidate of frame.bodies){
-        if(!candidate.surfaceProfile||candidate.surfaceProfile.kind==='gas-giant'||candidate.surfaceProfile.kind==='ice-giant')continue;
-        if(rootPlanetSystemId(candidate.id,bodiesById)===focusedSystemId){
-          this.geodesicSystem?.retainBodySurface(candidate,candidate.surfaceProfile,frame.cameraPosition);
-        }
-      }
+      const visibleIds=new Set(visibleBodies.map(body=>body.id));
+      for(const candidate of frame.bodies){if(!candidate.surfaceProfile||visibleIds.has(candidate.id))continue;if(rootPlanetSystemId(candidate.id,bodiesById)===focusedSystemId)this.geodesicSystem?.retainBodySurface(candidate,candidate.surfaceProfile,frame.cameraPosition);}
     }
-    const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile&&body.surfaceProfile.kind!=='gas-giant'&&body.surfaceProfile.kind!=='ice-giant'));
+    const surfaceBodies=visibleBodies.filter(body=>Boolean(body.surfaceProfile));
     // Keep projected-size order deterministic: the camera-focused body gets the first surface-page allocation.
     let remainingSurfaceBodies = surfaceBodies.length;
     for (const body of visibleBodies) {
-      const usesGeodesicSurface = Boolean(body.surfaceProfile &&
-        body.surfaceProfile.kind !== 'gas-giant' && body.surfaceProfile.kind !== 'ice-giant');
+      const usesGeodesicSurface = Boolean(body.surfaceProfile);
       const drawBodySphere = (modelOverride: ArrayLike<number>, disableProceduralRelief = false) => {
         pass.setPipeline(this.pipeline);
         const resources = this.resourcesFor(body.id);
@@ -1289,7 +1281,7 @@ export class WebGPUBackend {
         // Draw the base-colour sphere FIRST, slightly below the minimum possible terrain.
         // It writes depth; all generated geodesic tiles sit in front and paint over it.
         // Any missing, delayed or transitioning tile reveals this sphere, never black.
-        drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),true);
+        drawBodySphere(createSurfaceCoverageModel(body.model,body.surfaceProfile!),!body.star);
         metrics.surfaceBaseCoverageBodies++;
         metrics.proceduralSurfaceBodies++;
         let surfaceDrawn = false;

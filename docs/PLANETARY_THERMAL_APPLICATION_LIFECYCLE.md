@@ -103,4 +103,20 @@ The wall-clock limit is checked between scheduler steps, so one already-running 
 - Definitions are sorted by stable event type ID before planning; output ordering is deterministic.
 - Invalid seeds, scopes, intervals, duplicate definitions, cursors and budgets are rejected without partial plans.
 
-This stage only plans occurrences. It does not invent event rates, define environmental physics, mutate reservoirs, or apply event effects. The host must supply physically/ gameplay justified cadences and must integrate the returned plan into its deterministic batch-preparation path. Significant event IDs can be used by that host as idempotency keys; durable exactly-once application still requires recording the applied event identity atomically with the affected state. Background aggregates are summaries, not individual replayable events.
+This stage only plans occurrences. It does not invent event rates, define environmental physics, mutate reservoirs, or apply event effects. The host must supply physically/ gameplay justified cadences and must integrate the returned plan into its deterministic batch-preparation path. Significant event IDs are recorded in the same atomic persistence transaction as the affected thermal snapshot. Checkpoint compaction carries the applied-event ledger forward, and recovery rejects duplicate identities across the checkpoint and retained journal. Background aggregates are summaries, not individual replayable events.
+
+
+## Significant event execution and idempotency
+
+`thermal-event-execution.ts` converts scheduled significant events into a bounded, same-scope `ThermalTransferBatch`. A host-supplied pure `resolveEffects` function maps each domain event to one or more physically justified thermal transfers; the executor does not invent energy values or environmental coefficients.
+
+- Transfer event IDs are derived from the source event ID and effect index.
+- The batch carries `sourceEventIds`, identifying the domain events represented by its thermal effects.
+- Events already present in the recovered applied-event ledger are skipped. Duplicate IDs in the input, malformed timestamps, empty effects, invalid energy, and exceeded budgets fail closed without returning a partial batch.
+- The returned batch is passed through the existing Rust/WASM thermal transfer executor and candidate validator.
+
+The persistence contract stores applied source IDs with each journal transaction. IndexedDB checks them against both the current checkpoint ledger and retained journal entries inside the same read-write transaction that advances the authoritative head. A repeated source event is rejected even if it arrives in a different transaction or after checkpoint compaction.
+
+Checkpoint creation merges all covered event IDs into the new checkpoint before pruning journal rows. Recovery reconstructs the applied-event ledger and rejects duplicate source IDs across the checkpoint and journal. Existing records without the optional ledger field remain readable as empty-ledger legacy records.
+
+The host must use the recovered `appliedEventIds` when building the next execution plan and must commit the returned batch and candidate snapshot together. The guarantee is scoped to this thermal persistence database and source-event IDs; it is not a cross-database or cross-tab lease mechanism. Background aggregate summaries are not executable individual events.

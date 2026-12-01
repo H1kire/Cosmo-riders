@@ -8,7 +8,9 @@ import type {
   PhysicalEventParameterValue,
   ResolvedPhysicalEventModel,
 } from "./contracts/physical-event-model";
-import type { ThermalScope } from "./contracts/thermal-reservoir";
+import type { ThermalScope, ThermalReservoirSnapshot } from "./contracts/thermal-reservoir";
+import type { ThermalScheduledJob } from "./contracts/thermal-scheduler";
+import type { PlanetaryThermalEventModel } from "./thermal-runtime";
 
 const U64_MAX = 18_446_744_073_709_551_615n;
 const DECIMAL = /^-?(0|[1-9][0-9]*)$/;
@@ -200,4 +202,25 @@ export class PlanetaryPhysicalEventModelRegistry {
   }
 
   get size(): number { return this.registrations.size; }
+}
+
+
+/** Adapter for createPlanetaryThermalRuntime({ eventModelForScope }). */
+export function createPhysicalEventModelProvider(
+  registry: PlanetaryPhysicalEventModelRegistry,
+  selectionsForScope: (
+    job: ThermalScheduledJob,
+    opening: ThermalReservoirSnapshot,
+  ) => readonly import("./contracts/physical-event-model").PhysicalEventModelSelection[],
+): (
+  job: ThermalScheduledJob,
+  opening: ThermalReservoirSnapshot,
+) => PlanetaryThermalEventModel {
+  return (job, opening) => {
+    const result = registry.resolveForScope(job.scope, selectionsForScope(job, opening));
+    if (!result.ok) {
+      throw new Error(`physicalEventModelRegistryRejected:${result.error}${result.detail ? `:${result.detail}` : ""}`);
+    }
+    return result.model;
+  };
 }

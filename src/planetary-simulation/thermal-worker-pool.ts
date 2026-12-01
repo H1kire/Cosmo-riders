@@ -67,11 +67,12 @@ export class ThermalWorkerPool {
         };
         worker.onerror = event => {
           event.preventDefault?.();
-          if (slot.task) {
-            this.releaseScopeRevision(slot.task);
-            this.settle(slot.task, new ThermalWorkerTaskError(event.message || "Thermal Worker failed.", slot.task.request.taskId));
-          }
+          const failedTask = slot.task;
           slot.task = null;
+          if (failedTask) {
+            this.releaseScopeRevision(failedTask);
+            this.settle(failedTask, new ThermalWorkerTaskError(event.message || "Thermal Worker failed.", failedTask.request.taskId));
+          }
           worker.terminate();
           const index = this.slots.indexOf(slot);
           if (index >= 0) this.slots.splice(index, 1);
@@ -232,7 +233,10 @@ export class ThermalWorkerPool {
   private failQueuedIfUnavailable(): void {
     if (this.slots.length > 0) return;
     const message = this.startupFailure ?? "All thermal Workers failed.";
-    for (const task of this.queue.splice(0)) this.settle(task, new ThermalWorkerTaskError(message, task.request.taskId));
+    for (const task of this.queue.splice(0)) {
+      this.releaseScopeRevision(task);
+      this.settle(task, new ThermalWorkerTaskError(message, task.request.taskId));
+    }
   }
 
   dispose(): void {

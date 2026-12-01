@@ -42,7 +42,7 @@ export function recoverThermalPersistence(
   if (!checkpoint) return { ok: false, error: "missingCheckpoint" };
   const checkpointSequence = decimal(checkpoint.checkpointSequence);
   const checkpointRevision = decimal(checkpoint.revision);
-  if (!checkpointSequence || checkpointRevision === null
+  if (checkpointSequence === null || checkpointRevision === null
       || !Number.isFinite(checkpoint.createdAtUnixMs) || checkpoint.createdAtUnixMs < 0
       || !sameScope(checkpoint.scope, expectedScope)
       || !sameScope(checkpoint.snapshot.scope, expectedScope)

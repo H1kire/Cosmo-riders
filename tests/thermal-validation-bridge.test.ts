@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ThermalSnapshotValidationError } from "../src/wasm/planetary/thermal-validation.ts";
+import { ThermalSnapshotValidationError } from "../src/wasm/planetary/thermal-validation-types.ts";
 
 test("Rust thermal validation errors preserve structured paths and codes", () => {
   const error = new ThermalSnapshotValidationError([

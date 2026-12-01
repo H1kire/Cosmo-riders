@@ -207,9 +207,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       await done;
       return true;
     } catch (error) {
-      if (transaction.readyState !== "done") {
-        try { transaction.abort(); } catch { /* transaction already completed */ }
-      }
+      try { transaction.abort(); } catch { /* transaction already completed */ }
       await done.catch(() => undefined);
       if (error instanceof ThermalIndexedDbError) throw error;
       throw new ThermalIndexedDbError(String(error), "transactionFailed");

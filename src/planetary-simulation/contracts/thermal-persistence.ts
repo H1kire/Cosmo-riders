@@ -36,6 +36,8 @@ export interface ThermalPersistenceCommit {
   readonly opening: ThermalReservoirSnapshot;
   readonly candidate: ThermalReservoirSnapshot;
   readonly batch: ThermalTransferBatch;
+  /** Abort before transaction completion; IndexedDB rolls back all writes. */
+  readonly signal?: AbortSignal;
 }
 
 /**

@@ -289,6 +289,17 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   rough=clamp(rough+ridge*.04);
   material=4;
  }
+ // Earth-specific ocean, vegetation and arid-region signature; mirrored in Rust/WASM.
+ if(p.bodyId.toLowerCase()==='earth'){
+  const ocean=1-smooth(.43,.57,macro+regional*.12);
+  const vegetation=p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000
+   ?smooth(.42,.68,fbm([d[0]*5.7,d[1]*5.7,d[2]*5.7],seed+2333,4))*(1-frost):0;
+  const arid=smooth(.58,.78,fbm([d[0]*9,d[1]*9,d[2]*9],seed+2339,4));
+  color=[color[0]*(1-ocean*.72),color[1]*(1-ocean*.62),color[2]*(1-ocean*.28)];
+  color=[color[0]*(1-vegetation*.42)+vegetation*.035,color[1]*(1-vegetation*.28)+vegetation*.19,color[2]*(1-vegetation*.48)+vegetation*.055];
+  color=[color[0]+arid*.13,color[1]+arid*.075,color[2]+arid*.025];
+  if(ocean>.55){material=3;rough=.16;}else if(vegetation>.42){material=17;rough=.82;}else{material=arid>.62?6:2;}
+ }
  color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};
 }

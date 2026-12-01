@@ -289,6 +289,106 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   rough=clamp(rough+ridge*.04);
   material=4;
  }
+ // Named Solar-System geology signatures mirrored with crates/cosmo-core/src/surface.rs.
+ // All fields are sampled in body-space direction coordinates for seam/LOD consistency.
+ switch(p.bodyId.toLowerCase()){
+  case 'mercury':{
+   const hollows=smooth(.68,.9,fbm([d[0]*31,d[1]*31,d[2]*31],seed+2301,4));
+   const ejecta=smooth(.58,.86,fbm([d[0]*13,d[1]*13,d[2]*13],seed+2303,4));
+   height+=hollows*.012-ejecta*generatorParams.impactRetention*.018;
+   color=[color[0]*.68+detail*.035,color[1]*.7+detail*.03,color[2]*.72+detail*.025];
+   color=[color[0]+ejecta*.12,color[1]+ejecta*.105,color[2]+ejecta*.085];
+   material=hollows>.72?14:ejecta>.68?16:1;rough=.88;break;
+  }
+  case 'venus':{
+   const tesserae=1-Math.abs(fbm([d[0]*8,d[1]*8,d[2]*8],seed+2311,5)-.5)*2;
+   const corona=smooth(.64,.9,fbm([d[0]*4,d[1]*4,d[2]*4],seed+2317,4));
+   const lavaFlow=smooth(.62,.88,fbm([d[0]*17,d[1]*17,d[2]*17],seed+2321,4)*.72+volcanic*.28);
+   height+=tesserae*.035+corona*.045-lavaFlow*.012;
+   color=[.34+regional*.12+corona*.12,.19+regional*.075+corona*.075,.09+regional*.045+corona*.035];
+   color=[color[0]+lavaFlow*.08,color[1]+lavaFlow*.035,color[2]+lavaFlow*.012];
+   material=lavaFlow>.7?19:5;rough=.78+tesserae*.12;break;
+  }
+  case 'mars':{
+   const dust=fbm([d[0]*6.5,d[1]*6.5,d[2]*6.5],seed+2341,4);
+   const basalt=1-smooth(.62,.84,fbm([d[0]*15,d[1]*15,d[2]*15],seed+2347,4));
+   const polar=smooth(.78,.97,Math.abs(d[1]))*clamp((190-p.temperatureK)/90);
+   const hematite=clamp(p.ironFraction*.72+dust*.28);
+   height+=(dust-.5)*.018+basalt*generatorParams.crustalComplexity*.012;
+   color=[.19+hematite*.31+dust*.08,.075+hematite*.12+dust*.035,.035+hematite*.045+dust*.02];
+   color=[color[0]+polar*.48,color[1]+polar*.48,color[2]+polar*.46];
+   material=polar>.35?15:basalt>.72?19:14;rough=.86;break;
+  }
+  case 'io':{
+   const sulfur=smooth(.34,.72,fbm([d[0]*12,d[1]*12,d[2]*12],seed+2351,4));
+   const hot=smooth(.7,.91,fbm([d[0]*22,d[1]*22,d[2]*22],seed+2357,4)),silicate=1-sulfur;
+   height+=hot*.055+volcanic*.025;
+   color=[.52+.32*sulfur+.28*hot,.24+.48*sulfur+.12*hot,.045+.12*sulfur+.025*hot];
+   color=[color[0]*silicate+.08*silicate,color[1]*silicate+.055*silicate,color[2]*silicate+.04*silicate];
+   material=hot>.7?18:sulfur>.58?11:5;rough=.62;break;
+  }
+  case 'europa':{
+   const lineae=smooth(.62,.86,1-Math.abs(fbm([d[0]*28,d[1]*28,d[2]*28],seed+2363,4)-.5)*2);
+   const chaos=smooth(.61,.88,fbm([d[0]*7,d[1]*7,d[2]*7],seed+2369,4));
+   const salt=smooth(.55,.82,fbm([d[0]*18,d[1]*18,d[2]*18],seed+2371,3));
+   height+=lineae*.018+chaos*.028;
+   color=[.64+chaos*.13+salt*.08,.78-lineae*.14+salt*.025,.88-lineae*.18+salt*.015];
+   color=[color[0]+lineae*.12,color[1]-lineae*.045,color[2]-lineae*.025];
+   material=lineae>.58?16:salt>.65?11:4;rough=.28;break;
+  }
+  case 'ganymede':{
+   const grooved=smooth(.48,.78,1-Math.abs(fbm([d[0]*19,d[1]*19,d[2]*19],seed+2381,4)-.5)*2);
+   const darkTerrain=smooth(.42,.7,fbm([d[0]*5,d[1]*5,d[2]*5],seed+2383,4));
+   height+=grooved*.035-generatorParams.impactRetention*.012;
+   color=[.52+grooved*.16-darkTerrain*.2,.57+grooved*.17-darkTerrain*.19,.62+grooved*.18-darkTerrain*.17];
+   material=grooved>.6?16:4;rough=.42+darkTerrain*.18;break;
+  }
+  case 'callisto':{
+   const cratered=smooth(.32,.68,fbm([d[0]*9,d[1]*9,d[2]*9],seed+2391,5));
+   const basin=smooth(.62,.86,fbm([d[0]*2.8,d[1]*2.8,d[2]*2.8],seed+2393,4));
+   height-=cratered*generatorParams.impactRetention*.035;height+=basin*.012;
+   color=[.25+cratered*.12,.23+cratered*.11,.21+cratered*.1];
+   material=basin>.68?16:4;rough=.86;break;
+  }
+  case 'titan':{
+   const tholin=smooth(.34,.7,fbm([d[0]*4.5,d[1]*4.5,d[2]*4.5],seed+2401,4));
+   const dune=fbm([d[0]*39,d[1]*12,d[2]*39],seed+2407,4);
+   const lake=smooth(.72,.91,fbm([d[0]*8,d[1]*8,d[2]*8],seed+2411,4))*(1-smooth(96,110,p.temperatureK));
+   height+=(dune-.5)*.025-lake*.008;
+   color=[.31+tholin*.22+dune*.06,.19+tholin*.12+dune*.045,.085+tholin*.055+dune*.025];
+   color=[color[0]*(1-lake*.82),color[1]*(1-lake*.76),color[2]*(1-lake*.62)];
+   material=lake>.35?12:tholin>.58?13:6;rough=lake>.35?.08:.82;break;
+  }
+  case 'enceladus':{
+   const tiger=smooth(.68,.9,1-Math.abs(fbm([d[0]*34,d[1]*34,d[2]*34],seed+2421,4)-.5)*2);
+   const plumeDeposit=smooth(.56,.82,fbm([d[0]*11,d[1]*11,d[2]*11],seed+2423,4));
+   height+=tiger*.032+generatorParams.cryovolcanicActivity*.018;
+   color=[.78+plumeDeposit*.15,.84+plumeDeposit*.12,.91+plumeDeposit*.08];
+   color=[color[0]-tiger*.1,color[1]-tiger*.035,color[2]+tiger*.015];
+   material=tiger>.55?16:15;rough=.24;break;
+  }
+  case 'iapetus':{
+   const darkLeading=smooth(.08,.82,d[0]*.5+d[2]*.5+fbm([d[0]*3,d[1]*3,d[2]*3],seed+2431,3)*.18);
+   const ridge=Math.exp(-Math.pow(d[1]/.12,2));
+   height+=ridge*.035;
+   color=[.72-darkLeading*.54+ridge*.05,.74-darkLeading*.55+ridge*.045,.78-darkLeading*.57+ridge*.035];
+   material=darkLeading>.55?13:4;rough=.58;break;
+  }
+  case 'miranda':{
+   const corona=smooth(.55,.82,fbm([d[0]*5,d[1]*5,d[2]*5],seed+2441,4));
+   const chevron=1-Math.abs(fbm([d[0]*22,d[1]*22,d[2]*22],seed+2447,4)-.5)*2;
+   height+=corona*.065+chevron*generatorParams.crustalComplexity*.025;
+   color=[.42+corona*.24,.44+corona*.25,.49+corona*.27];
+   material=corona>.62?16:4;rough=.48;break;
+  }
+  case 'triton':{
+   const nitrogenFrost=smooth(.62,.9,fbm([d[0]*4,d[1]*4,d[2]*4],seed+2451,4));
+   const cantaloupe=1-Math.abs(fbm([d[0]*13,d[1]*13,d[2]*13],seed+2453,4)-.5)*2;
+   height+=cantaloupe*.018-nitrogenFrost*.012;
+   color=[.42+nitrogenFrost*.38,.34+nitrogenFrost*.39,.31+nitrogenFrost*.4];
+   material=nitrogenFrost>.55?15:16;rough=.32;break;
+  }
+ }
  // Earth-specific ocean, vegetation and arid-region signature; mirrored in Rust/WASM.
  if(p.bodyId.toLowerCase()==='earth'){
   const ocean=1-smooth(.43,.57,macro+regional*.12);

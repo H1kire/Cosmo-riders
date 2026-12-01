@@ -23,7 +23,7 @@ test("coordinator plans, validates and compare-and-commits jobs in scheduler ord
         return { ...openingSnapshot, accountedAtGameMicros: job.intervalEndGameMicros };
       },
     },
-    async readRevision() { return "4"; },
+    async readRevision(_scope, opening) { assert.equal(opening.accountedAtGameMicros, "0"); return "4"; },
     async prepareBatch(job) {
       return { intervalStartGameMicros: job.intervalStartGameMicros, intervalEndGameMicros: job.intervalEndGameMicros, events: [] };
     },
@@ -52,7 +52,7 @@ test("coordinator refuses persistence when authoritative revision compare-and-sw
   const global = snapshot("global", "0");
   const coordinator = new PlanetaryThermalCoordinator(policy, {
     executor: { async submit({ job, openingSnapshot }) { return { ...openingSnapshot, accountedAtGameMicros: job.intervalEndGameMicros }; } },
-    async readRevision() { return "9"; },
+    async readRevision(_scope, opening) { assert.equal(opening.accountedAtGameMicros, "0"); return "9"; },
     async prepareBatch(job) { return { intervalStartGameMicros: job.intervalStartGameMicros, intervalEndGameMicros: job.intervalEndGameMicros, events: [] }; },
     async validateCandidate() {},
     async compareAndCommit() { return false; },

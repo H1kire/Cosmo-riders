@@ -135,7 +135,7 @@ pub fn validate_thermal_transfer_batch(
 
     if replay_possible {
         for (id, target) in &closing_map {
-            let Some(actual) = replay.get(*id) else { continue; };
+            let Some(actual) = replay.get(id) else { continue; };
             let Some(expected) = target.sensible_energy_change_j() else { continue; };
             let tolerance = 1.0_f64.max(actual.abs()).max(expected.abs()) * 1.0e-9;
             if (actual - expected).abs() > tolerance {

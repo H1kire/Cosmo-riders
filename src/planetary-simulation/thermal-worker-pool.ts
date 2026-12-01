@@ -92,6 +92,11 @@ export class ThermalWorkerPool {
     if (this.disposed) return Promise.reject(new ThermalWorkerTaskError("Thermal Worker pool is disposed."));
     if (input.signal?.aborted) return Promise.reject(new DOMException("Thermal task aborted.", "AbortError"));
     if (!input.snapshotRevision.trim()) return Promise.reject(new ThermalWorkerTaskError("Snapshot revision is required."));
+    try {
+      if (BigInt(input.snapshotRevision) < 0n) throw new Error("negative");
+    } catch {
+      return Promise.reject(new ThermalWorkerTaskError("Snapshot revision must be a non-negative decimal integer."));
+    }
     if (this.slots.length === 0) return Promise.reject(new ThermalWorkerTaskError(this.startupFailure ?? "No thermal Workers are available."));
     const scopeKey = thermalScopeKey(input.job.scope);
     const taskId = ++this.nextTaskId;

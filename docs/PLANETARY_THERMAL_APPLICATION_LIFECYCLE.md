@@ -71,7 +71,7 @@ Use `lifecycle.dispose()` when the owning application runtime shuts down. Use `d
 - Exactly Global and Regional simulation scopes; no Local scale.
 - A lifecycle instance prevents duplicate runtime activation for the same body ID. Cross-tab ownership/lease coordination is a separate future concern.
 - IndexedDB commits are durable per scope; closing a session does not need a special final write because every accepted tick is already committed atomically.
-- This layer does not yet implement inactive-planet offline catch-up. Inactive planets remain dormant until activated.
+- Offline catch-up is bounded and runs lazily when a planet is activated; see the section below.
 - Rendering resources and texture caches remain outside this simulation lifecycle.
 
 
@@ -91,3 +91,16 @@ Global is always considered. Only Regional IDs supplied as active are caught up;
 The host's `prepareBatch` implementation remains responsible for deterministic forcing and event generation. Events that affect visible outcomes must be derived from stable planet/region seeds and simulation-time intervals, not wall-clock randomness. The catch-up wall-clock budget controls only when work pauses; it must not influence generated physical results.
 
 The wall-clock limit is checked between scheduler steps, so one already-running bounded step may finish after the nominal limit. Catch-up does not reconstruct every unobserved physical event: it advances the configured approximate thermal model in bounded deterministic intervals.
+
+
+## Deterministic planetary event scheduling
+
+`contracts/deterministic-event-scheduler.ts` provides a pure planning layer for event streams. Each stream is identified by a stable `eventTypeId`, cadence in game microseconds, and an importance class. Its phase is derived from the unsigned 64-bit planet seed, Global/Regional scope, and event type using a fixed FNV-1a 64-bit hash. Occurrence IDs are derived from the same identity plus the cadence bucket.
+
+- Significant events are emitted individually up to a per-stream budget. The returned next-bucket cursor allows a later call to resume without repeating emitted occurrences.
+- Background events are folded arithmetically into exact count, first-occurrence and last-occurrence summaries. Long inactive intervals do not require iterating every background occurrence.
+- The interval is open at its start and closed at its end: `(intervalStartGameMicros, intervalEndGameMicros]`.
+- Definitions are sorted by stable event type ID before planning; output ordering is deterministic.
+- Invalid seeds, scopes, intervals, duplicate definitions, cursors and budgets are rejected without partial plans.
+
+This stage only plans occurrences. It does not invent event rates, define environmental physics, mutate reservoirs, or apply event effects. The host must supply physically/ gameplay justified cadences and must integrate the returned plan into its deterministic batch-preparation path. Significant event IDs can be used by that host as idempotency keys; durable exactly-once application still requires recording the applied event identity atomically with the affected state. Background aggregates are summaries, not individual replayable events.

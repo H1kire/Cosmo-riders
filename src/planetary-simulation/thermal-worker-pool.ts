@@ -102,7 +102,7 @@ export class ThermalWorkerPool {
     return new Promise((resolve, reject) => {
       const task: Task = { request, resolve, reject, signal: input.signal, settled: false };
       const previous = this.latestRevisionByScope.get(scopeKey);
-      if (previous !== undefined && previous !== input.snapshotRevision) this.supersedeScope(scopeKey);
+      if (previous !== undefined) this.supersedeScope(scopeKey);
       this.latestRevisionByScope.set(scopeKey, input.snapshotRevision);
       if (this.queue.length + this.slots.filter(slot => slot.task).length >= this.maxPendingTasks) {
         reject(new ThermalWorkerTaskError("Thermal Worker queue reached its configured task limit.", taskId));

@@ -1,3 +1,4 @@
+import type { PlanetaryEventCursor } from "./deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot } from "./thermal-reservoir";
 
 export type ThermalTransferProcess =
@@ -23,6 +24,8 @@ export interface ThermalTransferBatch {
   readonly events: readonly ThermalTransferEvent[];
   /** Significant source-event IDs whose effects are represented by this batch. */
   readonly sourceEventIds?: readonly string[];
+  /** Latest complete significant-event cursor set, committed with this batch. */
+  readonly nextEventCursors?: readonly PlanetaryEventCursor[];
 }
 
 export type ThermalBoundaryDirection = "globalToRegional" | "regionalToGlobal";

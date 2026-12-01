@@ -23,7 +23,7 @@ class MemoryStore implements PlanetaryThermalPersistenceStore {
   async initialize(target: ThermalScope, initial: ThermalReservoirSnapshot, revision = "0"): Promise<boolean> {
     if (this.head) return false;
     this.head = { scope: target, revision, snapshot: initial };
-    this.checkpointValue = { ...this.head, checkpointSequence: "0", createdAtUnixMs: 1, appliedEventIds: [] };
+    this.checkpointValue = { ...this.head, checkpointSequence: "0", createdAtUnixMs: 1, appliedEventIds: [], eventCursors: [] };
     return true;
   }
 
@@ -61,7 +61,11 @@ class MemoryStore implements PlanetaryThermalPersistenceStore {
         for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) applied.add(id);
       }
     }
-    this.checkpointValue = { ...this.head, checkpointSequence: input.expectedSequence, createdAtUnixMs: input.createdAtUnixMs, appliedEventIds: [...applied].sort() };
+    const latestCursors = this.journal
+      .filter(entry => BigInt(entry.sequence) <= BigInt(input.expectedSequence) && entry.batch.nextEventCursors !== undefined)
+      .sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : 1)
+      .at(-1)?.batch.nextEventCursors ?? this.checkpointValue?.eventCursors ?? [];
+    this.checkpointValue = { ...this.head, checkpointSequence: input.expectedSequence, createdAtUnixMs: input.createdAtUnixMs, appliedEventIds: [...applied].sort(), eventCursors: latestCursors };
     this.journal = this.journal.filter(entry => BigInt(entry.sequence) > BigInt(input.expectedSequence));
     return true;
   }
@@ -76,6 +80,7 @@ test("runtime persistence adapter initializes and validates checkpoint-journal r
   assert.equal(recovered.lastSequence, "0");
   assert.equal(recovered.replayedEntries, 0);
   assert.deepEqual(recovered.appliedEventIds, []);
+  assert.deepEqual(recovered.eventCursors, []);
 });
 
 test("adapter commits batch with snapshot and returns recovered authoritative head", async () => {
@@ -152,13 +157,16 @@ test("adapter restores source event identities and preserves them through checkp
   const eventBatch = {
     intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [],
     sourceEventIds: ["volcanic-event-7"],
+    nextEventCursors: [{ eventTypeId: "volcanic", nextBucketIndex: "9" }],
   };
   assert.equal(await adapter.compareAndCommit({
     scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("10"), batch: eventBatch,
   }), true);
   assert.deepEqual((await adapter.loadRecovered(scope)).appliedEventIds, ["volcanic-event-7"]);
+  assert.deepEqual((await adapter.loadRecovered(scope)).eventCursors, [{ eventTypeId: "volcanic", nextBucketIndex: "9" }]);
   assert.equal(await adapter.createCheckpoint(scope), true);
   assert.deepEqual((await adapter.loadRecovered(scope)).appliedEventIds, ["volcanic-event-7"]);
+  assert.deepEqual((await adapter.loadRecovered(scope)).eventCursors, [{ eventTypeId: "volcanic", nextBucketIndex: "9" }]);
   assert.equal(await adapter.compareAndCommit({
     scope, expectedRevision: "1", opening: snapshot("10"), candidate: snapshot("20"),
     batch: {

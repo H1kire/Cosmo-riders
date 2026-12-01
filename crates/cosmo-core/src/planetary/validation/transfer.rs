@@ -276,6 +276,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_transfer_that_would_cool_source_below_absolute_zero() {
+        let opening = snapshot(10, ThermalScope::Global, 205.0, 200.0);
+        let closing = snapshot(20, ThermalScope::Global, 200.0, 205.0);
+        let mut events = batch();
+        events.events[0].energy_j = 30_000.0;
+        let issues = validate_thermal_transfer_batch(&opening, &closing, &events);
+        assert!(issues.iter().any(|x| x.code == ThermalTransferValidationCode::SourceEnergyUnavailable));
+    }
+
+    #[test]
     fn rejects_closing_energy_mismatch() {
         let opening = snapshot(10, ThermalScope::Global, 210.0, 200.0);
         let closing = snapshot(20, ThermalScope::Global, 201.0, 209.0);

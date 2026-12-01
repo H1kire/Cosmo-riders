@@ -25,7 +25,7 @@ export interface ThermalSchedulePlan {
 export type ThermalSchedulerError =
   | "invalidTargetTime" | "invalidPolicy" | "invalidSnapshotTime"
   | "duplicateActiveRegion" | "duplicateRegionalSnapshot" | "scopeMismatch"
-  | "snapshotExceedsReservoirBudget";
+  | "snapshotExceedsReservoirBudget" | "invalidRegionId";
 
 /**
  * Pure deterministic planner. It schedules Global plus a bounded rotating
@@ -70,15 +70,21 @@ export function buildThermalSchedule(
 
   const active = [...activeRegionIds];
   if (new Set(active).size !== active.length) return { ok: false, error: "duplicateActiveRegion" };
-  if (active.some(id => !Number.isSafeInteger(id) || id < 0)) return { ok: false, error: "invalidTargetTime" };
+  if (active.some(id => !Number.isSafeInteger(id) || id < 0 || id > 0xffff_ffff))
+    return { ok: false, error: "invalidRegionId" };
   active.sort((a, b) => a - b);
   const byId = new Map<number, ThermalReservoirSnapshot>();
   for (const snapshot of regional) {
     if (snapshot.scope.kind !== "regional") return { ok: false, error: "scopeMismatch" };
     const id = snapshot.scope.regionId;
+    if (!Number.isSafeInteger(id) || id < 0 || id > 0xffff_ffff)
+      return { ok: false, error: "invalidRegionId" };
     if (byId.has(id)) return { ok: false, error: "duplicateRegionalSnapshot" };
     byId.set(id, snapshot);
   }
+  if (previousRegionCursor !== null
+      && (!Number.isSafeInteger(previousRegionCursor) || previousRegionCursor < 0 || previousRegionCursor > 0xffff_ffff))
+    return { ok: false, error: "invalidRegionId" };
   if (previousRegionCursor !== null) {
     const split = active.findIndex(id => id > previousRegionCursor);
     if (split < 0) active.push(...active.splice(0, active.length));

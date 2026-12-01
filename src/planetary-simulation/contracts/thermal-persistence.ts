@@ -12,6 +12,8 @@ export interface ThermalPersistenceHead {
 export interface ThermalPersistenceCheckpoint extends ThermalPersistenceHead {
   readonly checkpointSequence: string;
   readonly createdAtUnixMs: number;
+  /** Event identities already committed at or before this checkpoint. */
+  readonly appliedEventIds?: readonly string[];
 }
 
 /**
@@ -27,6 +29,8 @@ export interface ThermalPersistenceJournalEntry {
   readonly batch: ThermalTransferBatch;
   readonly snapshot: ThermalReservoirSnapshot;
   readonly committedAtUnixMs: number;
+  /** Source events atomically applied by this transaction. */
+  readonly appliedEventIds?: readonly string[];
 }
 
 export interface ThermalPersistenceCommit {

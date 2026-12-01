@@ -70,9 +70,9 @@ export function recoverThermalPersistence(
     if (!entry.transactionId.trim() || !Number.isFinite(entry.committedAtUnixMs)
         || entry.committedAtUnixMs < 0 || decimal(entry.previousRevision) === null
         || decimal(entry.nextRevision) === null
-        || !/^\\d+$/.test(entry.batch.intervalStartGameMicros)
-        || !/^\\d+$/.test(entry.batch.intervalEndGameMicros)
-        || !/^\\d+$/.test(entry.snapshot.accountedAtGameMicros)) {
+        || !/^\d+$/.test(entry.batch.intervalStartGameMicros)
+        || !/^\d+$/.test(entry.batch.intervalEndGameMicros)
+        || !/^\d+$/.test(entry.snapshot.accountedAtGameMicros)) {
       return { ok: false, error: "invalidJournalEntry" };
     }
     if (!sameScope(entry.scope, expectedScope) || !sameScope(entry.snapshot.scope, expectedScope)) {

@@ -203,7 +203,15 @@ export class PlanetaryPhysicalEventModelRegistry {
           cadenceGameMicros: event.cadenceGameMicros,
           importance: event.importance,
         });
-        handlers.set(event.eventTypeId, { registration, parameterValues: registration.parameterValues });
+        const eventParameters: Record<string, PhysicalEventParameterValue> = {};
+        for (const parameterKey of event.parameterKeys) {
+          const value = registration.parameterValues[parameterKey];
+          if (value !== undefined) eventParameters[parameterKey] = value;
+        }
+        handlers.set(event.eventTypeId, {
+          registration,
+          parameterValues: Object.freeze(eventParameters),
+        });
       }
     }
     if (definitions.length === 0 || definitions.length > this.budget.scheduling.maxDefinitions) {

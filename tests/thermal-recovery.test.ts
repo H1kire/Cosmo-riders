@@ -64,3 +64,33 @@ test("recovery rejects malformed journal sequence instead of silently skipping i
   const result = recoverThermalPersistence(checkpoint, [entry({ sequence: "not-a-sequence" })], scope);
   assert.deepEqual(result, { ok: false, error: "invalidJournalEntry" });
 });
+
+
+test("recovery retains applied source event IDs across checkpoint and journal", () => {
+  const anchored = { ...checkpoint, appliedEventIds: ["event-before-checkpoint"] };
+  const next = entry({
+    appliedEventIds: ["event-after-checkpoint"],
+    batch: {
+      intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [],
+      sourceEventIds: ["event-after-checkpoint"],
+    },
+  });
+  const result = recoverThermalPersistence(anchored, [next], scope);
+  assert.equal(result.ok, true);
+  if (result.ok) assert.deepEqual(result.appliedEventIds, ["event-after-checkpoint", "event-before-checkpoint"]);
+});
+
+test("recovery rejects duplicate source event identities across transactions", () => {
+  const first = entry({
+    appliedEventIds: ["storm-1"],
+    batch: { intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [], sourceEventIds: ["storm-1"] },
+  });
+  const second = entry({
+    transactionId: "tx-14", sequence: "14", previousRevision: "5", nextRevision: "6",
+    appliedEventIds: ["storm-1"],
+    batch: { intervalStartGameMicros: "150", intervalEndGameMicros: "200", events: [], sourceEventIds: ["storm-1"] },
+    snapshot: snap("200"),
+  });
+  const result = recoverThermalPersistence(checkpoint, [first, second], scope);
+  assert.deepEqual(result, { ok: false, error: "duplicateAppliedEvent", detail: "storm-1" });
+});

@@ -59,3 +59,8 @@ test("recovery accepts the initial zero journal sequence", () => {
     assert.equal(result.head.revision, "0");
   }
 });
+
+test("recovery rejects malformed journal sequence instead of silently skipping it", () => {
+  const result = recoverThermalPersistence(checkpoint, [entry({ sequence: "not-a-sequence" })], scope);
+  assert.deepEqual(result, { ok: false, error: "invalidJournalEntry" });
+});

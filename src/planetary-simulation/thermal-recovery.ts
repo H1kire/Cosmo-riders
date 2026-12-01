@@ -96,9 +96,8 @@ export function recoverThermalPersistence(
     if (sequenceIds.has(entry.sequence)) return { ok: false, error: "duplicateSequence", detail: entry.sequence };
     transactionIds.add(entry.transactionId);
     sequenceIds.add(entry.sequence);
-    if (entry.batch.nextEventCursors !== undefined) {
-      if (!validateEventCursors(entry.batch.nextEventCursors)) return { ok: false, error: "invalidEventCursor", detail: entry.transactionId };
-      eventCursors = [...entry.batch.nextEventCursors];
+    if (entry.batch.nextEventCursors !== undefined && !validateEventCursors(entry.batch.nextEventCursors)) {
+      return { ok: false, error: "invalidEventCursor", detail: entry.transactionId };
     }
     for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) {
       if (!id.trim() || appliedEventIds.has(id)) return { ok: false, error: "duplicateAppliedEvent", detail: id };
@@ -128,6 +127,7 @@ export function recoverThermalPersistence(
     if (BigInt(entry.snapshot.accountedAtGameMicros) < BigInt(snapshot.accountedAtGameMicros)) {
       return { ok: false, error: "snapshotTimeRegression", detail: entry.transactionId };
     }
+    if (entry.batch.nextEventCursors !== undefined) eventCursors = [...entry.batch.nextEventCursors];
     revision = entry.nextRevision;
     sequence = nextSequence;
     snapshot = entry.snapshot;

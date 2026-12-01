@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { recoverThermalPersistence } from "../src/planetary-simulation/thermal-recovery.ts";
+import type { ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+
+const scope = { kind: "global" } as const;
+const snap = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+const checkpoint: ThermalPersistenceCheckpoint = {
+  scope, revision: "4", snapshot: snap("100"), checkpointSequence: "12", createdAtUnixMs: 1000,
+};
+const entry = (overrides: Partial<ThermalPersistenceJournalEntry> = {}): ThermalPersistenceJournalEntry => ({
+  transactionId: "tx-13", sequence: "13", scope, previousRevision: "4", nextRevision: "5",
+  batch: { intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [] },
+  snapshot: snap("150"), committedAtUnixMs: 1100, ...overrides,
+});
+
+test("recovery advances a valid checkpoint through a contiguous journal", () => {
+  const result = recoverThermalPersistence(checkpoint, [entry()], scope);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.head.revision, "5");
+  assert.equal(result.head.snapshot.accountedAtGameMicros, "150");
+  assert.equal(result.replayedEntries, 1);
+  assert.equal(result.lastSequence, "13");
+});
+
+test("recovery rejects a journal sequence gap", () => {
+  const result = recoverThermalPersistence(checkpoint, [entry({ sequence: "14" })], scope);
+  assert.deepEqual(result, { ok: false, error: "journalGap", detail: "14" });
+});
+
+test("recovery rejects a broken revision chain", () => {
+  const result = recoverThermalPersistence(checkpoint, [entry({ previousRevision: "3" })], scope);
+  assert.deepEqual(result, { ok: false, error: "revisionChainMismatch", detail: "tx-13" });
+});
+
+test("recovery rejects duplicate transaction IDs and wrong scopes", () => {
+  const duplicate = entry({ sequence: "14", batch: { intervalStartGameMicros: "150", intervalEndGameMicros: "200", events: [] }, snapshot: snap("200"), previousRevision: "5", nextRevision: "6" });
+  assert.equal(recoverThermalPersistence(checkpoint, [entry(), duplicate], scope).ok, false);
+  const wrong = entry({ scope: { kind: "regional", regionId: 2 } });
+  const result = recoverThermalPersistence(checkpoint, [wrong], scope);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.error, "scopeMismatch");
+});
+
+test("recovery requires a checkpoint and rejects snapshot time mismatch", () => {
+  assert.deepEqual(recoverThermalPersistence(null, [], scope), { ok: false, error: "missingCheckpoint" });
+  const result = recoverThermalPersistence(checkpoint, [entry({ batch: { intervalStartGameMicros: "99", intervalEndGameMicros: "150", events: [] } })], scope);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.error, "snapshotTimeMismatch");
+});

@@ -11,13 +11,15 @@ export type ThermalRecoveryError =
   | "journalGap"
   | "revisionChainMismatch"
   | "snapshotTimeRegression"
-  | "snapshotTimeMismatch";
+  | "snapshotTimeMismatch"
+  | "duplicateAppliedEvent";
 
 export interface ThermalRecoveryResult {
   readonly ok: true;
   readonly head: ThermalPersistenceHead;
   readonly replayedEntries: number;
   readonly lastSequence: string;
+  readonly appliedEventIds: readonly string[];
 }
 
 function sameScope(a: ThermalScope, b: ThermalScope): boolean {
@@ -50,6 +52,12 @@ export function recoverThermalPersistence(
     return { ok: false, error: "invalidCheckpoint" };
   }
 
+  const appliedEventIds = new Set<string>();
+  for (const id of checkpoint.appliedEventIds ?? []) {
+    if (!id.trim() || appliedEventIds.has(id)) return { ok: false, error: "duplicateAppliedEvent", detail: id };
+    appliedEventIds.add(id);
+  }
+
   const entries: ThermalPersistenceJournalEntry[] = [];
   for (const entry of journal) {
     const sequence = decimal(entry.sequence);
@@ -74,6 +82,10 @@ export function recoverThermalPersistence(
     if (sequenceIds.has(entry.sequence)) return { ok: false, error: "duplicateSequence", detail: entry.sequence };
     transactionIds.add(entry.transactionId);
     sequenceIds.add(entry.sequence);
+    for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) {
+      if (!id.trim() || appliedEventIds.has(id)) return { ok: false, error: "duplicateAppliedEvent", detail: id };
+      appliedEventIds.add(id);
+    }
   }
 
   entries.sort((a, b) => {
@@ -108,5 +120,6 @@ export function recoverThermalPersistence(
     head: { scope: expectedScope, revision, snapshot },
     replayedEntries: entries.length,
     lastSequence: sequence.toString(),
+    appliedEventIds: [...appliedEventIds].sort(),
   };
 }

@@ -67,7 +67,10 @@ export class ThermalWorkerPool {
         };
         worker.onerror = event => {
           event.preventDefault?.();
-          if (slot.task) this.settle(slot.task, new ThermalWorkerTaskError(event.message || "Thermal Worker failed.", slot.task.request.taskId));
+          if (slot.task) {
+            this.releaseScopeRevision(slot.task);
+            this.settle(slot.task, new ThermalWorkerTaskError(event.message || "Thermal Worker failed.", slot.task.request.taskId));
+          }
           slot.task = null;
           worker.terminate();
           const index = this.slots.indexOf(slot);
@@ -106,8 +109,10 @@ export class ThermalWorkerPool {
     };
     return new Promise((resolve, reject) => {
       const task: Task = { request, resolve, reject, signal: input.signal, settled: false };
+      const hasPendingScope = this.queue.some(item => item.request.scopeKey === scopeKey)
+        || this.slots.some(slot => slot.task?.request.scopeKey === scopeKey);
       const previous = this.latestRevisionByScope.get(scopeKey);
-      if (previous !== undefined) {
+      if (previous !== undefined && hasPendingScope) {
         let previousRevision: bigint, incomingRevision: bigint;
         try {
           previousRevision = BigInt(previous);
@@ -121,6 +126,8 @@ export class ThermalWorkerPool {
           return;
         }
         this.supersedeScope(scopeKey);
+      } else if (!hasPendingScope) {
+        this.latestRevisionByScope.delete(scopeKey);
       }
       if (this.queue.length + this.slots.filter(slot => slot.task).length >= this.maxPendingTasks) {
         reject(new ThermalWorkerTaskError("Thermal Worker queue reached its configured task limit.", taskId));
@@ -160,6 +167,15 @@ export class ThermalWorkerPool {
   private removeQueued(task: Task): void {
     const index = this.queue.indexOf(task);
     if (index >= 0) this.queue.splice(index, 1);
+    this.releaseScopeRevision(task);
+  }
+
+  private releaseScopeRevision(task: Task): void {
+    const key = task.request.scopeKey;
+    if (this.latestRevisionByScope.get(key) !== task.request.snapshotRevision) return;
+    const stillPending = this.queue.some(item => item.request.scopeKey === key)
+      || this.slots.some(slot => slot.task?.request.scopeKey === key);
+    if (!stillPending) this.latestRevisionByScope.delete(key);
   }
 
   private settle(task: Task, error?: Error, snapshot?: ThermalReservoirSnapshot): void {
@@ -175,6 +191,7 @@ export class ThermalWorkerPool {
     const task = slot.task;
     if (!task) return;
     slot.task = null;
+    this.releaseScopeRevision(task);
     if (!response || response.taskId !== task.request.taskId) {
       this.settle(task, new ThermalWorkerTaskError("Thermal Worker returned a mismatched task ID.", task.request.taskId));
       this.pump();
@@ -206,6 +223,7 @@ export class ThermalWorkerPool {
       try { slot.worker.postMessage(task.request); }
       catch (error) {
         slot.task = null;
+        this.releaseScopeRevision(task);
         this.settle(task, new ThermalWorkerTaskError(error instanceof Error ? error.message : String(error), task.request.taskId));
       }
     }

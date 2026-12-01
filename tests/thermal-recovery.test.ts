@@ -49,3 +49,13 @@ test("recovery requires a checkpoint and rejects snapshot time mismatch", () => 
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error, "snapshotTimeMismatch");
 });
+
+test("recovery accepts the initial zero journal sequence", () => {
+  const initial = { ...checkpoint, checkpointSequence: "0", revision: "0", snapshot: snap("0") };
+  const result = recoverThermalPersistence(initial, [], scope);
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.lastSequence, "0");
+    assert.equal(result.head.revision, "0");
+  }
+});

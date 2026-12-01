@@ -1,0 +1,46 @@
+# Planetary Thermal IndexedDB Storage Backend
+
+## Storage layout
+
+Database: `cosmo-riders-planetary-thermal`, schema version 1.
+
+| Object store | Key | Purpose |
+|---|---|---|
+| `thermalHeads` | `scopeKey` | Current authoritative snapshot, revision and journal sequence |
+| `thermalCheckpoints` | `scopeKey` | Recovery anchor for one scope |
+| `thermalJournal` | `[scopeKey, sequence]` | Ordered committed snapshots and transfer batches |
+| `thermalTransactions` | `transactionId` | Global idempotency reservation |
+
+Scopes are stored independently as `global` or `regional:<u32>`. There is no Local scope.
+
+## Atomic commit
+
+`PlanetaryThermalIndexedDbStore.commit()` opens one read-write IndexedDB transaction spanning heads, journal and transaction identities. Within that transaction it:
+
+1. Reads the current head and checks the expected revision.
+2. Compares the stored opening snapshot with the caller's exact opening snapshot.
+3. Rejects a previously used transaction ID.
+4. Allocates the next monotonically increasing revision and per-scope journal sequence.
+5. Adds the journal entry and transaction identity, then advances the head.
+
+The browser commits all three writes together or none of them. A stale revision, mismatched opening snapshot or duplicate transaction ID returns `false`. Storage failures reject with `ThermalIndexedDbError`.
+
+A supplied AbortSignal aborts the IndexedDB transaction. The backend returns `false` for an interrupted commit; IndexedDB rolls back the head, journal and idempotency reservation together.
+
+## Bootstrap and recovery
+
+Call `initialize(scope, snapshot)` once for each scope to create revision 0 and its sequence-0 checkpoint. Existing scopes are not overwritten.
+
+`load(scope)` returns the head, checkpoint and ordered journal entries for that scope. The existing `recoverThermalPersistence()` validator remains responsible for validating the checkpoint-to-journal chain; this backend does not silently repair corrupt records.
+
+## Checkpoint compaction
+
+`checkpoint()` checks both expected revision and expected journal sequence in one read-write transaction. It writes the new checkpoint and deletes journal entries covered by that checkpoint atomically. A concurrent commit causes the checkpoint request to return `false`.
+
+## Boundaries
+
+- Browser IndexedDB is the durable store; it is subject to browser quota, eviction and user-cleared site data.
+- This backend is host-side only. Workers never receive the database handle.
+- Global and Regional records remain separate; cross-scope thermal boundary reconciliation is not implicit.
+- Offline catch-up, automatic schema migrations and cross-device synchronization are outside this backend.
+- Tests use Node's built-in IndexedDB implementation when available and skip only when the runtime does not expose it.

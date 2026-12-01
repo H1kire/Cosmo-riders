@@ -389,3 +389,52 @@ pub fn validate_water_mass_ledger(ledger: &WaterMassLedger) -> Vec<ValidationIss
     }
     out
 }
+
+
+#[cfg(test)]
+mod water_mass_ledger_tests {
+    use super::*;
+    use crate::planetary::model::WaterReservoirMasses;
+
+    fn ledger() -> WaterMassLedger {
+        WaterMassLedger {
+            accounted_at_game_micros: 42,
+            reservoirs: WaterReservoirMasses {
+                surface_liquid_kg: 1_000.0,
+                surface_ice_kg: 500.0,
+                subsurface_liquid_kg: 250.0,
+                subsurface_ice_kg: 125.0,
+                atmospheric_vapor_kg: 10.0,
+                atmospheric_condensate_kg: 5.0,
+            },
+        }
+    }
+
+    #[test]
+    fn accepts_valid_inventory_and_sums_absolute_mass() {
+        let value = ledger();
+        assert!(validate_water_mass_ledger(&value).is_empty());
+        assert_eq!(value.total_mass_kg(), Some(1_890.0));
+    }
+
+    #[test]
+    fn rejects_negative_non_finite_and_negative_time() {
+        let mut value = ledger();
+        value.accounted_at_game_micros = -1;
+        value.reservoirs.surface_ice_kg = -0.5;
+        value.reservoirs.atmospheric_vapor_kg = f64::NAN;
+        let issues = validate_water_mass_ledger(&value);
+        assert!(issues.iter().any(|x| x.code == ValidationCode::NegativeGameTime));
+        assert!(issues.iter().any(|x| x.code == ValidationCode::WaterMassNegative));
+        assert!(issues.iter().any(|x| x.code == ValidationCode::WaterMassNonFinite));
+    }
+
+    #[test]
+    fn rejects_total_mass_overflow() {
+        let mut value = ledger();
+        value.reservoirs.surface_liquid_kg = f64::MAX;
+        value.reservoirs.surface_ice_kg = f64::MAX;
+        let issues = validate_water_mass_ledger(&value);
+        assert!(issues.iter().any(|x| x.code == ValidationCode::WaterMassTotalOverflow));
+    }
+}

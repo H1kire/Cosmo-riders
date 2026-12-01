@@ -119,7 +119,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       }
       const key = scopeKey(scope);
       const checkpoint: StoredCheckpoint = {
-        scope, scopeKey: key, revision, snapshot, checkpointSequence: "0", createdAtUnixMs: this.now(),
+        scope, scopeKey: key, revision, snapshot, checkpointSequence: "0", createdAtUnixMs: this.now(), appliedEventIds: [],
       };
       const head: StoredHead = { scope, scopeKey: key, revision, snapshot, lastSequence: "0" };
       heads.add(head);
@@ -149,6 +149,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       checkpoint: checkpoint ? {
         scope: checkpoint.scope, revision: checkpoint.revision, snapshot: checkpoint.snapshot,
         checkpointSequence: checkpoint.checkpointSequence, createdAtUnixMs: checkpoint.createdAtUnixMs,
+        appliedEventIds: checkpoint.appliedEventIds ?? [],
       } : null,
       journal: (journal as StoredJournalEntry[]).map(({ scopeKey: _key, ...entry }) => entry),
     };
@@ -156,6 +157,10 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
 
   async commit(input: ThermalPersistenceCommit): Promise<boolean> {
     const key = scopeKey(input.scope);
+    const sourceEventIds = input.batch.sourceEventIds ?? [];
+    if (sourceEventIds.some(id => !id.trim()) || new Set(sourceEventIds).size !== sourceEventIds.length) {
+      throw new ThermalIndexedDbError("Invalid source event identity list", "invalidInput");
+    }
     if (!input.transactionId.trim() || !isDecimal(input.expectedRevision)
         || !sameScope(input.scope, input.opening.scope) || !sameScope(input.scope, input.candidate.scope)
         || !/^\d+$/.test(input.opening.accountedAtGameMicros)
@@ -167,24 +172,45 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     }
     if (input.signal?.aborted) return false;
 
-    const transaction = this.database.transaction([HEADS, JOURNAL, TRANSACTIONS], "readwrite");
+    const transaction = this.database.transaction([HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS], "readwrite");
     const abortTransaction = () => { try { transaction.abort(); } catch { /* already completed */ } };
     input.signal?.addEventListener("abort", abortTransaction, { once: true });
     const done = transactionDone(transaction);
     const heads = transaction.objectStore(HEADS);
     const journal = transaction.objectStore(JOURNAL);
+    const checkpoints = transaction.objectStore(CHECKPOINTS);
     const transactions = transaction.objectStore(TRANSACTIONS);
     let head: StoredHead | undefined;
     let duplicate: StoredTransaction | undefined;
     let headReady = false;
     let duplicateReady = false;
+    let checkpointReady = false;
+    let journalReady = false;
+    let checkpoint: StoredCheckpoint | undefined;
+    let priorJournal: StoredJournalEntry[] = [];
     let committed = false;
     let rejected = false;
 
     const finishReads = () => {
-      if (!headReady || !duplicateReady) return;
+      if (!headReady || !duplicateReady || !checkpointReady || !journalReady) return;
       if (!head || duplicate || head.revision !== input.expectedRevision
           || !sameSnapshot(head.snapshot, input.opening) || !isDecimal(head.lastSequence)) {
+        rejected = true;
+        try { transaction.abort(); } catch { /* already completed */ }
+        return;
+      }
+      const knownEventIds = new Set(checkpoint?.appliedEventIds ?? []);
+      for (const prior of priorJournal) {
+        for (const id of prior.appliedEventIds ?? prior.batch.sourceEventIds ?? []) {
+          if (knownEventIds.has(id)) {
+            rejected = true;
+            try { transaction.abort(); } catch { /* already completed */ }
+            return;
+          }
+          knownEventIds.add(id);
+        }
+      }
+      if (sourceEventIds.some(id => knownEventIds.has(id))) {
         rejected = true;
         try { transaction.abort(); } catch { /* already completed */ }
         return;
@@ -199,7 +225,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       const entry: StoredJournalEntry = {
         transactionId: input.transactionId, sequence, scope: input.scope, scopeKey: key,
         previousRevision: head.revision, nextRevision, batch: input.batch,
-        snapshot: input.candidate, committedAtUnixMs,
+        snapshot: input.candidate, committedAtUnixMs, appliedEventIds: sourceEventIds,
       };
       journal.add(entry);
       transactions.add({ transactionId: input.transactionId, scopeKey: key, sequence } satisfies StoredTransaction);
@@ -212,6 +238,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
 
     const headRequest = heads.get(key);
     const duplicateRequest = transactions.get(input.transactionId);
+    const checkpointRequest = checkpoints.get(key);
+    const journalRequest = journal.index("byScope").getAll(key);
     headRequest.onsuccess = () => {
       head = headRequest.result as StoredHead | undefined;
       headReady = true;
@@ -220,6 +248,16 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     duplicateRequest.onsuccess = () => {
       duplicate = duplicateRequest.result as StoredTransaction | undefined;
       duplicateReady = true;
+      finishReads();
+    };
+    checkpointRequest.onsuccess = () => {
+      checkpoint = checkpointRequest.result as StoredCheckpoint | undefined;
+      checkpointReady = true;
+      finishReads();
+    };
+    journalRequest.onsuccess = () => {
+      priorJournal = journalRequest.result as StoredJournalEntry[];
+      journalReady = true;
       finishReads();
     };
 
@@ -257,17 +295,34 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         transaction.abort();
         return;
       }
-      transaction.objectStore(CHECKPOINTS).put({
-        scope: head.scope, scopeKey: key, revision: head.revision, snapshot: head.snapshot,
-        checkpointSequence: head.lastSequence, createdAtUnixMs: input.createdAtUnixMs,
-      } satisfies StoredCheckpoint);
       const journal = transaction.objectStore(JOURNAL);
       const entriesRequest = journal.index("byScope").getAll(key);
       entriesRequest.onsuccess = () => {
-        for (const entry of entriesRequest.result as StoredJournalEntry[]) {
-          if (BigInt(entry.sequence) <= BigInt(head.lastSequence)) journal.delete([key, entry.sequence]);
-        }
-        checkpointed = true;
+        const existingCheckpoint = transaction.objectStore(CHECKPOINTS).get(key);
+        existingCheckpoint.onsuccess = () => {
+          const previous = existingCheckpoint.result as StoredCheckpoint | undefined;
+          const appliedIds = new Set(previous?.appliedEventIds ?? []);
+          for (const entry of entriesRequest.result as StoredJournalEntry[]) {
+            if (BigInt(entry.sequence) > BigInt(head.lastSequence)) continue;
+            for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) {
+              if (appliedIds.has(id)) {
+                stale = true;
+                transaction.abort();
+                return;
+              }
+              appliedIds.add(id);
+            }
+          }
+          transaction.objectStore(CHECKPOINTS).put({
+            scope: head.scope, scopeKey: key, revision: head.revision, snapshot: head.snapshot,
+            checkpointSequence: head.lastSequence, createdAtUnixMs: input.createdAtUnixMs,
+            appliedEventIds: [...appliedIds].sort(),
+          } satisfies StoredCheckpoint);
+          for (const entry of entriesRequest.result as StoredJournalEntry[]) {
+            if (BigInt(entry.sequence) <= BigInt(head.lastSequence)) journal.delete([key, entry.sequence]);
+          }
+          checkpointed = true;
+        };
       };
     };
     try {

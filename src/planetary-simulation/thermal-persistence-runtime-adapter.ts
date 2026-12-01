@@ -1,0 +1,105 @@
+import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
+import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
+import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
+import { recoverThermalPersistence } from "./thermal-recovery";
+import type { PlanetaryThermalPersistence } from "./thermal-runtime";
+
+export interface RecoveredThermalScope {
+  readonly snapshot: ThermalReservoirSnapshot;
+  readonly revision: string;
+  readonly lastSequence: string;
+  readonly replayedEntries: number;
+}
+
+export interface ThermalPersistenceRuntimeAdapterOptions {
+  /** Must produce a fresh, globally unique id for each attempted commit. */
+  readonly createTransactionId: () => string;
+  readonly now?: () => number;
+}
+
+function sameSnapshot(a: ThermalReservoirSnapshot, b: ThermalReservoirSnapshot): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function sameScope(a: ThermalScope, b: ThermalScope): boolean {
+  return a.kind === b.kind && (a.kind === "global"
+    || (b.kind === "regional" && a.regionId === b.regionId));
+}
+
+/**
+ * Bridges the host runtime to durable IndexedDB persistence. All reads are
+ * verified against the checkpoint+journal chain before becoming authoritative.
+ */
+export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryThermalPersistence {
+  constructor(
+    private readonly store: PlanetaryThermalPersistenceStore,
+    private readonly options: ThermalPersistenceRuntimeAdapterOptions,
+  ) {}
+
+  async initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean> {
+    const initialize = (this.store as PlanetaryThermalPersistenceStore & {
+      initialize?: (scope: ThermalScope, snapshot: ThermalReservoirSnapshot, revision?: string) => Promise<boolean>;
+    }).initialize;
+    if (!initialize) throw new Error("Persistence store does not support initialisation.");
+    return initialize.call(this.store, scope, snapshot, "0");
+  }
+
+  async loadRecovered(scope: ThermalScope): Promise<RecoveredThermalScope> {
+    const stored = await this.store.load(scope);
+    if (!stored.head || !stored.checkpoint) throw new Error("thermalPersistenceNotInitialized");
+    const recovered = recoverThermalPersistence(stored.checkpoint, stored.journal, scope);
+    if (!recovered.ok) throw new Error(`thermalPersistenceRecoveryFailed:${recovered.error}`);
+    if (!sameScope(stored.head.scope, scope)
+        || stored.head.revision !== recovered.head.revision
+        || !sameSnapshot(stored.head.snapshot, recovered.head.snapshot)) {
+      throw new Error("thermalPersistenceHeadDoesNotMatchJournal");
+    }
+    return {
+      snapshot: recovered.head.snapshot,
+      revision: recovered.head.revision,
+      lastSequence: recovered.lastSequence,
+      replayedEntries: recovered.replayedEntries,
+    };
+  }
+
+  async readRevision(scope: ThermalScope, opening: ThermalReservoirSnapshot): Promise<string | null> {
+    try {
+      const recovered = await this.loadRecovered(scope);
+      return sameSnapshot(recovered.snapshot, opening) ? recovered.revision : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async compareAndCommit(input: {
+    readonly scope: ThermalScope;
+    readonly expectedRevision: string;
+    readonly opening: ThermalReservoirSnapshot;
+    readonly candidate: ThermalReservoirSnapshot;
+    readonly batch: ThermalTransferBatch;
+    readonly signal?: AbortSignal;
+  }): Promise<boolean> {
+    if (input.signal?.aborted) return false;
+    const transactionId = this.options.createTransactionId();
+    if (!transactionId.trim()) throw new Error("thermalTransactionIdFactoryReturnedEmptyId");
+    return this.store.commit({
+      transactionId,
+      scope: input.scope,
+      expectedRevision: input.expectedRevision,
+      opening: input.opening,
+      candidate: input.candidate,
+      batch: input.batch,
+      signal: input.signal,
+    });
+  }
+
+  async createCheckpoint(scope: ThermalScope): Promise<boolean> {
+    const recovered = await this.loadRecovered(scope);
+    return this.store.checkpoint({
+      scope,
+      expectedRevision: recovered.revision,
+      expectedSequence: recovered.lastSequence,
+      createdAtUnixMs: this.options.now?.() ?? Date.now(),
+    });
+  }
+}

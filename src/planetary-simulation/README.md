@@ -9,6 +9,7 @@ Implemented layers:
 - bounded thermal Worker execution in Rust/WASM with revision/scope tagging and stale-result rejection;
 - one-tick thermal coordinator with candidate validation and transactional compare-and-swap adapter boundaries;
 - composed planetary thermal runtime wiring scheduler, bounded Rust/WASM Workers, Rust validation, and host-provided atomic persistence;
+- composed planetary thermal runtime wiring scheduler, bounded Rust/WASM Workers, Rust validation, and host-provided atomic persistence;
 - Rust/WASM thermal snapshot validation and atomic transfer execution bridges for Global and Regional reservoir state.
 
 Responsibilities reserved for later stages:

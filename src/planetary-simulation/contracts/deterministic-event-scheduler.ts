@@ -122,10 +122,11 @@ export function planDeterministicPlanetaryEvents(input: {
     ids.add(definition.eventTypeId);
   }
 
+  const importanceByType = new Map(definitions.map(definition => [definition.eventTypeId, definition.importance]));
   const cursorByType = new Map<string, bigint>();
   for (const cursor of input.cursors ?? []) {
     const next = decimal(cursor.nextBucketIndex);
-    if (!ids.has(cursor.eventTypeId) || next === null || cursorByType.has(cursor.eventTypeId)) {
+    if (importanceByType.get(cursor.eventTypeId) !== "significant" || next === null || cursorByType.has(cursor.eventTypeId)) {
       return { ok: false, error: "invalidCursor" };
     }
     cursorByType.set(cursor.eventTypeId, next);
@@ -186,7 +187,7 @@ export function planDeterministicPlanetaryEvents(input: {
   events.sort((a, b) => {
     const left = BigInt(a.occurredAtGameMicros), right = BigInt(b.occurredAtGameMicros);
     if (left !== right) return left < right ? -1 : 1;
-    const typeOrder = a.eventTypeId.localeCompare(b.eventTypeId);
+    const typeOrder = compareText(a.eventTypeId, b.eventTypeId);
     return typeOrder || compareText(a.eventId, b.eventId);
   });
   aggregates.sort((a, b) => a.eventTypeId.localeCompare(b.eventTypeId));

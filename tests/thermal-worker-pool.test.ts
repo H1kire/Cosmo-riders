@@ -68,3 +68,22 @@ test("thermal Worker pool is bounded and supersedes stale same-scope tasks safel
   pool.dispose();
   assert.equal(workers[0].terminated, true);
 });
+
+test("thermal Worker pool permits retrying the same revision after completion", async () => {
+  const workers: FakeWorker[] = [];
+  const pool = new ThermalWorkerPool({
+    concurrency: 1,
+    workerFactory: () => { const worker = new FakeWorker(); workers.push(worker); return worker; },
+  });
+  const first = pool.submit(input("12"));
+  await tick();
+  workers[0].respond(0);
+  await first;
+
+  const retry = pool.submit(input("12"));
+  await tick();
+  assert.equal(workers[0].requests.length, 2);
+  workers[0].respond(1);
+  await retry;
+  pool.dispose();
+});

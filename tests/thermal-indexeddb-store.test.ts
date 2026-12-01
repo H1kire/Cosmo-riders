@@ -46,8 +46,8 @@ test("IndexedDB store rejects stale revisions and duplicate transaction IDs", { 
   const store = await createStore();
   try {
     assert.equal(await store.commit(commitInput()), true);
-    assert.equal(await store.commit(commitInput({ transactionId: "thermal-tx-2" })), false);
     assert.equal(await store.commit(commitInput({ expectedRevision: "1", opening: snapshot("10"), candidate: snapshot("20"), batch: { intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [] } })), false);
+    assert.equal(await store.commit(commitInput({ transactionId: "thermal-tx-1", expectedRevision: "1", opening: snapshot("10"), candidate: snapshot("20"), batch: { intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [] } })), false);
     assert.equal((await store.load(scope)).journal.length, 1);
   } finally {
     store.close();

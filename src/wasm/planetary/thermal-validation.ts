@@ -2,18 +2,8 @@ import init, { validate_thermal_reservoir_snapshot_json } from "../pkg/cosmo_cor
 import type { ThermalReservoirSnapshot } from "../../planetary-simulation/contracts/thermal-reservoir";
 import type { ThermalScheduledJob } from "../../planetary-simulation/contracts/thermal-scheduler";
 
-export interface ThermalValidationIssue {
-  readonly path: string;
-  readonly code: string;
-  readonly message: string;
-}
-
-export class ThermalSnapshotValidationError extends Error {
-  constructor(readonly issues: readonly ThermalValidationIssue[]) {
-    super(issues.map(issue => issue.path + " [" + issue.code + "]: " + issue.message).join("\n"));
-    this.name = "ThermalSnapshotValidationError";
-  }
-}
+import { ThermalSnapshotValidationError, type ThermalValidationIssue } from "./thermal-validation-types";
+export { ThermalSnapshotValidationError } from "./thermal-validation-types";
 
 let wasmReady: Promise<void> | null = null;
 async function ensureThermalWasm(): Promise<void> {

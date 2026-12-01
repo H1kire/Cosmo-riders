@@ -193,7 +193,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
 
     const finishReads = () => {
       if (!headReady || !duplicateReady || !checkpointReady || !journalReady) return;
-      if (!head || duplicate || head.revision !== input.expectedRevision
+      if (!head || !checkpoint || duplicate || head.revision !== input.expectedRevision
           || !sameSnapshot(head.snapshot, input.opening) || !isDecimal(head.lastSequence)) {
         rejected = true;
         try { transaction.abort(); } catch { /* already completed */ }

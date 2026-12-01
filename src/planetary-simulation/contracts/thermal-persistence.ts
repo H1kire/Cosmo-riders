@@ -46,6 +46,7 @@ export interface ThermalPersistenceCommit {
  * checkpoint and prune journal entries covered by it.
  */
 export interface PlanetaryThermalPersistenceStore {
+  initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot, revision?: string): Promise<boolean>;
   load(scope: ThermalScope): Promise<{
     readonly head: ThermalPersistenceHead | null;
     readonly checkpoint: ThermalPersistenceCheckpoint | null;

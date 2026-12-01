@@ -17,6 +17,7 @@ test("significant events become deterministic thermal transfers with source iden
   const result = buildThermalEventExecutionPlan({
     intervalStartGameMicros: "100", intervalEndGameMicros: "200",
     events: [event("storm-b", "180"), event("storm-a", "120")],
+    nextEventCursors: [{ eventTypeId: "storm", nextBucketIndex: "3" }],
     alreadyAppliedEventIds: [], firstTransferSequence: "7",
     maxSourceEvents: 4, maxTransferEvents: 8,
     resolveEffects: () => [effect, { ...effect, energyJ: 5 }],
@@ -25,6 +26,7 @@ test("significant events become deterministic thermal transfers with source iden
   if (!result.ok) return;
   assert.deepEqual(result.plan.appliedSourceEventIds, ["storm-a", "storm-b"]);
   assert.deepEqual(result.plan.batch.sourceEventIds, ["storm-a", "storm-b"]);
+  assert.deepEqual(result.plan.batch.nextEventCursors, [{ eventTypeId: "storm", nextBucketIndex: "3" }]);
   assert.deepEqual(result.plan.batch.events.map(item => item.sequence), ["7", "8", "9", "10"]);
   assert.deepEqual(result.plan.batch.events.map(item => item.eventId), [
     "storm-a:0", "storm-a:1", "storm-b:0", "storm-b:1",

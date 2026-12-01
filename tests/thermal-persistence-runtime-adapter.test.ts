@@ -23,7 +23,7 @@ class MemoryStore implements PlanetaryThermalPersistenceStore {
   async initialize(target: ThermalScope, initial: ThermalReservoirSnapshot, revision = "0"): Promise<boolean> {
     if (this.head) return false;
     this.head = { scope: target, revision, snapshot: initial };
-    this.checkpointValue = { ...this.head, checkpointSequence: "0", createdAtUnixMs: 1 };
+    this.checkpointValue = { ...this.head, checkpointSequence: "0", createdAtUnixMs: 1, appliedEventIds: [] };
     return true;
   }
 
@@ -35,13 +35,19 @@ class MemoryStore implements PlanetaryThermalPersistenceStore {
     if (!this.head || input.expectedRevision !== this.head.revision
         || JSON.stringify(input.opening) !== JSON.stringify(this.head.snapshot)
         || this.journal.some(entry => entry.transactionId === input.transactionId)) return false;
+    const known = new Set(this.checkpointValue?.appliedEventIds ?? []);
+    for (const entry of this.journal) {
+      for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) known.add(id);
+    }
+    const sourceIds = input.batch.sourceEventIds ?? [];
+    if (sourceIds.some(id => known.has(id)) || new Set(sourceIds).size !== sourceIds.length) return false;
     const nextRevision = (BigInt(this.head.revision) + 1n).toString();
     const sequence = (BigInt(this.checkpointValue?.checkpointSequence ?? "0")
       + BigInt(this.journal.length) + 1n).toString();
     this.journal.push({
       transactionId: input.transactionId, sequence, scope: input.scope,
       previousRevision: this.head.revision, nextRevision, batch: input.batch,
-      snapshot: input.candidate, committedAtUnixMs: 2,
+      snapshot: input.candidate, committedAtUnixMs: 2, appliedEventIds: sourceIds,
     });
     this.head = { scope: input.scope, revision: nextRevision, snapshot: input.candidate };
     return true;
@@ -49,7 +55,13 @@ class MemoryStore implements PlanetaryThermalPersistenceStore {
 
   async checkpoint(input: { scope: ThermalScope; expectedRevision: string; expectedSequence: string; createdAtUnixMs: number }): Promise<boolean> {
     if (!this.head || this.head.revision !== input.expectedRevision) return false;
-    this.checkpointValue = { ...this.head, checkpointSequence: input.expectedSequence, createdAtUnixMs: input.createdAtUnixMs };
+    const applied = new Set(this.checkpointValue?.appliedEventIds ?? []);
+    for (const entry of this.journal) {
+      if (BigInt(entry.sequence) <= BigInt(input.expectedSequence)) {
+        for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) applied.add(id);
+      }
+    }
+    this.checkpointValue = { ...this.head, checkpointSequence: input.expectedSequence, createdAtUnixMs: input.createdAtUnixMs, appliedEventIds: [...applied].sort() };
     this.journal = this.journal.filter(entry => BigInt(entry.sequence) > BigInt(input.expectedSequence));
     return true;
   }
@@ -63,6 +75,7 @@ test("runtime persistence adapter initializes and validates checkpoint-journal r
   const recovered = await adapter.loadRecovered(scope);
   assert.equal(recovered.lastSequence, "0");
   assert.equal(recovered.replayedEntries, 0);
+  assert.deepEqual(recovered.appliedEventIds, []);
 });
 
 test("adapter commits batch with snapshot and returns recovered authoritative head", async () => {
@@ -129,4 +142,28 @@ test("composed thermal runtime persists a validated tick through the IndexedDB a
   assert.equal(recovered.revision, "1");
   assert.equal(recovered.snapshot.accountedAtGameMicros, "10");
   runtime.dispose();
+});
+
+
+test("adapter restores source event identities and preserves them through checkpoint compaction", async () => {
+  const store = new MemoryStore();
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, { createTransactionId: () => "event-tx" });
+  await adapter.initialize(scope, snapshot("0"));
+  const eventBatch = {
+    intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [],
+    sourceEventIds: ["volcanic-event-7"],
+  };
+  assert.equal(await adapter.compareAndCommit({
+    scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("10"), batch: eventBatch,
+  }), true);
+  assert.deepEqual((await adapter.loadRecovered(scope)).appliedEventIds, ["volcanic-event-7"]);
+  assert.equal(await adapter.createCheckpoint(scope), true);
+  assert.deepEqual((await adapter.loadRecovered(scope)).appliedEventIds, ["volcanic-event-7"]);
+  assert.equal(await adapter.compareAndCommit({
+    scope, expectedRevision: "1", opening: snapshot("10"), candidate: snapshot("20"),
+    batch: {
+      intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [],
+      sourceEventIds: ["volcanic-event-7"],
+    },
+  }), false);
 });

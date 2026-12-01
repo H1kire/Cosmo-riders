@@ -10,7 +10,6 @@ import type {
 } from "./contracts/physical-event-model";
 import type { ThermalScope, ThermalReservoirSnapshot } from "./contracts/thermal-reservoir";
 import type { ThermalScheduledJob } from "./contracts/thermal-scheduler";
-import type { PlanetaryThermalEventModel } from "./thermal-runtime";
 
 const U64_MAX = 18_446_744_073_709_551_615n;
 const DECIMAL = /^-?(0|[1-9][0-9]*)$/;
@@ -246,7 +245,7 @@ export function createPhysicalEventModelProvider(
 ): (
   job: ThermalScheduledJob,
   opening: ThermalReservoirSnapshot,
-) => PlanetaryThermalEventModel {
+) => ResolvedPhysicalEventModel {
   return (job, opening) => {
     const result = registry.resolveForScope(job.scope, selectionsForScope(job, opening));
     if (!result.ok) {

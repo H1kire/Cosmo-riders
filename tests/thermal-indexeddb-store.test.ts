@@ -2,11 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PlanetaryThermalIndexedDbStore } from "../src/planetary-simulation/thermal-indexeddb-store.ts";
 import type { ThermalPersistenceCommit } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+import type { ThermalTransferEvent } from "../src/planetary-simulation/contracts/thermal-transfer.ts";
 
 const available = typeof globalThis.indexedDB !== "undefined";
 let databaseCounter = 0;
 const scope = { kind: "global" } as const;
 const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+const transfer = (eventId: string): ThermalTransferEvent => ({
+  eventId, sequence: "1", occurredAtGameMicros: "5", process: "other",
+  sourceReservoirId: "surface", destinationReservoirId: "atmosphere", energyJ: 1,
+});
 function commitInput(overrides: Partial<ThermalPersistenceCommit> = {}): ThermalPersistenceCommit {
   return {
     transactionId: "thermal-tx-1",

@@ -314,7 +314,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    const basalt=1-smooth(.62,.84,fbm([d[0]*15,d[1]*15,d[2]*15],seed+2347,4));
    const polar=smooth(.78,.97,Math.abs(d[1]))*clamp((190-p.temperatureK)/90);
    const hematite=clamp(p.ironFraction*.72+dust*.28);
-   height+=(dust-.5)*.018+basalt*generatorParams.crustalComplexity*.012;
+   height+=(dust-.5)*.018+basalt*tectonic*.012;
    color=[.19+hematite*.31+dust*.08,.075+hematite*.12+dust*.035,.035+hematite*.045+dust*.02];
    color=[color[0]+polar*.48,color[1]+polar*.48,color[2]+polar*.46];
    material=polar>.35?15:basalt>.72?19:14;rough=.86;break;

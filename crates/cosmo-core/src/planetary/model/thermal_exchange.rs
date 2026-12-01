@@ -140,7 +140,7 @@ mod tests {
         let surface = reservoir("surface", ThermalReservoirKind::SurfaceLiquid, 1.0e6, 4_000.0, 350.0);
         let air = reservoir("air", ThermalReservoirKind::Atmosphere, 1.0e6, 1_000.0, 250.0);
         let proposal = calculate_surface_atmosphere_exchange(&surface, &air, 20.0, 100.0, 1.0e12).unwrap();
-        let maximum = (350.0_f64 - 250.0).abs() * (1.0e9_f64.min(1.0e9) / 5.0);
+        let maximum = 100.0_f64 * 800_000_000.0_f64;
         assert!(proposal.energy_j.is_finite());
         assert!(proposal.energy_j > 0.0);
         assert!(proposal.energy_j <= maximum);

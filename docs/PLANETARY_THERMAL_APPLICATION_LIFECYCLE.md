@@ -125,3 +125,21 @@ The host must use the recovered `appliedEventIds` and `eventCursors` when buildi
 ### Idempotency ledger retention
 
 The current applied-event identity ledger is intentionally conservative: it retains significant source-event IDs across checkpoints so a replay of an older event is still rejected. Its storage size therefore grows with the number of significant events. IndexedDB commit checks the checkpoint ledger plus retained journal entries before accepting new IDs; checkpointing reduces journal scan work but does not yet compact the identity set. A future bounded compaction policy may replace old IDs with validated per-stream high-water cursors only after the scheduler guarantees that earlier buckets can never be reintroduced. Until then, do not discard applied IDs merely to reduce storage.
+
+
+## Thermal event runtime integration
+
+`createPlanetaryThermalRuntime` now accepts an optional `eventModelForScope` provider. When configured, every scheduled Global/Regional job performs the following inside the coordinator's existing prepare/execute/validate/commit transaction:
+
+1. Prepare the host's ordinary thermal transfer batch.
+2. Load and verify the authoritative recovered scope, including applied source-event IDs and the last committed event cursors.
+3. Require the recovered snapshot to match the exact opening snapshot being processed.
+4. Ask the host for the planet seed, event definitions, bounded scheduling/execution budgets, and a pure deterministic `resolveEffects` model.
+5. Run `planDeterministicPlanetaryEvents` over the exact job interval using recovered cursors.
+6. Convert significant events to thermal transfers with `buildThermalEventExecutionPlan`, skipping IDs already in the durable ledger.
+7. Merge those transfers and the complete next cursor set into the same batch sent to the Rust/WASM Worker.
+8. The existing Rust/WASM execution, Rust candidate validation, and IndexedDB compare-and-commit persist the candidate, event identities and cursor advancement together.
+
+The event provider is opt-in and must be supplied by the host. It must provide physically justified definitions and deterministic effects; the runtime does not invent event rates, reservoir mappings, energy magnitudes, or coefficients. A missing durable recovery API is a hard rejection when event integration is enabled. A changed opening snapshot is also rejected rather than scheduling from stale cursors.
+
+Only significant events are currently executable. Background aggregates remain analytical summaries and are not silently converted into physical transfers. The event planner's per-definition and execution budgets bound work. Global and Regional scopes use their own recovered cursors and applied-event ledgers; there is no Local scope.

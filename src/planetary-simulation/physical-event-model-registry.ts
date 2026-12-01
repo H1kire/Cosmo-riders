@@ -6,6 +6,7 @@ import type {
   PhysicalEventModelSelection,
   PhysicalEventParameterDefinition,
   PhysicalEventParameterValue,
+  PhysicalEventModelSelection,
   ResolvedPhysicalEventModel,
 } from "./contracts/physical-event-model";
 import type { ThermalScope, ThermalReservoirSnapshot } from "./contracts/thermal-reservoir";
@@ -50,7 +51,8 @@ function validateParameterDefinition(definition: PhysicalEventParameterDefinitio
       && (definition.minimum === undefined || Number.isFinite(definition.minimum))
       && (definition.maximum === undefined || Number.isFinite(definition.maximum))
       && (definition.minimum === undefined || definition.maximum === undefined
-        || definition.minimum <= definition.maximum);
+        || definition.minimum <= definition.maximum)
+      && definition.allowedValues === undefined;
   }
   if (definition.minimum !== undefined || definition.maximum !== undefined) return false;
   if (definition.type === "enum") {

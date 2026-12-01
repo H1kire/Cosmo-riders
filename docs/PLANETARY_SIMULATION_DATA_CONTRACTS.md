@@ -5,20 +5,21 @@ Status: contract baseline, schema version 1. This defines data shapes only; nume
 ## 1. Contract principles
 
 - Rust owns authoritative numerical planetary state.
-- TypeScript mirrors the serialized contract and coordinates its transport; it must not independently calculate authoritative values.
+- TypeScript mirrors the serialized contract and coordinates transport; it must not independently calculate authoritative values.
 - Serialized object fields use camelCase. Enum values use kebab-case.
 - Physical quantities use SI units unless the field name explicitly states otherwise.
 - Missing/not-applicable physical quantities are represented as `null`, not fabricated zeroes.
 - Simulation time is integer game-time microseconds, never wall-clock time.
+- Potentially large 64-bit integers (seeds, revisions, event cursors and game-time microseconds) cross the JSON boundary as decimal strings to avoid JavaScript precision loss.
 - Snapshot and model versions are explicit.
 - Region IDs identify simulation domains and are independent of geodesic render tiles, Quadtree nodes and LOD.
 - There are exactly two environmental scales: Global and Regional. No Local state exists in these contracts.
 
 ## 2. Planet definition
 
-`PlanetDefinition` contains stable inputs for initialization: body identity, deterministic seed, mass, mean radius, surface gravity, signed rotation period, axial tilt, mean stellar irradiance, geothermal heat flux and an environment profile.
+`PlanetDefinition` contains stable inputs for initialization: body identity, deterministic 64-bit seed, mass, mean radius, surface gravity, signed rotation period, axial tilt, mean stellar irradiance, geothermal heat flux and an environment profile.
 
-A negative rotation period represents retrograde rotation. Zero is invalid. `PlanetClass` currently distinguishes rocky, gas giant, ice giant and dwarf planet. The profile records whether the body has an atmosphere and whether solid-surface liquid or ice reservoirs apply. Region partitioning is versioned independently of render geometry.
+The seed is serialized as an unsigned decimal string. A negative rotation period represents retrograde rotation; zero is invalid. `PlanetClass` currently distinguishes rocky, gas giant, ice giant and dwarf planet. The profile records whether the body has an atmosphere and whether solid-surface liquid or ice reservoirs apply. Region partitioning is versioned independently of render geometry.
 
 ## 3. Global state
 
@@ -55,9 +56,9 @@ A snapshot is a consistent publication unit. Consumers must not combine a Global
 
 These rules are a specification at this stage; executable validators are not included yet.
 
-## 7. Numeric transport note
+## 7. JSON numeric precision
 
-JavaScript numbers exactly represent integers only up to 2^53 - 1. The current game-time microsecond field is therefore transported as a number only while it remains within that safe-integer range. Before the simulation can exceed that horizon, the transport contract must migrate this field to a decimal string or a split integer representation, with an explicit schema-version change. Rust remains the authoritative integer owner.
+JavaScript numbers cannot exactly represent every 64-bit integer. Therefore all 64-bit integer fields are serialized as decimal strings, while Rust stores and computes them as integer types. TypeScript treats these values as opaque decimal strings and must not convert them to `number` for arithmetic. Conversion to `BigInt` is allowed only in code paths that explicitly need integer operations and do not pass BigInt directly to JSON serialization.
 
 ## 8. Deliberately excluded data
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::RegionId;
+use super::{decimal_string::{i64_string, u64_string}, RegionId};
 
 /// Increment when the serialized snapshot contract changes incompatibly.
 pub const PLANETARY_STATE_SCHEMA_VERSION: u32 = 1;
@@ -25,6 +25,7 @@ pub struct GlobalState {
 #[serde(rename_all = "camelCase")]
 pub struct RegionalState {
     pub region_id: RegionId,
+    #[serde(with = "i64_string")]
     pub updated_at_game_micros: i64,
     pub mean_environment_temperature_k: f64,
     pub cloud_cover_fraction: f64,
@@ -32,7 +33,8 @@ pub struct RegionalState {
     pub surface_water_fraction: Option<f64>,
     pub surface_ice_fraction: Option<f64>,
     pub erosion_rate_m_per_year: Option<f64>,
-    /// Monotonic deterministic event cursor for this region.
+    /// Monotonic deterministic event cursor, serialized as a decimal string.
+    #[serde(with = "u64_string")]
     pub event_sequence: u64,
 }
 
@@ -43,8 +45,10 @@ pub struct PlanetarySnapshot {
     pub schema_version: u32,
     pub model_version: u32,
     pub body_id: String,
+    #[serde(with = "u64_string")]
     pub revision: u64,
     /// Integer microseconds on the game's simulation clock, not wall-clock time.
+    #[serde(with = "i64_string")]
     pub simulation_time_game_micros: i64,
     pub global: GlobalState,
     pub regions: Vec<RegionalState>,

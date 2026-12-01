@@ -12,7 +12,8 @@ export interface PlanetEnvironmentProfile {
 
 export interface PlanetDefinition {
   readonly bodyId: string;
-  readonly seed: number;
+  /** Unsigned 64-bit seed as a decimal string to preserve exactness in JS. */
+  readonly seed: string;
   readonly massKg: number;
   readonly meanRadiusM: number;
   readonly surfaceGravityMS2: number;

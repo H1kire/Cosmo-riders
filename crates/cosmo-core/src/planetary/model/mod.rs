@@ -1,5 +1,6 @@
 //! Canonical data contracts for planetary simulation.
 
+pub mod decimal_string;
 pub mod environment_profile;
 pub mod planet_definition;
 pub mod planet_state;

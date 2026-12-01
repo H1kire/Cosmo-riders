@@ -16,9 +16,10 @@ export interface PlanetarySnapshot {
   readonly schemaVersion: number;
   readonly modelVersion: number;
   readonly bodyId: string;
-  readonly revision: number;
-  /** Integer microseconds on the game simulation clock, not wall-clock time. */
-  readonly simulationTimeGameMicros: number;
+  /** Unsigned 64-bit revision as a decimal string. */
+  readonly revision: string;
+  /** Signed integer game-time microseconds as a decimal string. */
+  readonly simulationTimeGameMicros: string;
   readonly global: GlobalState;
   readonly regions: readonly RegionalState[];
 }

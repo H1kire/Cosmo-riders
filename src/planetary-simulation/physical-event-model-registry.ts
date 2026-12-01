@@ -6,7 +6,6 @@ import type {
   PhysicalEventModelSelection,
   PhysicalEventParameterDefinition,
   PhysicalEventParameterValue,
-  PhysicalEventModelSelection,
   ResolvedPhysicalEventModel,
 } from "./contracts/physical-event-model";
 import type { ThermalScope, ThermalReservoirSnapshot } from "./contracts/thermal-reservoir";
@@ -243,7 +242,7 @@ export function createPhysicalEventModelProvider(
   selectionsForScope: (
     job: ThermalScheduledJob,
     opening: ThermalReservoirSnapshot,
-  ) => readonly import("./contracts/physical-event-model").PhysicalEventModelSelection[],
+  ) => readonly PhysicalEventModelSelection[],
 ): (
   job: ThermalScheduledJob,
   opening: ThermalReservoirSnapshot,

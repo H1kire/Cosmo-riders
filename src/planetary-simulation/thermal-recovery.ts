@@ -1,3 +1,4 @@
+import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry, ThermalPersistenceHead } from "./contracts/thermal-persistence";
 
@@ -12,7 +13,8 @@ export type ThermalRecoveryError =
   | "revisionChainMismatch"
   | "snapshotTimeRegression"
   | "snapshotTimeMismatch"
-  | "duplicateAppliedEvent";
+  | "duplicateAppliedEvent"
+  | "invalidEventCursor";
 
 export interface ThermalRecoveryResult {
   readonly ok: true;
@@ -20,6 +22,7 @@ export interface ThermalRecoveryResult {
   readonly replayedEntries: number;
   readonly lastSequence: string;
   readonly appliedEventIds: readonly string[];
+  readonly eventCursors: readonly PlanetaryEventCursor[];
 }
 
 function sameScope(a: ThermalScope, b: ThermalScope): boolean {
@@ -30,6 +33,15 @@ function sameScope(a: ThermalScope, b: ThermalScope): boolean {
 function decimal(value: string): bigint | null {
   if (!/^(0|[1-9][0-9]*)$/.test(value)) return null;
   try { return BigInt(value); } catch { return null; }
+}
+
+function validateEventCursors(cursors: readonly PlanetaryEventCursor[]): boolean {
+  const ids = new Set<string>();
+  for (const cursor of cursors) {
+    if (!cursor.eventTypeId.trim() || decimal(cursor.nextBucketIndex) === null || ids.has(cursor.eventTypeId)) return false;
+    ids.add(cursor.eventTypeId);
+  }
+  return true;
 }
 
 /**
@@ -48,11 +60,13 @@ export function recoverThermalPersistence(
       || !Number.isFinite(checkpoint.createdAtUnixMs) || checkpoint.createdAtUnixMs < 0
       || !sameScope(checkpoint.scope, expectedScope)
       || !sameScope(checkpoint.snapshot.scope, expectedScope)
-      || !/^\d+$/.test(checkpoint.snapshot.accountedAtGameMicros)) {
+      || !/^\d+$/.test(checkpoint.snapshot.accountedAtGameMicros)
+      || !validateEventCursors(checkpoint.eventCursors ?? [])) {
     return { ok: false, error: "invalidCheckpoint" };
   }
 
   const appliedEventIds = new Set<string>();
+  let eventCursors = [...(checkpoint.eventCursors ?? [])];
   for (const id of checkpoint.appliedEventIds ?? []) {
     if (!id.trim() || appliedEventIds.has(id)) return { ok: false, error: "duplicateAppliedEvent", detail: id };
     appliedEventIds.add(id);
@@ -82,6 +96,10 @@ export function recoverThermalPersistence(
     if (sequenceIds.has(entry.sequence)) return { ok: false, error: "duplicateSequence", detail: entry.sequence };
     transactionIds.add(entry.transactionId);
     sequenceIds.add(entry.sequence);
+    if (entry.batch.nextEventCursors !== undefined) {
+      if (!validateEventCursors(entry.batch.nextEventCursors)) return { ok: false, error: "invalidEventCursor", detail: entry.transactionId };
+      eventCursors = [...entry.batch.nextEventCursors];
+    }
     for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) {
       if (!id.trim() || appliedEventIds.has(id)) return { ok: false, error: "duplicateAppliedEvent", detail: id };
       appliedEventIds.add(id);
@@ -121,5 +139,6 @@ export function recoverThermalPersistence(
     replayedEntries: entries.length,
     lastSequence: sequence.toString(),
     appliedEventIds: [...appliedEventIds].sort(),
+    eventCursors: [...eventCursors].sort((a, b) => a.eventTypeId < b.eventTypeId ? -1 : a.eventTypeId > b.eventTypeId ? 1 : 0),
   };
 }

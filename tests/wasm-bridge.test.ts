@@ -56,7 +56,7 @@ test('Rust/WASM surface pages match the retained TypeScript reference channels',
  const europa=catalog.find(body=>body.id==='europa');
  assert.ok(europa,'Europa must be present in the simulation catalogue');
  const namedIds=['mercury','venus','earth','mars','io','europa','ganymede','callisto','titan','enceladus','iapetus','miranda','triton'];
- const bodies=namedIds.map(id=>{
+ const bodies:Array<{id:string;[key:string]:unknown}>=namedIds.map(id=>{
   const body=catalog.find(candidate=>candidate.id===id);
   assert.ok(body,id+' must be present for named geology parity');
   return {...body,surfaceSeed:id==='earth'?101:body.surfaceSeed??77};

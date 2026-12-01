@@ -1,0 +1,201 @@
+import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
+import type { RecoveredThermalScope } from "./thermal-persistence-runtime-adapter";
+import type { PlanetaryThermalPersistenceRuntimeAdapter } from "./thermal-persistence-runtime-adapter";
+import type { PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
+
+export interface ThermalApplicationPersistence {
+  initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean>;
+  loadRecovered(scope: ThermalScope): Promise<RecoveredThermalScope>;
+  close(): void;
+}
+
+export interface ThermalApplicationRuntime {
+  tick(input: PlanetaryThermalTickInput): ReturnType<PlanetaryThermalRuntime["tick"]>;
+  dispose(): void;
+}
+
+export interface PlanetaryThermalApplicationLifecycleOptions {
+  readonly openPersistence: (bodyId: string) => Promise<ThermalApplicationPersistence>;
+  readonly createRuntime: (persistence: ThermalApplicationPersistence) => ThermalApplicationRuntime;
+  readonly createInitialSnapshot: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>;
+}
+
+export interface PlanetaryThermalActivation {
+  readonly bodyId: string;
+  readonly activeRegionIds: readonly number[];
+}
+
+function scopeKey(scope: ThermalScope): string {
+  return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
+}
+
+function validateBodyId(bodyId: string): void {
+  if (!bodyId.trim()) throw new Error("thermalBodyIdRequired");
+}
+
+function validateRegionIds(ids: readonly number[]): void {
+  if (new Set(ids).size !== ids.length
+      || ids.some(id => !Number.isSafeInteger(id) || id < 0 || id > 0xffff_ffff)) {
+    throw new Error("thermalActiveRegionIdsInvalid");
+  }
+}
+
+/**
+ * Owns one live thermal session per planet. Regional state is loaded lazily
+ * when it becomes active; deactivation aborts in-flight work and releases
+ * both the bounded Worker runtime and the host persistence connection.
+ */
+export class PlanetaryThermalApplicationLifecycle {
+  private readonly sessions = new Map<string, PlanetaryThermalApplicationSession>();
+  private disposed = false;
+
+  constructor(private readonly options: PlanetaryThermalApplicationLifecycleOptions) {}
+
+  async activate(input: PlanetaryThermalActivation): Promise<PlanetaryThermalApplicationSession> {
+    if (this.disposed) throw new Error("thermalApplicationLifecycleDisposed");
+    validateBodyId(input.bodyId);
+    validateRegionIds(input.activeRegionIds);
+    if (this.sessions.has(input.bodyId)) throw new Error("thermalRuntimeAlreadyActiveForPlanet");
+
+    const persistence = await this.options.openPersistence(input.bodyId);
+    let runtime: ThermalApplicationRuntime | null = null;
+    try {
+      const global = await this.loadOrInitialize(persistence, { kind: "global" });
+      const regions = new Map<number, ThermalReservoirSnapshot>();
+      for (const id of input.activeRegionIds) {
+        regions.set(id, await this.loadOrInitialize(persistence, { kind: "regional", regionId: id }));
+      }
+      runtime = this.options.createRuntime(persistence);
+      const session = new PlanetaryThermalApplicationSession(
+        input.bodyId, persistence, runtime, global, regions,
+        (scope) => this.loadOrInitialize(persistence, scope),
+        () => this.sessions.delete(input.bodyId),
+      );
+      this.sessions.set(input.bodyId, session);
+      return session;
+    } catch (error) {
+      runtime?.dispose();
+      persistence.close();
+      throw error;
+    }
+  }
+
+  async deactivate(bodyId: string): Promise<boolean> {
+    const session = this.sessions.get(bodyId);
+    if (!session) return false;
+    await session.close();
+    return true;
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    await Promise.all([...this.sessions.values()].map(session => session.close()));
+  }
+
+  get activePlanetIds(): readonly string[] {
+    return [...this.sessions.keys()].sort();
+  }
+
+  private async loadOrInitialize(
+    persistence: ThermalApplicationPersistence,
+    scope: ThermalScope,
+  ): Promise<ThermalReservoirSnapshot> {
+    try {
+      return (await persistence.loadRecovered(scope)).snapshot;
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "thermalPersistenceNotInitialized") throw error;
+      const initial = await this.options.createInitialSnapshot(scope);
+      if (!sameScope(initial.scope, scope)) throw new Error("thermalInitialSnapshotScopeMismatch");
+      if (!await persistence.initialize(scope, initial)) {
+        // Another tab may have initialized the scope after our first read.
+        return (await persistence.loadRecovered(scope)).snapshot;
+      }
+      return (await persistence.loadRecovered(scope)).snapshot;
+    }
+  }
+}
+
+function sameScope(a: ThermalScope, b: ThermalScope): boolean {
+  return a.kind === b.kind && (a.kind === "global"
+    || (b.kind === "regional" && a.regionId === b.regionId));
+}
+
+export class PlanetaryThermalApplicationSession {
+  private closed = false;
+  private ticking = false;
+  private activeAbort: AbortController | null = null;
+  private regionCursor: number | null = null;
+
+  constructor(
+    readonly bodyId: string,
+    private readonly persistence: ThermalApplicationPersistence,
+    private readonly runtime: ThermalApplicationRuntime,
+    private globalSnapshot: ThermalReservoirSnapshot,
+    private readonly regionalSnapshots: Map<number, ThermalReservoirSnapshot>,
+    private readonly loadRegion: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>,
+    private readonly onClose: () => void,
+  ) {}
+
+  async tick(input: {
+    readonly activeRegionIds: readonly number[];
+    readonly targetGameMicros: string;
+    readonly signal?: AbortSignal;
+  }): ReturnType<PlanetaryThermalRuntime["tick"]> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (this.ticking) throw new Error("thermalTickAlreadyRunning");
+    validateRegionIds(input.activeRegionIds);
+    this.ticking = true;
+    const controller = new AbortController();
+    this.activeAbort = controller;
+    const abort = () => controller.abort();
+    input.signal?.addEventListener("abort", abort, { once: true });
+    if (input.signal?.aborted) controller.abort();
+
+    try {
+      for (const id of input.activeRegionIds) {
+        if (!this.regionalSnapshots.has(id)) {
+          const snapshot = await this.loadRegion({ kind: "regional", regionId: id });
+          this.regionalSnapshots.set(id, snapshot);
+        }
+      }
+      if (controller.signal.aborted) throw new DOMException("Thermal tick aborted.", "AbortError");
+      const result = await this.runtime.tick({
+        global: this.globalSnapshot,
+        regional: [...this.regionalSnapshots.values()].sort((a, b) =>
+          (a.scope.kind === "regional" ? a.scope.regionId : -1)
+          - (b.scope.kind === "regional" ? b.scope.regionId : -1)),
+        activeRegionIds: input.activeRegionIds,
+        targetGameMicros: input.targetGameMicros,
+        previousRegionCursor: this.regionCursor,
+        signal: controller.signal,
+      });
+      if (result.ok) {
+        this.regionCursor = result.value.plan.nextRegionCursor;
+        for (const item of result.value.results) {
+          if (item.status !== "committed") continue;
+          if (item.snapshot.scope.kind === "global") this.globalSnapshot = item.snapshot;
+          else this.regionalSnapshots.set(item.snapshot.scope.regionId, item.snapshot);
+        }
+      }
+      return result;
+    } finally {
+      input.signal?.removeEventListener("abort", abort);
+      if (this.activeAbort === controller) this.activeAbort = null;
+      this.ticking = false;
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.activeAbort?.abort();
+    this.runtime.dispose();
+    this.persistence.close();
+    this.onClose();
+  }
+
+  get isClosed(): boolean { return this.closed; }
+  get loadedRegionalIds(): readonly number[] { return [...this.regionalSnapshots.keys()].sort((a, b) => a - b); }
+  get currentGlobalSnapshot(): ThermalReservoirSnapshot { return this.globalSnapshot; }
+}

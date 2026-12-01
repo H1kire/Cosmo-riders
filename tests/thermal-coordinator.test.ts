@@ -66,3 +66,24 @@ test("coordinator refuses persistence when authoritative revision compare-and-sw
   assert.equal(result.value.results[0].status, "rejected");
   assert.match(result.value.results[0].status === "rejected" ? result.value.results[0].reason : "", /authoritativeRevisionChanged/);
 });
+
+test("coordinator rejects an opening snapshot that is no longer authoritative", async () => {
+  const global = snapshot("global", "0");
+  let submitted = false;
+  const coordinator = new PlanetaryThermalCoordinator(policy, {
+    executor: { async submit() { submitted = true; return global; } },
+    async readRevision() { return null; },
+    async prepareBatch(job) { return { intervalStartGameMicros: job.intervalStartGameMicros, intervalEndGameMicros: job.intervalEndGameMicros, events: [] }; },
+    async validateCandidate() {},
+    async compareAndCommit() { return true; },
+  });
+  const result = await coordinator.run({
+    global, regional: [], activeRegionIds: [], targetGameMicros: "10",
+    previousRegionCursor: null,
+  });
+  assert.equal(submitted, false);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.value.results[0].status, "rejected");
+  assert.match(result.value.results[0].status === "rejected" ? result.value.results[0].reason : "", /openingSnapshotStale/);
+});

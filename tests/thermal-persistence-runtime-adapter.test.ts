@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PlanetaryThermalPersistenceRuntimeAdapter } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
+import type {
+  PlanetaryThermalPersistenceStore,
+  ThermalPersistenceCheckpoint,
+  ThermalPersistenceCommit,
+  ThermalPersistenceHead,
+  ThermalPersistenceJournalEntry,
+} from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
+
+const scope: ThermalScope = { kind: "global" };
+const snapshot = (time: string): ThermalReservoirSnapshot => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+const batch = (start: string, end: string) => ({ intervalStartGameMicros: start, intervalEndGameMicros: end, events: [] });
+
+class MemoryStore implements PlanetaryThermalPersistenceStore {
+  head: ThermalPersistenceHead | null = null;
+  checkpointValue: ThermalPersistenceCheckpoint | null = null;
+  journal: ThermalPersistenceJournalEntry[] = [];
+
+  async initialize(target: ThermalScope, initial: ThermalReservoirSnapshot, revision = "0"): Promise<boolean> {
+    if (this.head) return false;
+    this.head = { scope: target, revision, snapshot: initial };
+    this.checkpointValue = { ...this.head, checkpointSequence: "0", createdAtUnixMs: 1 };
+    return true;
+  }
+
+  async load() {
+    return { head: this.head, checkpoint: this.checkpointValue, journal: [...this.journal] };
+  }
+
+  async commit(input: ThermalPersistenceCommit): Promise<boolean> {
+    if (!this.head || input.expectedRevision !== this.head.revision
+        || JSON.stringify(input.opening) !== JSON.stringify(this.head.snapshot)
+        || this.journal.some(entry => entry.transactionId === input.transactionId)) return false;
+    const nextRevision = (BigInt(this.head.revision) + 1n).toString();
+    const sequence = (BigInt(this.checkpointValue?.checkpointSequence ?? "0")
+      + BigInt(this.journal.length) + 1n).toString();
+    this.journal.push({
+      transactionId: input.transactionId, sequence, scope: input.scope,
+      previousRevision: this.head.revision, nextRevision, batch: input.batch,
+      snapshot: input.candidate, committedAtUnixMs: 2,
+    });
+    this.head = { scope: input.scope, revision: nextRevision, snapshot: input.candidate };
+    return true;
+  }
+
+  async checkpoint(input: { scope: ThermalScope; expectedRevision: string; expectedSequence: string; createdAtUnixMs: number }): Promise<boolean> {
+    if (!this.head || this.head.revision !== input.expectedRevision) return false;
+    this.checkpointValue = { ...this.head, checkpointSequence: input.expectedSequence, createdAtUnixMs: input.createdAtUnixMs };
+    this.journal = this.journal.filter(entry => BigInt(entry.sequence) > BigInt(input.expectedSequence));
+    return true;
+  }
+}
+
+test("runtime persistence adapter initializes and validates checkpoint-journal recovery", async () => {
+  const store = new MemoryStore();
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, { createTransactionId: () => "tx-1", now: () => 99 });
+  assert.equal(await adapter.initialize(scope, snapshot("0")), true);
+  assert.equal(await adapter.readRevision(scope, snapshot("0")), "0");
+  const recovered = await adapter.loadRecovered(scope);
+  assert.equal(recovered.lastSequence, "0");
+  assert.equal(recovered.replayedEntries, 0);
+});
+
+test("adapter commits batch with snapshot and returns recovered authoritative head", async () => {
+  const store = new MemoryStore();
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, { createTransactionId: () => "tx-2" });
+  await adapter.initialize(scope, snapshot("0"));
+  assert.equal(await adapter.compareAndCommit({
+    scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("10"), batch: batch("0", "10"),
+  }), true);
+  const recovered = await adapter.loadRecovered(scope);
+  assert.equal(recovered.revision, "1");
+  assert.equal(recovered.snapshot.accountedAtGameMicros, "10");
+  assert.equal(recovered.lastSequence, "1");
+  assert.equal(recovered.replayedEntries, 1);
+});
+
+test("adapter rejects stale opening and does not publish corrupted head", async () => {
+  const store = new MemoryStore();
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, { createTransactionId: () => "tx-3" });
+  await adapter.initialize(scope, snapshot("0"));
+  assert.equal(await adapter.readRevision(scope, snapshot("5")), null);
+  store.head = { scope, revision: "8", snapshot: snapshot("8") };
+  await assert.rejects(() => adapter.loadRecovered(scope), /doesNotMatchJournal/);
+});
+
+test("adapter checkpoints recovered revision and sequence", async () => {
+  const store = new MemoryStore();
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, { createTransactionId: () => "tx-4", now: () => 123 });
+  await adapter.initialize(scope, snapshot("0"));
+  await adapter.compareAndCommit({
+    scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("10"), batch: batch("0", "10"),
+  });
+  assert.equal(await adapter.createCheckpoint(scope), true);
+  const loaded = await store.load(scope);
+  assert.equal(loaded.checkpoint?.revision, "1");
+  assert.equal(loaded.checkpoint?.checkpointSequence, "1");
+  assert.equal(loaded.journal.length, 0);
+});

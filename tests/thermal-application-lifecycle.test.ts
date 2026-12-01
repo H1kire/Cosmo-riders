@@ -27,7 +27,7 @@ class FakePersistence implements ThermalApplicationPersistence {
   async loadRecovered(scope: ThermalScope): Promise<RecoveredThermalScope> {
     const value = this.values.get(this.key(scope));
     if (!value) throw new Error("thermalPersistenceNotInitialized");
-    return { snapshot: value, revision: "0", lastSequence: "0", replayedEntries: 0 };
+    return { snapshot: value, revision: "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: [] };
   }
   close(): void { this.closed++; }
 }

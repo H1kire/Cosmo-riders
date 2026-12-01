@@ -1,6 +1,7 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
 import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
+import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
 
@@ -11,7 +12,7 @@ export interface RecoveredThermalScope {
   readonly replayedEntries: number;
 }
 
-export interface ThermalPersistenceRuntimeAdapterOptions {
+export interface ThermalPersistenceRuntimeAdapterOptions extends ThermalIndexedDbOptions {
   /** Must produce a fresh, globally unique id for each attempted commit. */
   readonly createTransactionId: () => string;
   readonly now?: () => number;
@@ -31,6 +32,11 @@ function sameScope(a: ThermalScope, b: ThermalScope): boolean {
  * verified against the checkpoint+journal chain before becoming authoritative.
  */
 export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryThermalPersistence {
+  static async open(options: ThermalPersistenceRuntimeAdapterOptions): Promise<PlanetaryThermalPersistenceRuntimeAdapter> {
+    const store = await PlanetaryThermalIndexedDbStore.open(options);
+    return new PlanetaryThermalPersistenceRuntimeAdapter(store, options);
+  }
+
   constructor(
     private readonly store: PlanetaryThermalPersistenceStore,
     private readonly options: ThermalPersistenceRuntimeAdapterOptions,
@@ -87,6 +93,11 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       batch: input.batch,
       signal: input.signal,
     });
+  }
+
+  close(): void {
+    const closeable = this.store as PlanetaryThermalPersistenceStore & { close?: () => void };
+    closeable.close?.();
   }
 
   async createCheckpoint(scope: ThermalScope): Promise<boolean> {

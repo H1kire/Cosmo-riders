@@ -169,7 +169,10 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       throw new ThermalIndexedDbError("Invalid thermal commit input", "invalidInput");
     }
 
+    if (input.signal?.aborted) return false;
     const transaction = this.database.transaction([HEADS, JOURNAL, TRANSACTIONS], "readwrite");
+    const abortTransaction = () => { try { transaction.abort(); } catch { /* already completed */ } };
+    input.signal?.addEventListener("abort", abortTransaction, { once: true });
     const done = transactionDone(transaction);
     const heads = transaction.objectStore(HEADS);
     const journal = transaction.objectStore(JOURNAL);
@@ -209,8 +212,11 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     } catch (error) {
       try { transaction.abort(); } catch { /* transaction already completed */ }
       await done.catch(() => undefined);
+      if (input.signal?.aborted) return false;
       if (error instanceof ThermalIndexedDbError) throw error;
       throw new ThermalIndexedDbError(String(error), "transactionFailed");
+    } finally {
+      input.signal?.removeEventListener("abort", abortTransaction);
     }
   }
 

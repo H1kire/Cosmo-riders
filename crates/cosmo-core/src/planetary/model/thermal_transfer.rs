@@ -14,7 +14,9 @@ pub enum ThermalTransferProcess {
 #[serde(rename_all = "camelCase")]
 pub struct ThermalTransferEvent {
     pub event_id: String,
+    #[serde(with = "super::decimal_string::u64_string")]
     pub sequence: u64,
+    #[serde(with = "super::decimal_string::i64_string")]
     pub occurred_at_game_micros: i64,
     pub process: ThermalTransferProcess,
     pub source_reservoir_id: String,
@@ -25,7 +27,9 @@ pub struct ThermalTransferEvent {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThermalTransferBatch {
+    #[serde(with = "super::decimal_string::i64_string")]
     pub interval_start_game_micros: i64,
+    #[serde(with = "super::decimal_string::i64_string")]
     pub interval_end_game_micros: i64,
     pub events: Vec<ThermalTransferEvent>,
 }

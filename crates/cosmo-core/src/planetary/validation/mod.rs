@@ -1,6 +1,6 @@
 //! Pure, non-mutating validation for planetary definitions and snapshots.
 use std::collections::HashSet;
-use super::model::{GlobalState, PlanetClass, PlanetDefinition, PlanetarySnapshot, RegionalState, WaterMassLedger, PLANETARY_STATE_SCHEMA_VERSION};
+use super::model::{GlobalState, PlanetClass, PlanetDefinition, PlanetarySnapshot, RegionalState, WaterMassLedger, WaterReservoir, WaterTransferBatch, WaterTransferKind, PLANETARY_STATE_SCHEMA_VERSION};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValidationCode {
@@ -10,7 +10,7 @@ pub enum ValidationCode {
     UnsupportedSchemaVersion, UnsupportedModelVersion,
     WaterIceCoverageExceeded, RevisionNotIncreasing, SimulationTimeRegression,
     ModelVersionChanged, SchemaVersionChanged, EventSequenceRegression,
-    RegionalTimeRegression, WaterMassNonFinite, WaterMassNegative, WaterMassTotalOverflow,
+    RegionalTimeRegression, WaterMassNonFinite, WaterMassNegative, WaterMassTotalOverflow, TransferIntervalInvalid, TransferTimestampOutOfRange, TransferEventIdInvalid, DuplicateTransferEventId, TransferSequenceNotIncreasing, TransferMassInvalid, TransferSameReservoir, TransferBoundaryDirectionInvalid, TransferSourceInsufficient, TransferReplayOverflow, TransferClosingInventoryMismatch,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -437,4 +437,155 @@ mod water_mass_ledger_tests {
         let issues = validate_water_mass_ledger(&value);
         assert!(issues.iter().any(|x| x.code == ValidationCode::WaterMassTotalOverflow));
     }
+}
+
+
+fn transfer_reservoir_index(reservoir: WaterReservoir) -> Option<usize> {
+    match reservoir {
+        WaterReservoir::SurfaceLiquid => Some(0),
+        WaterReservoir::SurfaceIce => Some(1),
+        WaterReservoir::SubsurfaceLiquid => Some(2),
+        WaterReservoir::SubsurfaceIce => Some(3),
+        WaterReservoir::AtmosphericVapor => Some(4),
+        WaterReservoir::AtmosphericCondensate => Some(5),
+        WaterReservoir::ExternalBoundary => None,
+    }
+}
+
+fn ledger_masses(ledger: &WaterMassLedger) -> [f64; 6] {
+    [
+        ledger.reservoirs.surface_liquid_kg,
+        ledger.reservoirs.surface_ice_kg,
+        ledger.reservoirs.subsurface_liquid_kg,
+        ledger.reservoirs.subsurface_ice_kg,
+        ledger.reservoirs.atmospheric_vapor_kg,
+        ledger.reservoirs.atmospheric_condensate_kg,
+    ]
+}
+
+/// Validate and replay a complete body-wide water transfer interval.
+///
+/// The function is non-mutating. It checks journal ordering, boundary
+/// semantics, source availability, and whether replay reaches the closing
+/// inventory. Floating-point comparison uses relative tolerance 1e-9 with
+/// a 1 kg absolute scale floor.
+pub fn validate_water_transfer_batch(
+    opening: &WaterMassLedger,
+    closing: &WaterMassLedger,
+    batch: &WaterTransferBatch,
+) -> Vec<ValidationIssue> {
+    let mut out = validate_water_mass_ledger(opening);
+    out.extend(validate_water_mass_ledger(closing));
+
+    if batch.interval_start_game_micros < 0
+        || batch.interval_end_game_micros < batch.interval_start_game_micros
+    {
+        out.push(issue(
+            "interval",
+            ValidationCode::TransferIntervalInvalid,
+            "Transfer interval must be non-negative and end at or after its start.",
+        ));
+    }
+    if opening.accounted_at_game_micros != batch.interval_start_game_micros {
+        out.push(issue(
+            "opening.accountedAtGameMicros",
+            ValidationCode::TransferIntervalInvalid,
+            "Opening inventory time must equal the transfer interval start.",
+        ));
+    }
+    if closing.accounted_at_game_micros != batch.interval_end_game_micros {
+        out.push(issue(
+            "closing.accountedAtGameMicros",
+            ValidationCode::TransferIntervalInvalid,
+            "Closing inventory time must equal the transfer interval end.",
+        ));
+    }
+
+    let mut seen_ids = HashSet::new();
+    let mut previous_sequence: Option<u64> = None;
+    let mut replay = ledger_masses(opening);
+    let mut replay_possible = validate_water_mass_ledger(opening).is_empty();
+    let mut replay_safe = true;
+
+    for (index, event) in batch.events.iter().enumerate() {
+        let prefix = format!("events[{index}]");
+        if event.event_id.trim().is_empty() {
+            out.push(issue(format!("{prefix}.eventId"), ValidationCode::TransferEventIdInvalid, "Event ID must not be empty."));
+        } else if !seen_ids.insert(event.event_id.as_str()) {
+            out.push(issue(format!("{prefix}.eventId"), ValidationCode::DuplicateTransferEventId, "Event ID must be unique within the batch."));
+        }
+
+        if let Some(previous) = previous_sequence {
+            if event.sequence <= previous {
+                out.push(issue(format!("{prefix}.sequence"), ValidationCode::TransferSequenceNotIncreasing, "Transfer sequence must strictly increase."));
+            }
+        }
+        previous_sequence = Some(event.sequence);
+
+        if event.occurred_at_game_micros < batch.interval_start_game_micros
+            || event.occurred_at_game_micros > batch.interval_end_game_micros
+            || event.occurred_at_game_micros < 0
+        {
+            out.push(issue(format!("{prefix}.occurredAtGameMicros"), ValidationCode::TransferTimestampOutOfRange, "Event time must lie inside the non-negative batch interval."));
+        }
+
+        if !event.mass_kg.is_finite() || event.mass_kg <= 0.0 {
+            out.push(issue(format!("{prefix}.massKg"), ValidationCode::TransferMassInvalid, "Transfer mass must be finite and strictly positive."));
+            replay_possible = false;
+            continue;
+        }
+        if event.source == event.destination {
+            out.push(issue(format!("{prefix}.destination"), ValidationCode::TransferSameReservoir, "Transfer source and destination must differ."));
+            replay_possible = false;
+            continue;
+        }
+
+        let boundary_direction_valid = match event.kind {
+            WaterTransferKind::ExternalInput => event.source == WaterReservoir::ExternalBoundary && event.destination != WaterReservoir::ExternalBoundary,
+            WaterTransferKind::ExternalOutput => event.destination == WaterReservoir::ExternalBoundary && event.source != WaterReservoir::ExternalBoundary,
+            _ => event.source != WaterReservoir::ExternalBoundary && event.destination != WaterReservoir::ExternalBoundary,
+        };
+        if !boundary_direction_valid {
+            out.push(issue(format!("{prefix}.source"), ValidationCode::TransferBoundaryDirectionInvalid, "External boundary transfers must use ExternalInput or ExternalOutput with the matching direction."));
+            replay_possible = false;
+            continue;
+        }
+
+        if !replay_possible {
+            continue;
+        }
+
+        if let Some(source_index) = transfer_reservoir_index(event.source) {
+            if replay[source_index] < event.mass_kg {
+                out.push(issue(format!("{prefix}.massKg"), ValidationCode::TransferSourceInsufficient, "Transfer withdraws more mass than the source reservoir contains."));
+                replay_safe = false;
+                continue;
+            }
+            replay[source_index] -= event.mass_kg;
+        }
+        if let Some(destination_index) = transfer_reservoir_index(event.destination) {
+            replay[destination_index] += event.mass_kg;
+            if !replay[destination_index].is_finite() {
+                out.push(issue(format!("{prefix}.massKg"), ValidationCode::TransferReplayOverflow, "Transfer causes a reservoir mass overflow."));
+                replay_safe = false;
+            }
+        }
+    }
+
+    if replay_possible && replay_safe && validate_water_mass_ledger(closing).is_empty() {
+        let expected = ledger_masses(closing);
+        let matches = replay.iter().zip(expected.iter()).all(|(actual, target)| {
+            let tolerance = 1.0_f64.max(actual.abs()).max(target.abs()) * 1.0e-9;
+            (actual - target).abs() <= tolerance
+        });
+        if !matches {
+            out.push(issue(
+                "closing.reservoirs",
+                ValidationCode::TransferClosingInventoryMismatch,
+                "Replaying the transfer journal does not reproduce the closing inventory.",
+            ));
+        }
+    }
+
+    out
 }

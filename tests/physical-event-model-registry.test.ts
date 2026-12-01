@@ -170,3 +170,24 @@ test("registry snapshots validated descriptors, parameters and budgets", () => {
     occurredAtGameMicros: "1", bucketIndex: "0", importance: "significant",
   })[0].energyJ, 12.5);
 });
+
+
+test("registry rejects invalid model versions and unresolved event parameters", () => {
+  const registry = new PlanetaryPhysicalEventModelRegistry("1", budget);
+  const invalidVersion = registration({
+    descriptor: { ...registration().descriptor, version: "latest" },
+  });
+  assert.deepEqual(registry.register(invalidVersion), { ok: false, error: "invalidModelVersion" });
+  const unknownEventParameter = registration({
+    descriptor: {
+      ...registration().descriptor,
+      events: [{
+        ...registration().descriptor.events[0],
+        parameterKeys: ["not-registered"],
+      }],
+    },
+  });
+  assert.deepEqual(registry.register(unknownEventParameter), { ok: false, error: "unknownEventParameter" });
+  const missingResolver = registration({ resolveEffects: undefined as unknown as PhysicalEventModelRegistration["resolveEffects"] });
+  assert.deepEqual(registry.register(missingResolver), { ok: false, error: "invalidModelImplementation" });
+});

@@ -1,4 +1,4 @@
-import type { ScheduledPlanetaryEvent } from "./contracts/deterministic-event-scheduler";
+import type { PlanetaryEventCursor, ScheduledPlanetaryEvent } from "./contracts/deterministic-event-scheduler";
 import type { ThermalTransferBatch, ThermalTransferEvent, ThermalTransferProcess } from "./contracts/thermal-transfer";
 
 export interface ThermalEventEffect {
@@ -12,6 +12,8 @@ export interface ThermalEventExecutionInput {
   readonly intervalStartGameMicros: string;
   readonly intervalEndGameMicros: string;
   readonly events: readonly ScheduledPlanetaryEvent[];
+  /** Full cursor set returned by the matching event scheduling plan. */
+  readonly nextEventCursors?: readonly PlanetaryEventCursor[];
   readonly alreadyAppliedEventIds: readonly string[];
   readonly firstTransferSequence: string;
   readonly maxSourceEvents: number;
@@ -137,6 +139,7 @@ export function buildThermalEventExecutionPlan(
         intervalEndGameMicros: input.intervalEndGameMicros,
         events: transfers,
         sourceEventIds: sourceIds,
+        ...(input.nextEventCursors ? { nextEventCursors: input.nextEventCursors } : {}),
       },
       appliedSourceEventIds: sourceIds,
       skippedAlreadyAppliedEventIds: skipped,

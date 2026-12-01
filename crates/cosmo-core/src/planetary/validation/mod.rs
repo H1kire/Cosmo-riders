@@ -1,6 +1,7 @@
 //! Pure, non-mutating validation for planetary definitions and snapshots.
 
 pub mod energy;
+pub mod thermal;
 use std::collections::HashSet;
 use super::model::{GlobalState, PlanetClass, PlanetDefinition, PlanetarySnapshot, RegionalState, WaterMassLedger, WaterReservoir, WaterTransferBatch, WaterTransferKind, PLANETARY_STATE_SCHEMA_VERSION};
 

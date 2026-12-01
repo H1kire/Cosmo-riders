@@ -13,12 +13,13 @@ Implemented layers:
 - browser IndexedDB persistence with per-scope heads, atomic head+journal+idempotency commits, abort rollback and checkpoint compaction;
 - runtime persistence adapter that verifies checkpoint+journal recovery before exposing revisions, forwards transfer batches into atomic CAS commits, and supports recovered-state loading and checkpoint creation;
 - application lifecycle manager with per-planet IndexedDB isolation, one live runtime per planet, Global startup recovery, lazy Regional loading, tick snapshot refresh, and orderly Worker/connection shutdown;
+- bounded, resumable offline thermal catch-up on activation, with per-step validation and transactional commits, max-step/event/reservoir budgets, and wall-clock pause limits;
 - Rust/WASM thermal snapshot validation and atomic transfer execution bridges for Global and Regional reservoir state.
 
 Responsibilities reserved for later stages:
 - concrete thermal forcing and exchange-proposal generation;
 - complete planetary snapshot and transition validation through WASM;
-- offline catch-up orchestration and automatic IndexedDB schema migration policy;
+- automatic IndexedDB schema migration policy;
 - bounded offline catch-up orchestration and automatic IndexedDB schema migration policy;
 - full planetary environment simulation loop and Global/Regional reconciliation.
 

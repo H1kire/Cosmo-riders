@@ -28,7 +28,8 @@ export interface ThermalCoordinatorAdapters {
     candidate: ThermalReservoirSnapshot,
     job: ThermalScheduledJob,
   ): Promise<void>;
-  readRevision(scope: ThermalScope): Promise<string>;
+  /** Return the revision only if opening is still the exact authoritative snapshot; otherwise return null. */
+  readRevision(scope: ThermalScope, opening: ThermalReservoirSnapshot): Promise<string | null>;
   compareAndCommit(input: {
     readonly scope: ThermalScope;
     readonly expectedRevision: string;
@@ -38,7 +39,7 @@ export interface ThermalCoordinatorAdapters {
 }
 
 export type ThermalCoordinatorJobResult =
-  | { readonly scopeKey: string; readonly status: "committed"; readonly revision: string; readonly snapshot: ThermalReservoirSnapshot }
+  | { readonly scopeKey: string; readonly status: "committed"; readonly expectedRevision: string; readonly snapshot: ThermalReservoirSnapshot }
   | { readonly scopeKey: string; readonly status: "rejected"; readonly reason: string };
 
 export interface ThermalCoordinatorResult {
@@ -91,7 +92,8 @@ export class PlanetaryThermalCoordinator {
       if (!opening) return { scopeKey, status: "rejected" as const, reason: "missingScheduledSnapshot" };
       try {
         if (input.signal?.aborted) throw new DOMException("Thermal coordinator aborted.", "AbortError");
-        const revision = await this.adapters.readRevision(job.scope);
+        const revision = await this.adapters.readRevision(job.scope, opening);
+        if (revision === null) throw new Error("openingSnapshotStale");
         if (!/^(0|[1-9][0-9]*)$/.test(revision)) throw new Error("invalidRevision");
         const batch = await this.adapters.prepareBatch(job, opening, input.signal);
         if (batch.intervalStartGameMicros !== job.intervalStartGameMicros
@@ -110,7 +112,7 @@ export class PlanetaryThermalCoordinator {
           scope: job.scope, expectedRevision: revision, opening, candidate,
         });
         if (!committed) throw new Error("authoritativeRevisionChanged");
-        return { scopeKey, status: "committed" as const, revision, snapshot: candidate };
+        return { scopeKey, status: "committed" as const, expectedRevision: revision, snapshot: candidate };
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") throw error;
         return {

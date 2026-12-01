@@ -1,5 +1,6 @@
 import init, { apply_thermal_transfer_batch_json } from "../wasm/pkg/cosmo_core.js";
 import { thermalScopeKey, type ThermalWorkerExecuteRequest, type ThermalWorkerResponse } from "./thermal-worker-protocol";
+import type { ThermalReservoirSnapshot } from "./contracts/thermal-reservoir";
 
 const scope = self as unknown as {
   onmessage: ((event: MessageEvent<ThermalWorkerExecuteRequest>) => void) | null;
@@ -53,7 +54,7 @@ scope.onmessage = async (event: MessageEvent<ThermalWorkerExecuteRequest>) => {
         || !("scope" in snapshot) || !("reservoirs" in snapshot)) {
       throw new Error("Rust thermal executor returned a malformed snapshot.");
     }
-    scope.postMessage({ type: "result", ...base, snapshot: snapshot as ThermalWorkerResponse extends infer _T ? import("./contracts/thermal-reservoir").ThermalReservoirSnapshot : never });
+    scope.postMessage({ type: "result", ...base, snapshot: snapshot as ThermalReservoirSnapshot });
   } catch (error) {
     scope.postMessage({ type: "error", ...base, error: error instanceof Error ? error.message : String(error) });
   }

@@ -87,6 +87,7 @@ function validateRegistration(registration: PhysicalEventModelRegistration): Phy
     if (!validateParameter(parameter, value)) return "invalidParameterValue";
   }
 
+  if (descriptor.events.length === 0) return "invalidEventDefinition";
   const eventIds = new Set<string>();
   for (const event of descriptor.events) {
     if (!event.eventTypeId.trim() || !UNSIGNED_DECIMAL.test(event.cadenceGameMicros)
@@ -147,7 +148,6 @@ export class PlanetaryPhysicalEventModelRegistry {
     }
     if (selections.length === 0) return { ok: false, error: "modelNotFound" };
 
-    const selected: PhysicalEventModelRegistration[] = [];
     const selectedKeys = new Set<string>();
     const definitions = [];
     const handlers = new Map<string, {
@@ -156,6 +156,10 @@ export class PlanetaryPhysicalEventModelRegistry {
     }>();
     for (const selection of selections) {
       const key = `${selection.modelId}@${selection.version}`;
+      if (selection.scope.kind !== scope.kind
+          || (scope.kind === "regional" && selection.scope.kind === "regional" && selection.scope.regionId !== scope.regionId)) {
+        return { ok: false, error: "invalidScope", detail: key };
+      }
       if (selectedKeys.has(key)) return { ok: false, error: "duplicateModelVersion", detail: key };
       selectedKeys.add(key);
       const registration = this.registrations.get(key);
@@ -163,7 +167,6 @@ export class PlanetaryPhysicalEventModelRegistry {
       if (!supportsScope(scope, registration.descriptor.supportedScopes)) {
         return { ok: false, error: "scopeNotSupported", detail: key };
       }
-      selected.push(registration);
       for (const event of registration.descriptor.events) {
         if (!event.supportedScopes.includes(scope.kind)) continue;
         if (handlers.has(event.eventTypeId)) return { ok: false, error: "duplicateEventType", detail: event.eventTypeId };

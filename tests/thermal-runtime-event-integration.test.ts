@@ -83,11 +83,14 @@ test("runtime schedules, executes and commits significant events with their curs
     assert.equal(result.ok, true);
     assert.equal(committed.length, 1);
     const batch = committed[0];
+    assert.ok(batch);
     assert.equal(batch.events.length, 1);
     assert.equal(batch.sourceEventIds?.length, 1);
     assert.deepEqual(batch.nextEventCursors, [{ eventTypeId: "test-storm", nextBucketIndex: "2" }]);
-    assert.match(batch.events[0].eventId, /^pe-[0-9a-f]{16}:0$/);
-    assert.equal(batch.events[0].energyJ, 12);
+    const transfer = batch.events[0];
+    assert.ok(transfer);
+    assert.match(transfer.eventId, /^pe-[0-9a-f]{16}:0$/);
+    assert.equal(transfer.energyJ, 12);
   } finally {
     runtime.dispose();
   }

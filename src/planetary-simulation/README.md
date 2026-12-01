@@ -7,11 +7,12 @@ Implemented layers:
 - deterministic Global/Regional thermal scheduling;
 - bounded atomic thermal batch integration;
 - bounded thermal Worker execution with revision/scope tagging and stale-result rejection;
-- one-tick thermal coordinator with candidate validation and transactional compare-and-swap adapter boundaries.
+- one-tick thermal coordinator with candidate validation and transactional compare-and-swap adapter boundaries;
+- Rust/WASM thermal snapshot validation bridge for Global and Regional reservoir state.
 
 Responsibilities reserved for later stages:
 - concrete thermal forcing and exchange-proposal generation;
-- Rust/WASM thermal validation adapter;
+- complete planetary snapshot and transition validation through WASM;
 - concrete persistent storage implementation and offline catch-up orchestration;
 - full planetary environment simulation loop and Global/Regional reconciliation.
 
@@ -20,5 +21,5 @@ Rules:
 - inactive regions are not continuously simulated;
 - Workers never persist state directly;
 - every commit must atomically compare the revision associated with its exact opening snapshot;
-- rendering, mesh/LOD, texture pages and GPU caches are derived presentation data, not authoritative planetary state;
-- do not duplicate planetary physics in TypeScript when a Rust/WASM implementation becomes available.
+- Rust validation is authoritative; TypeScript only transports contracts and formats diagnostics;
+- rendering, mesh/LOD, texture pages and GPU caches are derived presentation data, not authoritative planetary state.

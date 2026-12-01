@@ -126,3 +126,24 @@ test("recovery rejects malformed or duplicate event cursors", () => {
   const result = recoverThermalPersistence(checkpoint, [duplicate], scope);
   assert.deepEqual(result, { ok: false, error: "invalidEventCursor", detail: "tx-13" });
 });
+
+
+test("recovery applies cursor snapshots in journal sequence order", () => {
+  const first = entry({
+    batch: {
+      intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [],
+      nextEventCursors: [{ eventTypeId: "storm", nextBucketIndex: "5" }],
+    },
+  });
+  const second = entry({
+    transactionId: "tx-14", sequence: "14", previousRevision: "5", nextRevision: "6",
+    batch: {
+      intervalStartGameMicros: "150", intervalEndGameMicros: "200", events: [],
+      nextEventCursors: [{ eventTypeId: "storm", nextBucketIndex: "9" }],
+    },
+    snapshot: snap("200"),
+  });
+  const result = recoverThermalPersistence(checkpoint, [second, first], scope);
+  assert.equal(result.ok, true);
+  if (result.ok) assert.deepEqual(result.eventCursors, [{ eventTypeId: "storm", nextBucketIndex: "9" }]);
+});

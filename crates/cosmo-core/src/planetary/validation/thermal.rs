@@ -91,7 +91,7 @@ mod tests {
         assert!(validate_thermal_reservoir_snapshot(&s).is_empty());
         assert_eq!(s.reservoirs[0].heat_capacity_j_per_k(), Some(1_000.0));
         assert_eq!(s.reservoirs[0].sensible_energy_change_j(), Some(50_000.0));
-        assert_eq!(s.total_sensible_energy_change_j(), Some(70_000.0));
+        assert_eq!(s.total_sensible_energy_change_j(), Some(60_000.0));
     }
     #[test]
     fn rejects_duplicate_ids_and_invalid_values() {

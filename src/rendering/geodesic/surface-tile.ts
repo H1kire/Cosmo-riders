@@ -377,7 +377,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   case 'miranda':{
    const corona=smooth(.55,.82,fbm([d[0]*5,d[1]*5,d[2]*5],seed+2441,4));
    const chevron=1-Math.abs(fbm([d[0]*22,d[1]*22,d[2]*22],seed+2447,4)-.5)*2;
-   height+=corona*.065+chevron*generatorParams.crustalComplexity*.025;
+   height+=corona*.065+chevron*tectonic*.025;
    color=[.42+corona*.24,.44+corona*.25,.49+corona*.27];
    material=corona>.62?16:4;rough=.48;break;
   }

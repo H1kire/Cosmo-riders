@@ -139,7 +139,8 @@ test('active WebGPU backend culls scene geometry and reserves shared geodesic pa
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts',import.meta.url),'utf8');
  assert.ok(source.includes('const visibleBodies = orderedBodies.filter(body =>'));
- assert.ok(source.includes('isRenderSphereVisible(body.position, modelRadius(body.model), frame)'));
+ assert.ok(source.includes('projectedRadiusPixels(body)>=5'));
+ assert.ok(source.includes('isRenderSphereVisible(body.position,modelRadius(body.model),frame)'));
  assert.ok(source.includes('bodyRadius * shellScale, frame'));
  assert.ok(source.includes('isRenderSphereVisible(ringCenter, modelRadius(ringDraw.model), frame)'));
  assert.ok(source.includes('function modelRadius(model: ArrayLike<number>)'));

@@ -299,7 +299,16 @@ fn height_limits(p:&SurfaceProfile)->(f64,f64){
  }
 }
 fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
- let latitude=d.y;let seed=p.seed as u32;let flow=fbm(Vec3::new(d.x*5.0,d.y*17.0,d.z*5.0),seed.wrapping_add(301),5);
+ let latitude=d.y;let seed=p.seed as u32;
+ if p.body_id.to_lowercase()=="sun"{
+  let granulation=fbm(Vec3::new(d.x*92.0,d.y*92.0,d.z*92.0),seed.wrapping_add(701),3);
+  let cell_detail=fbm(Vec3::new(d.x*218.0,d.y*218.0,d.z*218.0),seed.wrapping_add(733),2);
+  let plume=fbm(Vec3::new(d.x*13.0,d.y*13.0,d.z*13.0),seed.wrapping_add(761),4);
+  let brightness=clamp(0.58+granulation*0.34+cell_detail*0.08+plume*0.05,0.0,1.0);
+  let color=[brightness,clamp(brightness*(0.72+granulation*0.12),0.0,1.0),clamp(brightness*(0.36+cell_detail*0.12),0.0,1.0)];
+  return Sample{color,height:(granulation-0.5)*0.012+(cell_detail-0.5)*0.003,rough:clamp(0.22+cell_detail*0.28,0.0,1.0),material:18};
+ }
+ let flow=fbm(Vec3::new(d.x*5.0,d.y*17.0,d.z*5.0),seed.wrapping_add(301),5);
  let cloud=fbm(Vec3::new(d.x*19.0,d.y*39.0,d.z*19.0),seed.wrapping_add(331),4);
  let vortex=fbm(Vec3::new(d.x*8.0+flow,d.y*5.0,d.z*8.0-flow),seed.wrapping_add(367),5);
  let jet=((latitude*(if p.kind=="gas-giant"{38.0}else{25.0})+flow*0.13)*std::f64::consts::TAU).sin();
@@ -317,8 +326,11 @@ fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
  atmospheric[0]=atmospheric[0]*(1.0-composition_blue*0.18)+composition_haze*0.035;
  atmospheric[1]=atmospheric[1]*(1.0-composition_haze*0.08)+composition_blue*0.045;
  atmospheric[2]=atmospheric[2]*(1.0-composition_blue*0.12)+composition_blue*0.075;
- atmospheric=enrich_palette(atmospheric,d,p,10);
- Sample{color:atmospheric,height:0.0,rough,material:10}
+ let cloud_top=(bands-0.5)*0.01+(storm-0.35)*0.02+(flow-0.5)*0.004;
+ let storm_roughness=clamp(rough+storm*0.18-cloud*0.12,0.0,1.0);
+ let material=if storm>0.42{12}else if bands>0.5{11}else{10};
+ atmospheric=enrich_palette(atmospheric,d,p,material);
+ Sample{color:atmospheric,height:cloud_top,rough:storm_roughness,material}
 }
 fn sample_global_field(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  if p.kind=="gas-giant"||p.kind=="ice-giant"{atmosphere(d,p)}else{geology(d,p,plate_set)}
@@ -435,14 +447,15 @@ mod tests {
   assert!(a.roughness.iter().all(|value|*value<=255));
  }
  #[test]
- fn gas_giant_palette_variation_keeps_surface_displacement_disabled(){
+ fn gas_giant_cloud_top_fields_populate_height_roughness_and_material_channels(){
   let mut giant=earth();giant.body_id="uranus".into();giant.kind="ice-giant".into();giant.temperature_k=76.0;giant.volatile_fraction=0.62;
   let tile=generate_tile(2,"",16,1,&giant).unwrap();
-  assert!(tile.height.iter().all(|height|height.abs()<1e-6));
-  assert!(tile.material.iter().all(|material|*material==10));
+  assert!(tile.height.iter().any(|height|height.abs()>1e-4));
+  assert!(tile.roughness.iter().copied().collect::<std::collections::HashSet<_>>().len()>1);
+  assert!(tile.material.iter().all(|material|(10..=12).contains(material)));
+  assert!(tile.material.iter().any(|material|*material!=10));
   assert!(tile.albedo.chunks_exact(4).any(|rgba|rgba[2]>rgba[0]));
  }
-
  #[test]
  fn vegetation_requires_explicit_life_profile_and_suitable_environment(){
   let mut lifeworld=earth();lifeworld.life_enabled=true;lifeworld.water_fraction=0.9;lifeworld.temperature_k=288.0;lifeworld.pressure_pa=101325.0;

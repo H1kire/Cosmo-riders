@@ -58,7 +58,8 @@ test('Rust/WASM surface pages match the retained TypeScript reference channels',
  const bodies=[
   {...SOLAR_SYSTEM_DATA.earth,surfaceSeed:101},
   {...europa,surfaceSeed:77},
-  {...SOLAR_SYSTEM_DATA.saturn,surfaceSeed:88}
+  {...SOLAR_SYSTEM_DATA.saturn,surfaceSeed:88},
+  {id:'sun',massKg:1.98847e30,meanRadiusM:696340000,surfaceSeed:2026}
  ];
  for(const body of bodies){
   const profile=createGeologicalProfile(body as never);

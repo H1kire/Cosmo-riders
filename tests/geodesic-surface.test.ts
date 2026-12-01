@@ -77,11 +77,11 @@ test('different physical seeds produce different geological tiles',()=>{
  const b=generateSurfaceTile({planetId:'earth',seed:changed.seed,tile:tileId(0),resolution:8,gutter:1,profile:changed});
  assert.notDeepEqual(a.albedo,b.albedo);
 });
-test('gas giants generate zonal atmospheric materials without solid relief',()=>{
+test('gas giants generate zonal cloud-top relief and multiple atmospheric materials',()=>{
  const saturn=createGeologicalProfile({id:'saturn',massKg:5.6834e26,meanRadiusM:58232000,surfaceSeed:77,surface:{temperatureK:134,pressurePa:1e5},rotationPeriodSeconds:38362} as never);
- const tile=generateSurfaceTile({planetId:'saturn',seed:saturn.seed,tile:tileId(4),resolution:8,gutter:1,profile:saturn});
- assert.ok(tile.height.every(value=>value===0));
- assert.ok(tile.materialId.every(value=>value===10));
+ const tile=generateSurfaceTile({planetId:'saturn',seed:saturn.seed,tile:tileId(4),resolution:16,gutter:1,profile:saturn});
+ assert.ok(tile.height.some(value=>Math.abs(value)>1e-4));
+ assert.ok(new Set(tile.normal).size>2);assert.ok(new Set(tile.roughness).size>1);assert.ok(new Set(tile.materialId).size>1);
 });
 
 

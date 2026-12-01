@@ -351,9 +351,10 @@ test('regular unstitched templates use the exact quadratic triangular-grid index
  for(const resolution of [32,48,64]){const indices=buildStitchIndexTemplate(resolution,0);assert.equal(indices.length,resolution*resolution*3);}
 });
 
-test('atmospheric giant tiles keep solid height at exactly zero metres',()=>{
- const gas=generateSurfaceTile(request({resolution:8,profile:{...profile,kind:'gas-giant'}}));
- assert.ok(gas.height.every(value=>value===0));
+test('gas giant cloud-top tiles populate height, normal, roughness and material channels',()=>{
+ const gas=generateSurfaceTile(request({resolution:16,profile:{...profile,kind:'gas-giant'}}));
+ assert.ok(gas.height.some(value=>Math.abs(value)>1e-4));
+ assert.ok(new Set(gas.normal).size>2);assert.ok(new Set(gas.roughness).size>1);assert.ok(new Set(gas.materialId).size>1);
 });
 
 

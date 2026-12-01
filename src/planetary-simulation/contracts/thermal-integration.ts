@@ -24,17 +24,19 @@ export function applyThermalTransferBatch(
   opening: ThermalReservoirSnapshot, batch: ThermalTransferBatch,
 ): { readonly ok: true; readonly snapshot: ThermalReservoirSnapshot }
  | { readonly ok: false; readonly error: ThermalIntegrationError } {
-  const start = Number(batch.intervalStartGameMicros), end = Number(batch.intervalEndGameMicros);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start)
-    return { ok: false, error: "invalidInterval" };
+  let start: bigint, end: bigint;
+  try { start = BigInt(batch.intervalStartGameMicros); end = BigInt(batch.intervalEndGameMicros); }
+  catch { return { ok: false, error: "invalidInterval" }; }
+  if (start < 0n || end < start) return { ok: false, error: "invalidInterval" };
   if (opening.accountedAtGameMicros !== batch.intervalStartGameMicros)
     return { ok: false, error: "snapshotTimeMismatch" };
   const reservoirs = opening.reservoirs.map(r => ({ ...r }));
   const index = new Map<string, number>();
-  reservoirs.forEach((r, i) => {
-    if (index.has(r.reservoirId)) throw new Error("duplicateReservoirId");
-    index.set(r.reservoirId, i);
-  });
+  for (let i = 0; i < reservoirs.length; i++) {
+    const id = reservoirs[i].reservoirId;
+    if (!id.trim() || index.has(id)) return { ok: false, error: "duplicateReservoirId" };
+    index.set(id, i);
+  }
   const seen = new Set<string>();
   let previousSequence: bigint | null = null;
   for (const event of batch.events) {

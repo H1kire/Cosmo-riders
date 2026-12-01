@@ -1,3 +1,4 @@
+import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type {
   PlanetaryThermalPersistenceStore,
   ThermalPersistenceCheckpoint,
@@ -119,7 +120,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       }
       const key = scopeKey(scope);
       const checkpoint: StoredCheckpoint = {
-        scope, scopeKey: key, revision, snapshot, checkpointSequence: "0", createdAtUnixMs: this.now(), appliedEventIds: [],
+        scope, scopeKey: key, revision, snapshot, checkpointSequence: "0", createdAtUnixMs: this.now(), appliedEventIds: [], eventCursors: [],
       };
       const head: StoredHead = { scope, scopeKey: key, revision, snapshot, lastSequence: "0" };
       heads.add(head);
@@ -150,6 +151,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         scope: checkpoint.scope, revision: checkpoint.revision, snapshot: checkpoint.snapshot,
         checkpointSequence: checkpoint.checkpointSequence, createdAtUnixMs: checkpoint.createdAtUnixMs,
         appliedEventIds: checkpoint.appliedEventIds ?? [],
+        eventCursors: checkpoint.eventCursors ?? [],
       } : null,
       journal: (journal as StoredJournalEntry[]).map(({ scopeKey: _key, ...entry }) => entry),
     };
@@ -158,6 +160,11 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   async commit(input: ThermalPersistenceCommit): Promise<boolean> {
     const key = scopeKey(input.scope);
     const sourceEventIds = input.batch.sourceEventIds ?? [];
+    const nextEventCursors = input.batch.nextEventCursors ?? [];
+    if (nextEventCursors.some(cursor => !cursor.eventTypeId.trim() || !isDecimal(cursor.nextBucketIndex))
+        || new Set(nextEventCursors.map(cursor => cursor.eventTypeId)).size !== nextEventCursors.length) {
+      throw new ThermalIndexedDbError("Invalid event cursor list", "invalidInput");
+    }
     if (sourceEventIds.some(id => !id.trim()
         || !input.batch.events.some(event => event.eventId.startsWith(`${id}:`)))
         || new Set(sourceEventIds).size !== sourceEventIds.length) {
@@ -304,8 +311,12 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         existingCheckpoint.onsuccess = () => {
           const previous = existingCheckpoint.result as StoredCheckpoint | undefined;
           const appliedIds = new Set(previous?.appliedEventIds ?? []);
-          for (const entry of entriesRequest.result as StoredJournalEntry[]) {
-            if (BigInt(entry.sequence) > BigInt(head.lastSequence)) continue;
+          let eventCursors: readonly PlanetaryEventCursor[] = previous?.eventCursors ?? [];
+          const coveredEntries = (entriesRequest.result as StoredJournalEntry[])
+            .filter(entry => BigInt(entry.sequence) <= BigInt(head.lastSequence))
+            .sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : BigInt(a.sequence) > BigInt(b.sequence) ? 1 : 0);
+          for (const entry of coveredEntries) {
+            if (entry.batch.nextEventCursors !== undefined) eventCursors = entry.batch.nextEventCursors;
             for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) {
               if (appliedIds.has(id)) {
                 stale = true;
@@ -318,7 +329,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
           transaction.objectStore(CHECKPOINTS).put({
             scope: head.scope, scopeKey: key, revision: head.revision, snapshot: head.snapshot,
             checkpointSequence: head.lastSequence, createdAtUnixMs: input.createdAtUnixMs,
-            appliedEventIds: [...appliedIds].sort(),
+            appliedEventIds: [...appliedIds].sort(), eventCursors,
           } satisfies StoredCheckpoint);
           for (const entry of entriesRequest.result as StoredJournalEntry[]) {
             if (BigInt(entry.sequence) <= BigInt(head.lastSequence)) journal.delete([key, entry.sequence]);

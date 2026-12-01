@@ -11,6 +11,8 @@ export interface PlanetaryThermalPersistence {
     readonly expectedRevision: string;
     readonly opening: ThermalReservoirSnapshot;
     readonly candidate: ThermalReservoirSnapshot;
+    readonly batch: ThermalTransferBatch;
+    readonly signal?: AbortSignal;
   }): Promise<boolean>;
 }
 

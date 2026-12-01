@@ -231,7 +231,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   },
   "earth"=>{
    let ocean=1.0-smooth(0.43,0.57,macro_n+regional*0.12);
-   let vegetation=smooth(0.42,0.68,fbm(d.scale(5.7),seed.wrapping_add(2333),4))*(1.0-frost);
+   let vegetation=if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 { smooth(0.42,0.68,fbm(d.scale(5.7),seed.wrapping_add(2333),4))*(1.0-frost) } else { 0.0 };
    let arid=smooth(0.58,0.78,fbm(d.scale(9.0),seed.wrapping_add(2339),4));
    color=[color[0]*(1.0-ocean*0.72),color[1]*(1.0-ocean*0.62),color[2]*(1.0-ocean*0.28)];
    color=[color[0]*(1.0-vegetation*0.42)+vegetation*0.035,color[1]*(1.0-vegetation*0.28)+vegetation*0.19,color[2]*(1.0-vegetation*0.48)+vegetation*0.055];

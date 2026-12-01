@@ -67,6 +67,7 @@ export class PlanetaryThermalApplicationLifecycle {
       for (const id of input.activeRegionIds) {
         regions.set(id, await this.loadOrInitialize(persistence, { kind: "regional", regionId: id }));
       }
+      if (this.disposed) throw new Error("thermalApplicationLifecycleDisposed");
       runtime = this.options.createRuntime(persistence);
       const session = new PlanetaryThermalApplicationSession(
         input.bodyId, persistence, runtime, global, regions,

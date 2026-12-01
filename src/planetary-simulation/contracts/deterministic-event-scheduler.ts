@@ -66,13 +66,15 @@ function decimal(value: string): bigint | null {
   try { return BigInt(value); } catch { return null; }
 }
 
+function compareText(a: string, b: string): number { return a < b ? -1 : a > b ? 1 : 0; }
+
 function scopeKey(scope: ThermalScope): string {
   return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
 }
 
 function firstBucketAfter(start: bigint, cadence: bigint, phase: bigint): bigint {
-  const candidate = (start - phase) / cadence + 1n;
-  return candidate < 0n ? 0n : candidate;
+  if (start < phase) return 0n;
+  return (start - phase) / cadence + 1n;
 }
 
 /**
@@ -97,6 +99,7 @@ export function planDeterministicPlanetaryEvents(input: {
   const start = decimal(input.intervalStartGameMicros);
   const end = decimal(input.intervalEndGameMicros);
   if (seed === null || seed > U64_MAX) return { ok: false, error: "invalidPlanetSeed" };
+  if (input.scope.kind !== "global" && input.scope.kind !== "regional") return { ok: false, error: "invalidScope" };
   if (input.scope.kind === "regional"
       && (!Number.isSafeInteger(input.scope.regionId) || input.scope.regionId < 0 || input.scope.regionId > 0xffff_ffff)) {
     return { ok: false, error: "invalidScope" };
@@ -107,7 +110,7 @@ export function planDeterministicPlanetaryEvents(input: {
       || input.budget.maxSignificantEventsPerDefinition < 1) return { ok: false, error: "invalidBudget" };
   if (input.definitions.length > input.budget.maxDefinitions) return { ok: false, error: "invalidBudget" };
 
-  const definitions = [...input.definitions].sort((a, b) => a.eventTypeId.localeCompare(b.eventTypeId));
+  const definitions = [...input.definitions].sort((a, b) => compareText(a.eventTypeId, b.eventTypeId));
   const ids = new Set<string>();
   for (const definition of definitions) {
     if (!definition.eventTypeId.trim() || decimal(definition.cadenceGameMicros) === null
@@ -184,7 +187,7 @@ export function planDeterministicPlanetaryEvents(input: {
     const left = BigInt(a.occurredAtGameMicros), right = BigInt(b.occurredAtGameMicros);
     if (left !== right) return left < right ? -1 : 1;
     const typeOrder = a.eventTypeId.localeCompare(b.eventTypeId);
-    return typeOrder || a.eventId.localeCompare(b.eventId);
+    return typeOrder || compareText(a.eventId, b.eventId);
   });
   aggregates.sort((a, b) => a.eventTypeId.localeCompare(b.eventTypeId));
   nextCursors.sort((a, b) => a.eventTypeId.localeCompare(b.eventTypeId));

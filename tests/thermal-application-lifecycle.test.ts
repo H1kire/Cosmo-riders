@@ -132,3 +132,94 @@ test("deactivation aborts and waits for an in-flight tick before releasing persi
   assert.equal(runtimeDisposed, 1);
   assert.equal(persistence.closed, 1);
 });
+
+
+test("activation performs bounded offline catch-up and resumes from committed snapshots", async () => {
+  const persistence = new FakePersistence();
+  let runtimeTicks = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    createRuntime() {
+      return {
+        async tick(input) {
+          runtimeTicks++;
+          const advance = (value: ThermalReservoirSnapshot) => ({
+            ...value,
+            accountedAtGameMicros: (BigInt(value.accountedAtGameMicros) + 10n).toString(),
+          });
+          const committed = [
+            { scopeKey: "global", status: "committed" as const, expectedRevision: "0", snapshot: advance(input.global) },
+            ...input.regional.map(value => ({
+              scopeKey: `regional:${value.scope.kind === "regional" ? value.scope.regionId : -1}`,
+              status: "committed" as const,
+              expectedRevision: "0",
+              snapshot: advance(value),
+            })),
+          ];
+          return {
+            ok: true as const,
+            value: { plan: { nextRegionCursor: null }, results: committed },
+          } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+        },
+        dispose() {},
+      };
+    },
+  });
+
+  const session = await lifecycle.activate({
+    bodyId: "jupiter",
+    activeRegionIds: [4],
+    currentGameMicros: "25",
+    catchUpBudget: { maxSteps: 2, maxWallClockMs: 1000 },
+  });
+  assert.equal(session.catchUpResult?.status, "budget-exhausted");
+  assert.equal(session.catchUpResult?.steps, 2);
+  assert.equal(session.currentGlobalSnapshot.accountedAtGameMicros, "20");
+  assert.equal(session.loadedRegionalIds.includes(4), true);
+
+  const resumed = await session.catchUp({
+    targetGameMicros: "25",
+    activeRegionIds: [4],
+    budget: { maxSteps: 4, maxWallClockMs: 1000 },
+  });
+  assert.equal(resumed.status, "complete");
+  assert.equal(session.currentGlobalSnapshot.accountedAtGameMicros, "30");
+  assert.equal(runtimeTicks, 3);
+  await session.close();
+});
+
+test("offline catch-up stops on a rejected scope without discarding successful scope progress", async () => {
+  const persistence = new FakePersistence();
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    createRuntime() {
+      return {
+        async tick(input) {
+          return {
+            ok: true as const,
+            value: {
+              plan: { nextRegionCursor: null },
+              results: [
+                { scopeKey: "global", status: "committed" as const, expectedRevision: "0", snapshot: snapshot({ kind: "global" }, "10") },
+                { scopeKey: "regional:9", status: "rejected" as const, reason: "testConflict" },
+              ],
+            },
+          } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+        },
+        dispose() {},
+      };
+    },
+  });
+  const session = await lifecycle.activate({ bodyId: "saturn", activeRegionIds: [9] });
+  const result = await session.catchUp({
+    targetGameMicros: "20", activeRegionIds: [9],
+    budget: { maxSteps: 3, maxWallClockMs: 1000 },
+  });
+  assert.equal(result.status, "blocked");
+  assert.match(result.reason ?? "", /regional:9:testConflict/);
+  assert.equal(session.currentGlobalSnapshot.accountedAtGameMicros, "10");
+  assert.deepEqual(result.remainingScopes, ["global", "regional:9"]);
+  await session.close();
+});

@@ -1,6 +1,6 @@
 //! Pure, non-mutating validation for planetary definitions and snapshots.
 use std::collections::HashSet;
-use super::model::{GlobalState, PlanetClass, PlanetDefinition, PlanetarySnapshot, RegionalState, PLANETARY_STATE_SCHEMA_VERSION};
+use super::model::{GlobalState, PlanetClass, PlanetDefinition, PlanetarySnapshot, RegionalState, WaterMassLedger, PLANETARY_STATE_SCHEMA_VERSION};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValidationCode {
@@ -10,7 +10,7 @@ pub enum ValidationCode {
     UnsupportedSchemaVersion, UnsupportedModelVersion,
     WaterIceCoverageExceeded, RevisionNotIncreasing, SimulationTimeRegression,
     ModelVersionChanged, SchemaVersionChanged, EventSequenceRegression,
-    RegionalTimeRegression,
+    RegionalTimeRegression, WaterMassNonFinite, WaterMassNegative, WaterMassTotalOverflow,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -347,4 +347,45 @@ mod tests {
         assert!(e.iter().any(|x| x.code == ValidationCode::BodyIdMismatch));
         assert!(e.iter().any(|x| x.code == ValidationCode::UnsupportedModelVersion));
     }
+}
+
+
+/// Validate an absolute body-wide water inventory without mutating it.
+pub fn validate_water_mass_ledger(ledger: &WaterMassLedger) -> Vec<ValidationIssue> {
+    let mut out = Vec::new();
+    if ledger.accounted_at_game_micros < 0 {
+        out.push(issue(
+            "accountedAtGameMicros",
+            ValidationCode::NegativeGameTime,
+            "Water inventory time must not be negative.",
+        ));
+    }
+
+    let reservoirs = [
+        ("reservoirs.surfaceLiquidKg", ledger.reservoirs.surface_liquid_kg),
+        ("reservoirs.surfaceIceKg", ledger.reservoirs.surface_ice_kg),
+        ("reservoirs.subsurfaceLiquidKg", ledger.reservoirs.subsurface_liquid_kg),
+        ("reservoirs.subsurfaceIceKg", ledger.reservoirs.subsurface_ice_kg),
+        ("reservoirs.atmosphericVaporKg", ledger.reservoirs.atmospheric_vapor_kg),
+        ("reservoirs.atmosphericCondensateKg", ledger.reservoirs.atmospheric_condensate_kg),
+    ];
+
+    for (path, mass_kg) in reservoirs {
+        if !mass_kg.is_finite() {
+            out.push(issue(path, ValidationCode::WaterMassNonFinite, "Reservoir mass must be finite."));
+        } else if mass_kg < 0.0 {
+            out.push(issue(path, ValidationCode::WaterMassNegative, "Reservoir mass must not be negative."));
+        }
+    }
+
+    if reservoirs.iter().all(|(_, mass)| mass.is_finite() && *mass >= 0.0)
+        && ledger.total_mass_kg().is_none()
+    {
+        out.push(issue(
+            "reservoirs",
+            ValidationCode::WaterMassTotalOverflow,
+            "Total water inventory mass must remain finite.",
+        ));
+    }
+    out
 }

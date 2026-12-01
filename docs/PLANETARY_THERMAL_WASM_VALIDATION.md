@@ -1,22 +1,21 @@
-# Rust/WASM Thermal Validation Bridge
+# Rust/WASM Thermal Validation and Execution Bridge
 
-## Export
+## Exports
 
-The Rust core exports `validate_thermal_reservoir_snapshot_json`. It accepts the existing camelCase JSON contract for `ThermalReservoirSnapshot`, deserializes it into the canonical Rust model, and calls `validate_thermal_reservoir_snapshot`.
+The Rust core exposes:
+- `validate_thermal_reservoir_snapshot_json`: validates one serialized Global or Regional thermal reservoir snapshot.
+- `apply_thermal_transfer_batch_json`: atomically applies one same-scope transfer batch with explicit event and reservoir budgets.
 
-The result is a JSON array of structured issues: `path`, stable lower-camel-case `code`, and `message`. Invalid JSON or an incompatible contract is returned as a WASM error rather than an empty issue list.
+Both use the existing camelCase JSON contracts. 64-bit game timestamps and event sequence values are represented as decimal strings at the JSON boundary.
 
-## TypeScript bridge
+## TypeScript integration
 
-`src/wasm/planetary/thermal-validation.ts` initializes the existing generated wasm-bindgen package once and exposes:
-- `validateThermalReservoirSnapshot`;
-- `validateThermalCandidateWithRust`, an adapter for `PlanetaryThermalCoordinator.validateCandidate`;
-- `ThermalSnapshotValidationError`, retaining structured Rust diagnostics.
+`src/wasm/planetary/thermal-validation.ts` initializes the generated wasm-bindgen package and exposes the coordinator-compatible candidate validation adapter.
 
-The adapter checks scope and scheduled end time, then validates both opening and candidate snapshots with Rust.
+The planetary simulation Worker initializes the same generated package and calls the Rust batch execution export. TypeScript handles scheduling, Worker orchestration, protocol checks, and persistence adapters; Rust owns the thermal transfer replay and reservoir temperature calculation.
 
 ## Boundaries
 
-This bridge validates reservoir snapshot structure and numeric invariants. It does not validate the complete planetary climate snapshot, transfer journal replay, boundary reconciliation, or persistence. Those remain separate validation and integration stages.
+These exports validate and execute thermal reservoir transfer batches. They do not yet validate the complete planetary climate snapshot, perform Global/Regional boundary reconciliation, derive thermal forcing, or persist state. Those remain separate stages.
 
-The generated `src/wasm/pkg` files are build artifacts managed by the repository's existing WASM build workflow; source changes belong in `crates/cosmo-core/src/wasm.rs`.
+Generated `src/wasm/pkg` files are produced by the existing WASM build workflow and are not committed as source.

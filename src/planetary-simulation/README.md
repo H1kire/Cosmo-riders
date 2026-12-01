@@ -6,9 +6,9 @@ Implemented layers:
 - typed contracts for planet definitions, snapshots, thermal reservoirs and transfer journals;
 - deterministic Global/Regional thermal scheduling;
 - bounded atomic thermal batch integration;
-- bounded thermal Worker execution with revision/scope tagging and stale-result rejection;
+- bounded thermal Worker execution in Rust/WASM with revision/scope tagging and stale-result rejection;
 - one-tick thermal coordinator with candidate validation and transactional compare-and-swap adapter boundaries;
-- Rust/WASM thermal snapshot validation bridge for Global and Regional reservoir state.
+- Rust/WASM thermal snapshot validation and atomic transfer execution bridges for Global and Regional reservoir state.
 
 Responsibilities reserved for later stages:
 - concrete thermal forcing and exchange-proposal generation;

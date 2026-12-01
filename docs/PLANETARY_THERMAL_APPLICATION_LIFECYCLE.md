@@ -73,3 +73,21 @@ Use `lifecycle.dispose()` when the owning application runtime shuts down. Use `d
 - IndexedDB commits are durable per scope; closing a session does not need a special final write because every accepted tick is already committed atomically.
 - This layer does not yet implement inactive-planet offline catch-up. Inactive planets remain dormant until activated.
 - Rendering resources and texture caches remain outside this simulation lifecycle.
+
+
+## Bounded offline catch-up
+
+Pass `currentGameMicros` to `activate()` to reconcile the planet's persisted simulation time before activation completes. The default catch-up budget is at most 8 scheduler steps and 12 ms of wall-clock time; callers may provide a stricter or larger explicit `catchUpBudget`.
+
+The session exposes `catchUp({ targetGameMicros, activeRegionIds, budget, signal? })` and `catchUpResult`. Results are:
+- `complete`: Global and the supplied active Regional scopes reached the target time;
+- `budget-exhausted`: the bounded budget ended while some scopes remain behind;
+- `blocked`: a scheduler, validation, or persistence failure prevented further progress.
+
+Each scheduler step uses the existing max-step, event and reservoir budgets. Every successful step is independently validated and transactionally committed before the next step. Therefore a budget stop, tab close, or later activation resumes from the last committed checkpoint/journal head; no partial in-memory catch-up is treated as durable.
+
+Global is always considered. Only Regional IDs supplied as active are caught up; inactive regions remain dormant and are reconciled when they next become active. If a tick commits some scopes but another scope is rejected, committed scopes keep their progress and catch-up stops with the rejected scope reported.
+
+The host's `prepareBatch` implementation remains responsible for deterministic forcing and event generation. Events that affect visible outcomes must be derived from stable planet/region seeds and simulation-time intervals, not wall-clock randomness. The catch-up wall-clock budget controls only when work pauses; it must not influence generated physical results.
+
+The wall-clock limit is checked between scheduler steps, so one already-running bounded step may finish after the nominal limit. Catch-up does not reconstruct every unobserved physical event: it advances the configured approximate thermal model in bounded deterministic intervals.

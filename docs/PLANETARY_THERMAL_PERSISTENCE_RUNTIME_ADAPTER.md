@@ -31,12 +31,11 @@ The IndexedDB store atomically updates the head, journal and idempotency index. 
 
 ## Integration contract
 
-Construct the adapter with:
-- a `PlanetaryThermalPersistenceStore` (production: `PlanetaryThermalIndexedDbStore`);
+Production construction can use `PlanetaryThermalPersistenceRuntimeAdapter.open(options)`, which opens the real IndexedDB backend and returns the adapter. For tests or alternate hosts, construct the adapter with a `PlanetaryThermalPersistenceStore` directly.
 - a `createTransactionId()` function that returns a fresh unique ID per attempted commit;
 - optional wall-clock `now()` for checkpoint metadata.
 
-Pass the adapter as `persistence` to `createPlanetaryThermalRuntime`. At application startup, load each required Global/Regional scope through `loadRecovered` and use those recovered snapshots as runtime inputs.
+Pass the adapter as `persistence` to `createPlanetaryThermalRuntime`. Close the adapter when the owning application storage lifecycle ends. At application startup, load each required Global/Regional scope through `loadRecovered` and use those recovered snapshots as runtime inputs.
 
 ## Scope and limitations
 

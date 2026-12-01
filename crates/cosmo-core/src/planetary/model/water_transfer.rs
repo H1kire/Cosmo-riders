@@ -107,24 +107,39 @@ pub fn apply_water_transfer(
     ledger: &mut WaterMassLedger,
     event: &WaterTransferEvent,
 ) -> bool {
+    if !event.mass_kg.is_finite()
+        || event.mass_kg <= 0.0
+        || event.source == event.destination
+    {
+        return false;
+    }
+
     let source = reservoir_mass_kg(&ledger.reservoirs, event.source);
     let destination = reservoir_mass_kg(&ledger.reservoirs, event.destination);
+    let next_source = match source {
+        Some(value) if value >= event.mass_kg => Some(value - event.mass_kg),
+        Some(_) => return false,
+        None => None,
+    };
+    let next_destination = match destination {
+        Some(value) => {
+            let next = value + event.mass_kg;
+            if !next.is_finite() {
+                return false;
+            }
+            Some(next)
+        }
+        None => None,
+    };
 
-    if let Some(source_mass) = source {
-        if source_mass < event.mass_kg || !set_reservoir_mass_kg(
-            &mut ledger.reservoirs,
-            event.source,
-            source_mass - event.mass_kg,
-        ) {
+    // All failure conditions are checked before either stock is mutated.
+    if let Some(value) = next_source {
+        if !set_reservoir_mass_kg(&mut ledger.reservoirs, event.source, value) {
             return false;
         }
     }
-    if let Some(destination_mass) = destination {
-        if !set_reservoir_mass_kg(
-            &mut ledger.reservoirs,
-            event.destination,
-            destination_mass + event.mass_kg,
-        ) {
+    if let Some(value) = next_destination {
+        if !set_reservoir_mass_kg(&mut ledger.reservoirs, event.destination, value) {
             return false;
         }
     }

@@ -106,7 +106,8 @@ export function buildThermalEventExecutionPlan(
 
     for (let index = 0; index < effects.length; index++) {
       const effect = effects[index];
-      if (!effect.sourceReservoirId.trim() || !effect.destinationReservoirId.trim()
+      if (!effect || typeof effect.sourceReservoirId !== "string" || typeof effect.destinationReservoirId !== "string"
+          || !effect.sourceReservoirId.trim() || !effect.destinationReservoirId.trim()
           || effect.sourceReservoirId === effect.destinationReservoirId
           || !Number.isFinite(effect.energyJ) || effect.energyJ <= 0
           || !["conduction", "surfaceAtmosphereExchange", "phaseExchange", "other"].includes(effect.process)) {

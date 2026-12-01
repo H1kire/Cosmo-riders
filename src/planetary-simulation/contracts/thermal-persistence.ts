@@ -1,3 +1,4 @@
+import type { PlanetaryEventCursor } from "./deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./thermal-reservoir";
 import type { ThermalTransferBatch } from "./thermal-transfer";
 
@@ -14,6 +15,8 @@ export interface ThermalPersistenceCheckpoint extends ThermalPersistenceHead {
   readonly createdAtUnixMs: number;
   /** Event identities already committed at or before this checkpoint. */
   readonly appliedEventIds?: readonly string[];
+  /** Latest complete significant-event cursor set at this checkpoint. */
+  readonly eventCursors?: readonly PlanetaryEventCursor[];
 }
 
 /**

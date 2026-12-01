@@ -36,6 +36,11 @@ pub fn validate_thermal_transfer_batch(
 ) -> Vec<ThermalTransferValidationIssue> {
     use ThermalTransferValidationCode as C;
     let mut out = Vec::new();
+    for (label, snapshot) in [("opening", opening), ("closing", closing)] {
+        for problem in super::thermal::validate_thermal_reservoir_snapshot(snapshot) {
+            out.push(issue(format!("{label}.{}", problem.path), C::ReservoirPropertiesChanged, problem.message));
+        }
+    }
     if !valid_interval(batch.interval_start_game_micros, batch.interval_end_game_micros) {
         out.push(issue("interval", C::IntervalInvalid, "Thermal transfer interval must be non-negative and ordered."));
     }
@@ -174,8 +179,25 @@ pub fn validate_thermal_boundary_batch(
     if !matches!(&global.scope, super::super::model::ThermalScope::Global) {
         out.push(issue("global.scope", C::BoundarySemanticsInvalid, "Global boundary endpoint must use Global scope."));
     }
+    let mut seen_ids = HashSet::new();
+    let mut previous_sequence = None;
     for (index, event) in batch.events.iter().enumerate() {
         let p = format!("events[{index}]");
+        if event.event_id.trim().is_empty() {
+            out.push(issue(format!("{p}.eventId"), C::EventIdInvalid, "Event ID must not be empty."));
+        } else if !seen_ids.insert(event.event_id.as_str()) {
+            out.push(issue(format!("{p}.eventId"), C::DuplicateEventId, "Event IDs must be unique within the boundary batch."));
+        }
+        if let Some(previous) = previous_sequence {
+            if event.sequence <= previous {
+                out.push(issue(format!("{p}.sequence"), C::SequenceNotIncreasing, "Boundary event sequence must strictly increase."));
+            }
+        }
+        previous_sequence = Some(event.sequence);
+        if event.occurred_at_game_micros != batch.interval_start_game_micros
+            || event.occurred_at_game_micros != batch.interval_end_game_micros {
+            out.push(issue(format!("{p}.occurredAtGameMicros"), C::TimestampOutOfRange, "Boundary reconciliation event must use the paired snapshot accounting time."));
+        }
         if event.boundary_id.trim().is_empty() {
             out.push(issue(format!("{p}.boundaryId"), C::BoundaryIdInvalid, "Boundary ID must not be empty."));
         }
@@ -197,8 +219,9 @@ pub fn validate_thermal_boundary_batch(
             out.push(issue(format!("{p}.direction"), C::BoundarySemanticsInvalid, "Aggregation contributions must be directed RegionalToGlobal."));
         }
         if event.accounting == ThermalBoundaryAccounting::IndependentResidualExchange
-            && event.global_reservoir_id == event.regional_reservoir_id {
-            out.push(issue(format!("{p}.accounting"), C::BoundarySemanticsInvalid, "Residual exchange must use distinct explicitly scoped reservoir identities."));
+            && event.direction == super::super::model::ThermalBoundaryDirection::GlobalToRegional
+            && event.global_reservoir_id.trim().is_empty() {
+            out.push(issue(format!("{p}.globalReservoirId"), C::BoundarySemanticsInvalid, "Residual exchange requires an explicit Global reservoir endpoint."));
         }
     }
     out

@@ -117,20 +117,23 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const done = transactionDone(transaction);
     const heads = transaction.objectStore(HEADS);
     const checkpoints = transaction.objectStore(CHECKPOINTS);
-    const existing = await requestValue(heads.get(key)) as StoredHead | undefined;
-    if (existing) {
-      transaction.abort();
-      await done.catch(() => undefined);
-      return false;
-    }
-    const checkpoint: StoredCheckpoint = {
-      scope, scopeKey: key, revision, snapshot, checkpointSequence: "0", createdAtUnixMs: this.now(),
+    let created = false;
+    const existingRequest = heads.get(key);
+    existingRequest.onsuccess = () => {
+      if (existingRequest.result) {
+        transaction.abort();
+        return;
+      }
+      const checkpoint: StoredCheckpoint = {
+        scope, scopeKey: key, revision, snapshot, checkpointSequence: "0", createdAtUnixMs: this.now(),
+      };
+      const head: StoredHead = { scope, scopeKey: key, revision, snapshot, lastSequence: "0" };
+      heads.add(head);
+      checkpoints.add(checkpoint);
+      created = true;
     };
-    const head: StoredHead = { scope, scopeKey: key, revision, snapshot, lastSequence: "0" };
-    heads.add(head);
-    checkpoints.add(checkpoint);
-    await done;
-    return true;
+    await done.catch(() => undefined);
+    return created;
   }
 
   async load(scope: ThermalScope): Promise<{
@@ -264,4 +267,81 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   close(): void {
     this.database.close();
   }
-}
+}    let committed = false;
+    let head: StoredHead | undefined;
+    let duplicate: StoredTransaction | undefined;
+    let headReady = false;
+    let duplicateReady = false;
+    const finishReads = () => {
+      if (!headReady || !duplicateReady) return;
+      if (!head || duplicate || head.revision !== input.expectedRevision
+          || !sameSnapshot(head.snapshot, input.opening) || !isDecimal(head.lastSequence)) {
+        try { transaction.abort(); } catch { /* already completed */ }
+        return;
+      }
+      const nextRevision = (BigInt(head.revision) + 1n).toString();
+      const sequence = (BigInt(head.lastSequence) + 1n).toString();
+      const committedAtUnixMs = this.now();
+      if (!Number.isSafeInteger(committedAtUnixMs) || committedAtUnixMs < 0) {
+        try { transaction.abort(); } catch { /* already completed */ }
+        return;
+      }
+      const entry: StoredJournalEntry = {
+        transactionId: input.transactionId, sequence, scope: input.scope, scopeKey: key,
+        previousRevision: head.revision, nextRevision, batch: input.batch,
+        snapshot: input.candidate, committedAtUnixMs,
+      };
+      const nextHead: StoredHead = {
+        scope: input.scope, scopeKey: key, revision: nextRevision,
+        snapshot: input.candidate, lastSequence: sequence,
+      };
+      journal.add(entry);
+      transactions.add({ transactionId: input.transactionId, scopeKey: key, sequence } satisfies StoredTransaction);
+      heads.put(nextHead);
+      committed = true;
+    };
+    const headRequest = heads.get(key);
+    const duplicateRequest = transactions.get(input.transactionId);
+    headRequest.onsuccess = () => {
+      head = headRequest.result as StoredHead | undefined;
+      headReady = true;
+      finishReads();
+    };
+    duplicateRequest.onsuccess = () => {
+      duplicate = duplicateRequest.result as StoredTransaction | undefined;
+      duplicateReady = true;
+      finishReads();
+    };
+    try {
+      await done;
+      return committed;
+    } catch (error) {
+      if (input.signal?.aborted) return false;
+      throw new ThermalIndexedDbError(String(error), "transactionFailed");
+    }    const heads = transaction.objectStore(HEADS);
+    let checkpointed = false;
+    const headRequest = heads.get(key);
+    headRequest.onsuccess = () => {
+      const head = headRequest.result as StoredHead | undefined;
+      if (!head || head.revision !== input.expectedRevision || head.lastSequence !== input.expectedSequence) {
+        try { transaction.abort(); } catch { /* already completed */ }
+        return;
+      }
+      const checkpoint: StoredCheckpoint = {
+        scope: head.scope, scopeKey: key, revision: head.revision, snapshot: head.snapshot,
+        checkpointSequence: head.lastSequence, createdAtUnixMs: input.createdAtUnixMs,
+      };
+      transaction.objectStore(CHECKPOINTS).put(checkpoint);
+      const journal = transaction.objectStore(JOURNAL);
+      const entriesRequest = journal.index("byScope").getAll(key);
+      entriesRequest.onsuccess = () => {
+        const entries = entriesRequest.result as StoredJournalEntry[];
+        for (const entry of entries) {
+          if (BigInt(entry.sequence) <= BigInt(head.lastSequence)) journal.delete([key, entry.sequence]);
+        }
+        checkpointed = true;
+      };
+    };
+    try {
+      await done;
+      return checkpointed;

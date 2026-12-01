@@ -113,11 +113,18 @@ function validateRegistration(registration: PhysicalEventModelRegistration): Phy
  */
 export class PlanetaryPhysicalEventModelRegistry {
   private readonly registrations = new Map<string, PhysicalEventModelRegistration>();
+  private readonly budget: PhysicalEventModelRegistryBudget;
 
   constructor(
     private readonly planetSeed: string,
-    private readonly budget: PhysicalEventModelRegistryBudget,
-  ) {}
+    budget: PhysicalEventModelRegistryBudget,
+  ) {
+    this.budget = Object.freeze({
+      scheduling: Object.freeze({ ...budget.scheduling }),
+      maxSourceEvents: budget.maxSourceEvents,
+      maxTransferEvents: budget.maxTransferEvents,
+    });
+  }
 
   register(registration: PhysicalEventModelRegistration):
     { readonly ok: true } | { readonly ok: false; readonly error: PhysicalEventModelRegistryError } {

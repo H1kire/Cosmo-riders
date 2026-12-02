@@ -191,6 +191,19 @@ function verifyThermalDatabaseLayout(database: IDBDatabase): void {
   }
 }
 
+export type ThermalIndexedDbIntegrityCategory =
+  | "record-shape"
+  | "referential-integrity"
+  | "sequence-integrity"
+  | "snapshot-integrity";
+
+export interface ThermalIndexedDbIntegrityDiagnostic {
+  readonly code: string;
+  readonly category: ThermalIndexedDbIntegrityCategory;
+  readonly severity: "error";
+  readonly recoveryHint: string;
+}
+
 export interface ThermalIndexedDbIntegrityReport {
   readonly valid: boolean;
   readonly scopesExamined: number;
@@ -199,6 +212,24 @@ export interface ThermalIndexedDbIntegrityReport {
   readonly journalEntriesExamined: number;
   readonly transactionIdentitiesExamined: number;
   readonly issues: readonly string[];
+  readonly diagnostics: readonly ThermalIndexedDbIntegrityDiagnostic[];
+}
+
+function classifyIntegrityIssue(issue: string): ThermalIndexedDbIntegrityDiagnostic {
+  const code = issue.split(":", 1)[0] ?? issue;
+  const category: ThermalIndexedDbIntegrityCategory =
+    /invalid-|duplicate-/.test(code) ? "record-shape"
+      : /identity|missing-authoritative-pair/.test(code) ? "referential-integrity"
+        : /sequence|revision|checkpoint-head-order/.test(code) ? "sequence-integrity"
+          : "snapshot-integrity";
+  const recoveryHint = category === "referential-integrity"
+    ? "Preserve the raw evidence and inspect linked records before any repair."
+    : category === "sequence-integrity"
+      ? "Compare checkpoint sequence, journal chain and head revision; do not skip missing entries."
+      : category === "record-shape"
+        ? "Quarantine the affected scope and retain the malformed record for diagnosis."
+        : "Compare the stored snapshots and their scope/time metadata before recovery.";
+  return { code, category, severity: "error", recoveryHint };
 }
 
 function isStoredSnapshot(value: unknown, scope: ThermalScope): boolean {
@@ -615,6 +646,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       journalEntriesExamined: journal.length,
       transactionIdentitiesExamined: identities.length,
       issues,
+      diagnostics: issues.map(classifyIntegrityIssue),
     };
   }
 

@@ -81,13 +81,53 @@ export async function createThermalRecoveryEvidence(
   });
 }
 
+function verifyDiagnosticReferences(bundle: ThermalRecoveryEvidenceBundle): boolean {
+  const diagnostic = bundle.diagnostic;
+  if (!diagnostic) return true;
+  const key = bundle.scope.kind === "global" ? "global" : `regional:${bundle.scope.regionId}`;
+  const issues = new Set(diagnostic.integrity.issues);
+  const records = bundle.records;
+  const journal = Array.isArray(records.journal) ? records.journal : [];
+  const identities = Array.isArray(records.transactionIdentities) ? records.transactionIdentities : [];
+  const seen = new Set<string>();
+  for (const reference of diagnostic.recordReferences) {
+    if (!reference || !reference.selector || reference.selector.scopeKey !== key
+        || !Array.isArray(reference.issueCodes)
+        || reference.issueCodes.some(code => typeof code !== "string" || !issues.has(code))) return false;
+    const selector = reference.selector;
+    let resolves = false;
+    if (reference.store === "thermalHeads") {
+      resolves = records.head !== null && (records.head as Record<string, unknown>).scopeKey === key;
+    } else if (reference.store === "thermalCheckpoints") {
+      resolves = records.checkpoint !== null && (records.checkpoint as Record<string, unknown>).scopeKey === key;
+    } else if (reference.store === "thermalQuarantines") {
+      resolves = records.quarantine !== null && (records.quarantine as Record<string, unknown>).scopeKey === key;
+    } else if (reference.store === "thermalJournal") {
+      resolves = journal.some(item => !!item && typeof item === "object"
+        && (item as Record<string, unknown>).scopeKey === key
+        && (item as Record<string, unknown>).transactionId === selector.transactionId
+        && (item as Record<string, unknown>).sequence === selector.sequence);
+    } else if (reference.store === "thermalTransactions") {
+      resolves = identities.some(item => !!item && typeof item === "object"
+        && (item as Record<string, unknown>).scopeKey === key
+        && (item as Record<string, unknown>).transactionId === selector.transactionId
+        && (item as Record<string, unknown>).sequence === selector.sequence);
+    }
+    const id = `${reference.store}:${JSON.stringify(selector)}`;
+    if (!resolves || seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
 /** Verifies a previously exported bundle without accessing or mutating persistence. */
 export async function verifyThermalRecoveryEvidence(
   bundle: ThermalRecoveryEvidenceBundle,
 ): Promise<boolean> {
   if (!bundle || bundle.format !== "cosmo-riders-thermal-recovery-evidence"
       || bundle.schemaVersion !== 1 || bundle.integrity?.algorithm !== "SHA-256"
-      || !/^[a-f0-9]{64}$/.test(bundle.integrity.digestHex)) return false;
+      || !/^[a-f0-9]{64}$/.test(bundle.integrity.digestHex)
+      || !verifyDiagnosticReferences(bundle)) return false;
   const { integrity: _integrity, ...payload } = bundle;
   try {
     return await sha256(payload) === bundle.integrity.digestHex;

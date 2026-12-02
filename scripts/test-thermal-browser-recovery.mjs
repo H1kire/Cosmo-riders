@@ -506,19 +506,26 @@ async function runEvidenceExportScenario(page) {
         request.onsuccess = () => resolve(request.result);
       });
       const value = await new Promise((resolve, reject) => {
-        const tx = database.transaction(["thermalHeads", "thermalCheckpoints", "thermalJournal", "thermalQuarantines"], "readonly");
+        const tx = database.transaction(["thermalHeads", "thermalCheckpoints", "thermalJournal", "thermalTransactions", "thermalQuarantines"], "readonly");
         const key = "regional:44";
         const requests = [
           tx.objectStore("thermalHeads").get(key),
           tx.objectStore("thermalCheckpoints").get(key),
           tx.objectStore("thermalJournal").index("byScope").getAll(key),
+          tx.objectStore("thermalTransactions").getAll(),
           tx.objectStore("thermalQuarantines").get(key),
         ];
         Promise.all(requests.map(request => new Promise((res, rej) => {
           request.onsuccess = () => res(request.result ?? null);
           request.onerror = () => rej(request.error);
-        }))).then(([head, checkpoint, journal, quarantine]) => {
-          resolve({ head, checkpoint, journal, quarantine });
+        }))).then(([head, checkpoint, journal, transactions, quarantine]) => {
+          resolve({
+            head,
+            checkpoint,
+            journal,
+            quarantine,
+            transactionIdentities: transactions.filter(record => record.scopeKey === key),
+          });
         }, reject);
         tx.onabort = () => reject(tx.error ?? new Error("raw evidence read aborted"));
       });

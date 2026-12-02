@@ -826,5 +826,5 @@ try {
 } finally {
   await stopChromiumGracefully();
   await vite.close();
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
 }

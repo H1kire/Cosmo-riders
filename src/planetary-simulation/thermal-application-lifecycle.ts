@@ -663,7 +663,9 @@ export class PlanetaryThermalApplicationSession {
         if (lease.state !== "ownedByThisTab"
             || lease.lease.ownerId !== this.leaseToken.ownerId
             || lease.lease.generation !== this.leaseToken.generation) {
-          await this.handleLeaseLoss();
+          this.leaseCoordinator.publish("lost", this.leaseToken);
+          // Defer close until this maintenance promise settles; close awaits it.
+          setTimeout(() => { void this.close(); }, 0);
           return { status: "lease-lost" };
         }
         if (this.closed) return { status: "skipped", reason: "closed" };

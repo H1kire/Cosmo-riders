@@ -1,3 +1,8 @@
+import type {
+  ThermalPersistenceRawEvidence,
+  ThermalRecoveryEvidenceArchiveRecord,
+  ThermalRecoveryEvidenceBundle,
+} from "./thermal-recovery-evidence";
 import type { PlanetaryEventCursor } from "./deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./thermal-reservoir";
 import type { ThermalTransferBatch } from "./thermal-transfer";
@@ -101,27 +106,12 @@ export interface ThermalPersistenceCommit {
   readonly signal?: AbortSignal;
 }
 
-/** Raw IndexedDB records captured for forensic export; storage metadata is intentionally retained. */
-export interface ThermalPersistenceRawEvidence {
-  readonly head: unknown | null;
-  readonly checkpoint: unknown | null;
-  readonly journal: readonly unknown[];
-  readonly quarantine: unknown | null;
-}
 
 /**
  * Backend contract. commit() MUST atomically append the journal entry and
  * advance the authoritative head. checkpoint() MUST atomically publish the
  * checkpoint and prune journal entries covered by it.
  */
-/** Durable forensic archive entry; the bundle is separate from authoritative simulation state. */
-export interface ThermalRecoveryEvidenceArchiveRecord {
-  readonly evidenceId: string;
-  readonly scope: ThermalScope;
-  readonly capturedAtUnixMs: number;
-  readonly digestHex: string;
-  readonly bundle: import("../thermal-recovery-evidence").ThermalRecoveryEvidenceBundle;
-}
 
 export interface PlanetaryThermalPersistenceStore {
   initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot, revision?: string): Promise<boolean>;

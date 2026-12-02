@@ -300,6 +300,70 @@ test("IndexedDB v5 to current schema migration preserves records and writes the 
   }
 });
 
+test("IndexedDB aborted schema upgrade rolls back stores and preserves legacy data for retry", { skip: !available }, async () => {
+  const databaseName = `thermal-migration-rollback-${++databaseCounter}`;
+  const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName, 5);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore("thermalHeads", { keyPath: "scopeKey" });
+      db.createObjectStore("thermalCheckpoints", { keyPath: "scopeKey" });
+      db.createObjectStore("thermalJournal", { keyPath: ["scopeKey", "sequence"] });
+      db.createObjectStore("thermalTransactions", { keyPath: "transactionId" });
+      db.createObjectStore("thermalLeases", { keyPath: "key" });
+      db.createObjectStore("thermalQuarantines", { keyPath: "scopeKey" });
+      db.createObjectStore("thermalRepairAudits", { keyPath: "repairId" });
+      db.createObjectStore("thermalRepairBackups", { keyPath: "repairId" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const seed = legacy.transaction(["thermalHeads"], "readwrite");
+  seed.objectStore("thermalHeads").put({
+    scope, scopeKey: "global", revision: "12", snapshot: snapshot("1200"), lastSequence: "15",
+  });
+  await new Promise<void>((resolve, reject) => {
+    seed.oncomplete = () => resolve();
+    seed.onabort = () => reject(seed.error);
+    seed.onerror = () => reject(seed.error);
+  });
+  legacy.close();
+
+  await assert.rejects(
+    () => PlanetaryThermalIndexedDbStore.open({
+      databaseName, now: () => 15000,
+      faultInjector: point => point === "migration.beforeLedgerWrite",
+    }),
+    error => error instanceof Error && "code" in error && error.code === "migrationAborted",
+  );
+
+  const rolledBack = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  assert.equal(rolledBack.version, 5);
+  assert.equal(rolledBack.objectStoreNames.contains("thermalSchemaMetadata"), false);
+  const read = rolledBack.transaction(["thermalHeads"], "readonly");
+  const legacyHead = await new Promise<any>((resolve, reject) => {
+    const request = read.objectStore("thermalHeads").get("global");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  assert.equal(legacyHead.revision, "12");
+  rolledBack.close();
+
+  const recovered = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 16000 });
+  try {
+    assert.equal(recovered["database"].version, THERMAL_INDEXEDDB_SCHEMA_VERSION);
+    const loaded = await recovered.load(scope);
+    assert.equal(loaded.head?.revision, "12");
+    assert.equal(loaded.head?.snapshot.accountedAtGameMicros, "1200");
+  } finally {
+    recovered.close();
+  }
+});
+
 test("IndexedDB migration ledger is validated on reopen and is not rewritten without a version change", { skip: !available }, async () => {
   const databaseName = `thermal-ledger-reopen-${++databaseCounter}`;
   const first = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 12000 });

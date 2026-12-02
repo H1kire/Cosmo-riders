@@ -476,7 +476,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
    * Audits cross-store persistence invariants without mutating or repairing records.
    * Callers can quarantine a scope using the returned diagnostics.
    */
-  async verifyDataIntegrity(): Promise<ThermalIndexedDbIntegrityReport> {
+  async verifyDataIntegrity(scope?: ThermalScope): Promise<ThermalIndexedDbIntegrityReport> {
     const stores = [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS];
     const transaction = this.database.transaction(stores, "readonly");
     const done = transactionDone(transaction);
@@ -488,6 +488,14 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     ]);
     await done;
 
+    // Scope-filter every store, including transaction identities, before building
+    // diagnostics so a Regional export cannot inherit another scope's failures.
+    const requestedScopeKey = scope ? scopeKey(scope) : null;
+    const scopedHeads = requestedScopeKey === null ? heads : heads.filter(record => record?.scopeKey === requestedScopeKey);
+    const scopedCheckpoints = requestedScopeKey === null ? checkpoints : checkpoints.filter(record => record?.scopeKey === requestedScopeKey);
+    const scopedJournal = requestedScopeKey === null ? journal : journal.filter(record => record?.scopeKey === requestedScopeKey);
+    const scopedIdentities = requestedScopeKey === null ? identities : identities.filter(record => record?.scopeKey === requestedScopeKey);
+
     const issues: string[] = [];
     const headByScope = new Map<string, StoredHead>();
     const checkpointByScope = new Map<string, StoredCheckpoint>();
@@ -495,7 +503,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const identityById = new Map<string, StoredTransaction>();
     const scopes = new Set<string>();
 
-    for (const head of heads) {
+    for (const head of scopedHeads) {
       if (!isPlainRecord(head) || !isThermalScope(head.scope)
           || typeof head.scopeKey !== "string" || head.scopeKey !== scopeKey(head.scope)
           || !isDecimal(head.revision) || !isDecimal(head.lastSequence)
@@ -508,7 +516,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       scopes.add(head.scopeKey);
     }
 
-    for (const checkpoint of checkpoints) {
+    for (const checkpoint of scopedCheckpoints) {
       if (!isPlainRecord(checkpoint) || !isThermalScope(checkpoint.scope)
           || typeof checkpoint.scopeKey !== "string" || checkpoint.scopeKey !== scopeKey(checkpoint.scope)
           || !isDecimal(checkpoint.revision) || !isDecimal(checkpoint.checkpointSequence)
@@ -525,7 +533,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       scopes.add(checkpoint.scopeKey);
     }
 
-    for (const entry of journal) {
+    for (const entry of scopedJournal) {
       if (!isPlainRecord(entry) || !isThermalScope(entry.scope)
           || typeof entry.scopeKey !== "string" || entry.scopeKey !== scopeKey(entry.scope)
           || typeof entry.transactionId !== "string" || !entry.transactionId.trim()
@@ -549,7 +557,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       scopes.add(entry.scopeKey);
     }
 
-    for (const identity of identities) {
+    for (const identity of scopedIdentities) {
       if (!isPlainRecord(identity) || typeof identity.transactionId !== "string"
           || !identity.transactionId.trim() || typeof identity.scopeKey !== "string"
           || !isDecimal(identity.sequence)) {
@@ -641,10 +649,10 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     return {
       valid: issues.length === 0,
       scopesExamined: scopes.size,
-      headsExamined: heads.length,
-      checkpointsExamined: checkpoints.length,
-      journalEntriesExamined: journal.length,
-      transactionIdentitiesExamined: identities.length,
+      headsExamined: scopedHeads.length,
+      checkpointsExamined: scopedCheckpoints.length,
+      journalEntriesExamined: scopedJournal.length,
+      transactionIdentitiesExamined: scopedIdentities.length,
       issues,
       diagnostics: issues.map(classifyIntegrityIssue),
     };

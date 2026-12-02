@@ -475,7 +475,8 @@ async function runEvidenceExportScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
     const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
-    const { verifyThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
     const databaseName = "cosmo-thermal-evidence-export";
     const scope = { kind: "regional", regionId: 44 };
     const makeSnapshot = time => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
@@ -561,7 +562,39 @@ async function runEvidenceExportScenario(page) {
       ? await reopened.readRecoveryEvidence(restoredIndex[0].evidenceId)
       : null;
     reopened.close();
+
+    // A concurrent authoritative write after capture must prevent the stale bundle from being archived.
+    const concurrencyStore = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 779 });
+    const capturedRecords = await concurrencyStore.readEvidence(scope);
+    const staleBundle = await createThermalRecoveryEvidence(scope, capturedRecords, 779);
+    const mutationDb = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = mutationDb.transaction(["thermalHeads"], "readwrite");
+      const store = tx.objectStore("thermalHeads");
+      const request = store.get("regional:44");
+      request.onsuccess = () => store.put({ ...request.result, revision: "999" });
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error ?? new Error("concurrent mutation transaction aborted"));
+      tx.onerror = () => reject(tx.error ?? new Error("concurrent mutation transaction failed"));
+    });
+    mutationDb.close();
+    const staleAccepted = await concurrencyStore.putRecoveryEvidence({
+      evidenceId: "stale-snapshot-must-not-archive",
+      scope,
+      capturedAtUnixMs: staleBundle.exportedAtUnixMs,
+      digestHex: staleBundle.integrity.digestHex,
+      bundle: staleBundle,
+    }, capturedRecords);
+    const staleArchive = await concurrencyStore.readRecoveryEvidence("stale-snapshot-must-not-archive");
+    concurrencyStore.close();
+
     const output = {
+      staleAccepted,
+      staleArchivePresent: staleArchive !== null,
       validDigest,
       tamperedAccepted,
       before,
@@ -576,6 +609,8 @@ async function runEvidenceExportScenario(page) {
     };
     return output;
   `);
+  assert.equal(result.staleAccepted, false, "stale evidence snapshot was archived after a concurrent source mutation");
+  assert.equal(result.staleArchivePresent, false, "conflicted evidence archive entry was persisted");
   assert.equal(result.validDigest, true, "SHA-256 evidence digest did not verify");
   assert.equal(result.tamperedAccepted, false, "tampered evidence bundle passed SHA-256 verification");
   assert.deepEqual(result.exported, result.before, "export did not preserve raw IndexedDB records");

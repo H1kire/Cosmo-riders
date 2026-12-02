@@ -34,3 +34,12 @@ If BroadcastChannel is absent or construction fails, the coordinator degrades to
 The application lifecycle creates one coordinator per activated planet. It publishes `acquired` after IndexedDB grants the lease, `renewed` after successful heartbeat, and `released` or `lost` during shutdown. Activation and active sessions subscribe to foreign-tab notices.
 
 A foreign notice triggers an authoritative IndexedDB lease-status read. The session is closed only when the durable record no longer matches its exact owner and fencing generation, or when that check fails and ownership becomes uncertain. The notification itself never closes a session or grants ownership. Session shutdown aborts and awaits the active tick before releasing resources.
+
+
+## Authoritative recovery after lease acquisition
+
+After a new owner acquires the per-planet lease, the lifecycle refreshes Global and explicitly active Regional scopes from the verified checkpoint+journal chain before activation completes. It restores each scope's authoritative snapshot, revision, last sequence, applied significant-event IDs, and scheduler cursors.
+
+Before every simulation tick, the session re-checks its exact owner and fencing generation in IndexedDB, then reloads active scopes from durable recovery. If ownership is absent, expired, unverifiable, or belongs to another generation, the tick is rejected and the session is shut down. BroadcastChannel is not used as recovery data.
+
+After successful runtime commits, the session reloads durable heads again instead of treating returned candidate objects as final authority. This prevents stale in-memory snapshots or event cursors from being reused. Only Global and active Regional scopes are refreshed; inactive regions remain dormant until requested.

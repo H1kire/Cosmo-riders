@@ -53,3 +53,6 @@ The application lifecycle acquires one IndexedDB lease per planet before activat
 
 
 - cross-tab lifecycle notification integration: per-planet BroadcastChannel notices are emitted on lease acquire/heartbeat/release/loss; foreign notices trigger an authoritative IndexedDB status check and stale sessions stop before further work.
+
+
+- authoritative cross-tab recovery: after lease acquisition and before each tick, Global and active Regional state is reconstructed from verified checkpoint+journal data, including revision, applied event IDs and deterministic event cursors; stale lease generations reject work.

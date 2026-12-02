@@ -21,6 +21,9 @@ class FakePersistence implements ThermalApplicationPersistence {
   lease: ThermalLeaseRecord | null = null;
   failRenewal = false;
   renewals = 0;
+  revisions = new Map<string, string>();
+  appliedIds = new Map<string, readonly string[]>();
+  cursors = new Map<string, readonly { eventTypeId: string; nextBucketIndex: string }[]>();
   private key(scope: ThermalScope): string {
     return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
   }
@@ -33,7 +36,8 @@ class FakePersistence implements ThermalApplicationPersistence {
   async loadRecovered(scope: ThermalScope): Promise<RecoveredThermalScope> {
     const value = this.values.get(this.key(scope));
     if (!value) throw new Error("thermalPersistenceNotInitialized");
-    return { snapshot: value, revision: "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: [], eventCursors: [] };
+    const key = this.key(scope);
+    return { snapshot: value, revision: this.revisions.get(key) ?? "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: this.appliedIds.get(key) ?? [], eventCursors: this.cursors.get(key) ?? [] };
   }
   async acquireLease(ownerId: string, ttlMs: number): Promise<ThermalLeaseRecord | null> {
     if (this.lease) return null;
@@ -70,6 +74,8 @@ test("application lifecycle loads Global at activation and Regional lazily on de
       return {
         async tick(input) {
           receivedRegions = input.activeRegionIds;
+          persistence.values.set("global", snapshot({ kind: "global" }, "10"));
+          for (const id of input.activeRegionIds) persistence.values.set(`regional:${id}`, snapshot({ kind: "regional", regionId: id }, "10"));
           return {
             ok: true,
             value: {
@@ -184,6 +190,7 @@ test("activation performs bounded offline catch-up and resumes from committed sn
               snapshot: advance(value),
             })),
           ];
+          for (const item of committed) persistence.values.set(item.scopeKey, item.snapshot);
           return {
             ok: true as const,
             value: { plan: { nextRegionCursor: null }, results: committed },
@@ -224,6 +231,7 @@ test("offline catch-up stops on a rejected scope without discarding successful s
     createRuntime() {
       return {
         async tick(input) {
+          persistence.values.set("global", snapshot({ kind: "global" }, "10"));
           return {
             ok: true as const,
             value: {
@@ -620,4 +628,61 @@ test("foreign lease notice is verified against IndexedDB before closing stale se
   assert.equal(runtimeDisposed, 1);
   assert.equal(persistence.closed, 1);
   remote.close();
+});
+
+
+test("activation and every tick restore snapshots, revisions, event IDs and cursors from authoritative recovery", async () => {
+  const persistence = new FakePersistence();
+  let runtimeOpeningTime = "";
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    createRuntime() {
+      return {
+        async tick(input) {
+          runtimeOpeningTime = input.global.accountedAtGameMicros;
+          return { ok: true, value: { plan: { nextRegionCursor: null }, results: [] } } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+        },
+        dispose() {},
+      };
+    },
+  });
+  const session = await lifecycle.activate({ bodyId: "earth", activeRegionIds: [4] });
+  persistence.values.set("global", snapshot({ kind: "global" }, "42"));
+  persistence.revisions.set("global", "9");
+  persistence.appliedIds.set("global", ["storm:bucket-3"]);
+  persistence.cursors.set("global", [{ eventTypeId: "storm", nextBucketIndex: "4" }]);
+  persistence.values.set("regional:4", snapshot({ kind: "regional", regionId: 4 }, "40"));
+  persistence.revisions.set("regional:4", "6");
+  persistence.appliedIds.set("regional:4", ["rain:bucket-2"]);
+  persistence.cursors.set("regional:4", [{ eventTypeId: "rain", nextBucketIndex: "3" }]);
+  const result = await session.tick({ activeRegionIds: [4], targetGameMicros: "50" });
+  assert.equal(result.ok, true);
+  assert.equal(runtimeOpeningTime, "42");
+  assert.equal(session.currentGlobalSnapshot.accountedAtGameMicros, "42");
+  assert.equal(session.getRecoveredScope({ kind: "global" })?.revision, "9");
+  assert.deepEqual(session.getRecoveredScope({ kind: "global" })?.appliedEventIds, ["storm:bucket-3"]);
+  assert.deepEqual(session.getRecoveredScope({ kind: "global" })?.eventCursors, [{ eventTypeId: "storm", nextBucketIndex: "4" }]);
+  assert.equal(session.getRecoveredScope({ kind: "regional", regionId: 4 })?.revision, "6");
+  assert.deepEqual(session.getRecoveredScope({ kind: "regional", regionId: 4 })?.appliedEventIds, ["rain:bucket-2"]);
+  assert.deepEqual(session.getRecoveredScope({ kind: "regional", regionId: 4 })?.eventCursors, [{ eventTypeId: "rain", nextBucketIndex: "3" }]);
+  await session.close();
+});
+
+test("tick rejects a changed authoritative lease generation before invoking runtime", async () => {
+  const persistence = new FakePersistence();
+  let runtimeTicks = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    createRuntime() {
+      return { async tick() { runtimeTicks++; return { ok: false, error: "should-not-run" }; }, dispose() {} };
+    },
+  });
+  const session = await lifecycle.activate({ bodyId: "mars", activeRegionIds: [] });
+  persistence.lease = { ownerId: "new-owner", generation: "2", heartbeatAtUnixMs: Date.now(), expiresAtUnixMs: Date.now() + 120_000 };
+  await assert.rejects(() => session.tick({ activeRegionIds: [], targetGameMicros: "10" }), /thermalLeaseOwnershipLost/);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(runtimeTicks, 0);
+  assert.equal(session.isClosed, true);
 });

@@ -302,6 +302,7 @@ export class PlanetaryThermalApplicationLifecycle {
         () => { unsubscribeLeaseNotices?.(); unsubscribeLeaseNotices = null; },
       );
       this.sessions.set(input.bodyId, session);
+      await session.refreshAuthoritativeState(input.activeRegionIds);
       if (input.currentGameMicros !== undefined) {
         const catchUp = await session.catchUp({
           targetGameMicros: input.currentGameMicros,
@@ -373,6 +374,10 @@ export class PlanetaryThermalApplicationLifecycle {
   }
 }
 
+function scopeKey(scope: ThermalScope): string {
+  return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
+}
+
 function sameScope(a: ThermalScope, b: ThermalScope): boolean {
   return a.kind === b.kind && (a.kind === "global"
     || (b.kind === "regional" && a.regionId === b.regionId));
@@ -392,6 +397,7 @@ export class PlanetaryThermalApplicationSession {
   private readonly leaseToken: ThermalLeaseToken;
   private readonly leaseCoordinator: ThermalLeaseCoordinator;
   private readonly unsubscribeLeaseNotices: () => void;
+  private readonly recoveredScopes = new Map<string, RecoveredThermalScope>();
 
   constructor(
     readonly bodyId: string,
@@ -498,6 +504,8 @@ export class PlanetaryThermalApplicationSession {
         }
       }
       if (controller.signal.aborted) throw new DOMException("Thermal tick aborted.", "AbortError");
+      await this.refreshAuthoritativeState(input.activeRegionIds);
+      if (controller.signal.aborted) throw new DOMException("Thermal tick aborted.", "AbortError");
       const result = await this.runtime.tick({
         global: this.globalSnapshot,
         regional: [...this.regionalSnapshots.values()].sort((a, b) =>
@@ -515,6 +523,8 @@ export class PlanetaryThermalApplicationSession {
           if (item.snapshot.scope.kind === "global") this.globalSnapshot = item.snapshot;
           else this.regionalSnapshots.set(item.snapshot.scope.regionId, item.snapshot);
         }
+        // Durable recovery, not returned candidate objects, is the final authority.
+        await this.refreshAuthoritativeState(input.activeRegionIds);
       }
       return result;
     } finally {
@@ -525,6 +535,55 @@ export class PlanetaryThermalApplicationSession {
       this.finishActiveTick = null;
       this.activeTickFinished = null;
     }
+  }
+
+  /** Rebuilds in-memory state from the verified checkpoint+journal after lease acquisition and before ticks. */
+  async refreshAuthoritativeState(activeRegionIds: readonly number[]): Promise<readonly RecoveredThermalScope[]> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    validateRegionIds(activeRegionIds);
+    let status: ThermalLeaseStatus;
+    try {
+      status = await this.persistence.getLeaseStatus(this.leaseToken.ownerId);
+    } catch {
+      this.scheduleLeaseLoss();
+      throw new Error("thermalLeaseOwnershipUnverifiable");
+    }
+    if (status.state !== "ownedByThisTab" || status.lease.ownerId !== this.leaseToken.ownerId || status.lease.generation !== this.leaseToken.generation) {
+      this.scheduleLeaseLoss();
+      throw new Error("thermalLeaseOwnershipLost");
+    }
+    const scopes: ThermalScope[] = [{ kind: "global" }, ...activeRegionIds.map(regionId => ({ kind: "regional" as const, regionId }))];
+    const recovered: RecoveredThermalScope[] = [];
+    for (const scope of scopes) {
+      let state: RecoveredThermalScope;
+      try {
+        state = await this.persistence.loadRecovered(scope);
+      } catch (error) {
+        this.scheduleLeaseLoss();
+        throw new Error(`thermalAuthoritativeRecoveryFailed:${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!sameScope(state.snapshot.scope, scope)
+          || !/^(0|[1-9][0-9]*)$/.test(state.revision)
+          || !/^(0|[1-9][0-9]*)$/.test(state.lastSequence)
+          || !Array.isArray(state.appliedEventIds) || !Array.isArray(state.eventCursors)) {
+        this.scheduleLeaseLoss();
+        throw new Error("thermalAuthoritativeRecoveryResultInvalid");
+      }
+      this.recoveredScopes.set(scopeKey(scope), state);
+      if (scope.kind === "global") this.globalSnapshot = state.snapshot;
+      else this.regionalSnapshots.set(scope.regionId, state.snapshot);
+      recovered.push(state);
+    }
+    return recovered;
+  }
+
+  private scheduleLeaseLoss(): void {
+    if (this.closed) return;
+    setTimeout(() => { void this.handleLeaseLoss(); }, 0);
+  }
+
+  getRecoveredScope(scope: ThermalScope): RecoveredThermalScope | null {
+    return this.recoveredScopes.get(scopeKey(scope)) ?? null;
   }
 
   async catchUp(input: {

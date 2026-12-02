@@ -143,3 +143,12 @@ The current applied-event identity ledger is intentionally conservative: it reta
 The event provider is opt-in and must be supplied by the host. It must provide physically justified definitions and deterministic effects; the runtime does not invent event rates, reservoir mappings, energy magnitudes, or coefficients. A missing durable recovery API is a hard rejection when event integration is enabled. A changed opening snapshot is also rejected rather than scheduling from stale cursors.
 
 Only significant events are currently executable. Background aggregates remain analytical summaries and are not silently converted into physical transfers. The event planner's per-definition and execution budgets bound work. Global and Regional scopes use their own recovered cursors and applied-event ledgers; there is no Local scope.
+
+
+## Authoritative cross-tab recovery
+
+Lease acquisition is followed by verified recovery of Global and all requested active Regional scopes. The session retains recovered metadata per scope: snapshot, revision, journal sequence, applied event IDs, and event cursors.
+
+Before each tick, it verifies the exact lease owner and fencing generation against IndexedDB and reloads those scopes from checkpoint+journal. It replaces in-memory snapshots with recovered heads. After a successful tick, it reloads durable state again, including event identities and scheduler cursors. A stale or unverifiable lease rejects the tick and schedules session shutdown.
+
+Inactive Regional scopes are not loaded or advanced until active. There is no Local scope.

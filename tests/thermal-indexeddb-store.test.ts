@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbFaultPoint } from "../src/planetary-simulation/thermal-indexeddb-store.ts";
 import type { ThermalPersistenceCommit } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
 import type { ThermalTransferEvent } from "../src/planetary-simulation/contracts/thermal-transfer.ts";
+import { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence } from "../src/planetary-simulation/thermal-recovery-evidence.ts";
 
 const available = typeof globalThis.indexedDB !== "undefined";
 let databaseCounter = 0;
@@ -229,6 +230,74 @@ test("expired lease fencing rejects a stale tab commit after ownership takeover"
     assert.equal(committed.head?.revision, "1");
     assert.equal(committed.journal.length, 1);
     assert.equal(committed.journal[0]?.transactionId, "new-owner-commit");
+  } finally {
+    store.close();
+  }
+});
+
+
+test("recovery evidence archive survives store restart and is idempotent by evidence id and digest", { skip: !available }, async () => {
+  const databaseName = `thermal-evidence-archive-${++databaseCounter}`;
+  const regional = { kind: "regional", regionId: 44 } as const;
+  const regionalSnapshot = { scope: regional, accountedAtGameMicros: "0", reservoirs: [] };
+  const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 7000 });
+  let bundle;
+  try {
+    assert.equal(await store.initialize(regional, regionalSnapshot), true);
+    const records = await store.readEvidence(regional);
+    bundle = await createThermalRecoveryEvidence(regional, records, 7000);
+    const entry = {
+      evidenceId: "archive-evidence-1", scope: regional, capturedAtUnixMs: 7000,
+      digestHex: bundle.integrity.digestHex, bundle,
+    };
+    assert.equal(await store.putRecoveryEvidence(entry), true);
+    assert.equal(await store.putRecoveryEvidence(entry), true);
+    assert.equal((await store.listRecoveryEvidence(regional)).length, 1);
+    assert.equal(await verifyThermalRecoveryEvidence((await store.readRecoveryEvidence(entry.evidenceId))!.bundle), true);
+    const otherScope = { kind: "regional", regionId: 45 } as const;
+    const otherBundle = await createThermalRecoveryEvidence(otherScope, {
+      head: null, checkpoint: null, journal: [], quarantine: null,
+    }, 7000);
+    assert.equal(await store.putRecoveryEvidence({
+      evidenceId: entry.evidenceId, scope: otherScope, capturedAtUnixMs: 7000,
+      digestHex: otherBundle.integrity.digestHex, bundle: otherBundle,
+    }), false);
+  } finally {
+    store.close();
+  }
+  const reopened = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 7100 });
+  try {
+    const restored = await reopened.readRecoveryEvidence("archive-evidence-1");
+    assert.ok(restored);
+    assert.equal(restored.digestHex, bundle!.integrity.digestHex);
+    assert.equal(await verifyThermalRecoveryEvidence(restored.bundle), true);
+    assert.equal((await reopened.listRecoveryEvidence(regional)).length, 1);
+  } finally {
+    reopened.close();
+  }
+});
+
+test("recovery evidence archive transaction rolls back an interrupted write", { skip: !available }, async () => {
+  const regional = { kind: "regional", regionId: 46 } as const;
+  const regionalSnapshot = { scope: regional, accountedAtGameMicros: "0", reservoirs: [] };
+  let armed = true;
+  const databaseName = `thermal-evidence-fault-${++databaseCounter}`;
+  const store = await PlanetaryThermalIndexedDbStore.open({
+    databaseName, now: () => 8000,
+    faultInjector: point => armed && point === "evidence.afterArchiveWrite",
+  });
+  try {
+    assert.equal(await store.initialize(regional, regionalSnapshot), true);
+    const bundle = await createThermalRecoveryEvidence(regional, await store.readEvidence(regional), 8000);
+    const entry = {
+      evidenceId: "archive-crash-1", scope: regional, capturedAtUnixMs: 8000,
+      digestHex: bundle.integrity.digestHex, bundle,
+    };
+    await assert.rejects(() => store.putRecoveryEvidence(entry));
+    assert.equal(await store.readRecoveryEvidence(entry.evidenceId), null);
+    armed = false;
+    assert.equal(await store.putRecoveryEvidence(entry), true);
+    assert.ok(await store.readRecoveryEvidence(entry.evidenceId));
   } finally {
     store.close();
   }

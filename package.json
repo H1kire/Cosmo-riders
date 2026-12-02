@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Cosmo-riders browser space simulation with a TypeScript build pipeline.",
   "scripts": {
-    "test": "tsx --test tests/*.test.ts",
+    "test": "node scripts/run-test-batches.mjs",
     "test:browser": "node scripts/test-thermal-browser-recovery.mjs",
     "audit:static": "tsx scripts/audit.ts",
     "audit:types": "tsc --noEmit",

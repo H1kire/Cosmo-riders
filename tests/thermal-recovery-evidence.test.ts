@@ -114,6 +114,52 @@ test("adapter archives exported evidence and exposes verified durable retrieval"
 });
 
 
+test("evidence export rejects integrity diagnostics captured across a changed source snapshot", async () => {
+  let evidenceReads = 0;
+  let archiveWrites = 0;
+  const changedRecords: ThermalPersistenceRawEvidence = {
+    ...structuredClone(records),
+    head: { ...(structuredClone(records.head) as object), revision: "changed-during-scan" },
+  };
+  const store: PlanetaryThermalPersistenceStore = {
+    async initialize() { return false; },
+    async load() { return { head: null, checkpoint: null, journal: [] }; },
+    async readEvidence() {
+      evidenceReads++;
+      return structuredClone(evidenceReads === 1 ? records : changedRecords);
+    },
+    async verifyDataIntegrity() {
+      return {
+        valid: true,
+        scopesExamined: 1,
+        headsExamined: 1,
+        checkpointsExamined: 1,
+        journalEntriesExamined: 1,
+        transactionIdentitiesExamined: 2,
+        issues: [],
+        diagnostics: [],
+      };
+    },
+    async putRecoveryEvidence() {
+      archiveWrites++;
+      return true;
+    },
+    async commit() { return false; },
+    async checkpoint() { return false; },
+  };
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
+    createTransactionId: () => "unused",
+    now: () => 503,
+  });
+
+  await assert.rejects(
+    () => adapter.exportRecoveryEvidence(scope),
+    /thermalPersistenceEvidenceSnapshotChangedDuringIntegrityScan/,
+  );
+  assert.equal(evidenceReads, 2);
+  assert.equal(archiveWrites, 0, "inconsistent diagnostic snapshot was archived");
+});
+
 test("adapter rejects archived evidence when the stored payload no longer matches its SHA-256 seal", async () => {
   const valid = await createThermalRecoveryEvidence(scope, records, 504);
   const corrupted = {

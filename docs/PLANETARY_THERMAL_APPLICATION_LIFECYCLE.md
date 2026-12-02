@@ -210,6 +210,20 @@ Archive entries are immutable and idempotent by evidence ID, scope, capture time
 
 The digest detects accidental or post-export modification; it is not a digital signature and does not prove who created the bundle. Evidence remains available after browser restart and must be retained by the caller if needed for later repair or audit.
 
+### Bounded evidence archive retention
+
+`pruneRecoveryEvidence(policy)` provides explicit, bounded cleanup for the forensic archive only. It never modifies authoritative Head, Checkpoint, Journal, quarantine, repair audit, or durable repair backup records.
+
+The caller supplies:
+- `maxEntries` and `maxBytes`: archive targets;
+- `minRetainedPerScope`: newest records always kept for each Global/Regional scope;
+- `olderThanUnixMs`: only records strictly older than this timestamp are eligible;
+- `maxDeletesPerRun`: hard upper bound on deletions in one transaction.
+
+Before deletion, every archive bundle is SHA-256 verified. The method then opens one read-write transaction, rechecks that the archive has not changed since verification, validates quarantine metadata, and performs the selected deletions atomically. Every record belonging to a Regional scope with durable quarantine is pinned; it is never a deletion candidate. For all other scopes, the newest configured number of entries are pinned. Candidates are ordered oldest-first with evidence ID as a deterministic tie-breaker.
+
+The result reports examined/remaining counts, estimated UTF-8 bytes before/after, deleted IDs, quarantined scopes and `overBudget`. Byte counts are serialized-record estimates, not browser quota measurements. If protected/new records prevent the target from being met, the operation leaves them intact and reports `overBudget: true`; it does not bypass the age cutoff, per-scope floor, quarantine pin, or per-run deletion limit to force a target. Repeated calls can make bounded progress when eligible records remain.
+
 
 
 ## Controlled repair preflight and verified backup

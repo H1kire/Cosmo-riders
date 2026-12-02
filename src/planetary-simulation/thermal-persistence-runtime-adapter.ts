@@ -6,6 +6,7 @@ import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persi
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
 import { inspectThermalRecovery, type ThermalRecoveryDiagnosticReport } from "./thermal-recovery-diagnostics";
+import { createThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
 
 export interface RecoveredThermalScope {
@@ -146,6 +147,13 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
         },
       };
     }
+  }
+
+  /** Exports original persisted records as a sealed, immutable forensic evidence bundle. */
+  async exportRecoveryEvidence(scope: ThermalScope): Promise<ThermalRecoveryEvidenceBundle> {
+    if (!this.store.readEvidence) throw new Error("thermalPersistenceEvidenceExportUnsupported");
+    const records = await this.store.readEvidence(scope);
+    return createThermalRecoveryEvidence(scope, records, this.options.now?.() ?? Date.now());
   }
 
   async readRevision(scope: ThermalScope, opening: ThermalReservoirSnapshot): Promise<string | null> {

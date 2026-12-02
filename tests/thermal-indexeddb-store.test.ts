@@ -727,3 +727,81 @@ test("prunes only expired evidence while pinning quarantined scopes and bounding
   }
 });
 
+test("IndexedDB migration repairs required indexes and preserves legacy journal and evidence records", { skip: !available }, async () => {
+  const databaseName = `thermal-layout-repair-${++databaseCounter}`;
+  const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName, 5);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore("thermalHeads", { keyPath: "scopeKey" });
+      db.createObjectStore("thermalCheckpoints", { keyPath: "scopeKey" });
+      db.createObjectStore("thermalJournal", { keyPath: ["scopeKey", "sequence"] });
+      db.createObjectStore("thermalRecoveryEvidence", { keyPath: "evidenceId" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const seed = legacy.transaction(
+    ["thermalHeads", "thermalJournal", "thermalRecoveryEvidence"], "readwrite",
+  );
+  seed.objectStore("thermalHeads").put({
+    scope, scopeKey: "global", revision: "4", snapshot: snapshot("400"), lastSequence: "2",
+  });
+  seed.objectStore("thermalJournal").put({
+    scope, scopeKey: "global", sequence: "2", transactionId: "legacy-journal",
+    revision: "4", opening: snapshot("300"), candidate: snapshot("400"),
+    batch: { intervalStartGameMicros: "300", intervalEndGameMicros: "400", events: [] },
+    committedAtUnixMs: 450,
+  });
+  seed.objectStore("thermalRecoveryEvidence").put({
+    evidenceId: "legacy-evidence", scope, scopeKey: "global",
+    capturedAtUnixMs: 460, digestHex: "c".repeat(64), bundle: { legacy: true },
+  });
+  await new Promise<void>((resolve, reject) => {
+    seed.oncomplete = () => resolve();
+    seed.onabort = () => reject(seed.error);
+    seed.onerror = () => reject(seed.error);
+  });
+  legacy.close();
+
+  const migrated = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 500 });
+  try {
+    const loaded = await migrated.load(scope);
+    assert.equal(loaded.head?.revision, "4");
+    assert.equal(loaded.head?.snapshot.accountedAtGameMicros, "400");
+    assert.equal(loaded.journal.length, 1);
+    assert.equal(loaded.journal[0]?.transactionId, "legacy-journal");
+
+    const database = migrated["database"];
+    const verify = database.transaction(
+      ["thermalJournal", "thermalRecoveryEvidence"], "readonly",
+    );
+    assert.equal(verify.objectStore("thermalJournal").indexNames.contains("byScope"), true);
+    assert.equal(verify.objectStore("thermalRecoveryEvidence").indexNames.contains("byScope"), true);
+    const evidence = await new Promise<unknown>((resolve, reject) => {
+      const request = verify.objectStore("thermalRecoveryEvidence").get("legacy-evidence");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    assert.ok(evidence);
+  } finally {
+    migrated.close();
+  }
+});
+
+test("IndexedDB refuses a migration with an incompatible legacy object-store key path", { skip: !available }, async () => {
+  const databaseName = `thermal-layout-invalid-${++databaseCounter}`;
+  const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName, 5);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("thermalHeads", { keyPath: "wrongKey" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  legacy.close();
+  await assert.rejects(
+    () => PlanetaryThermalIndexedDbStore.open({ databaseName }),
+    error => error instanceof Error && "code" in error && error.code === "incompatibleSchema",
+  );
+});

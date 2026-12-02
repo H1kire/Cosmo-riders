@@ -18,7 +18,7 @@ Implemented layers:
 - bounded significant-event execution planning that maps domain events to validated thermal transfer proposals without inventing physical coefficients;
 - runtime composition that reads recovered event IDs/cursors, schedules significant events per Global/Regional scope, resolves host-defined physical effects, and commits event transfers with the candidate snapshot;
 - strict versioned physical event model registry with Global/Regional scope declarations, typed parameter contracts, explicit model selection, duplicate stream detection, and a runtime provider adapter;
-- per-planet physical model configuration persistence with exact descriptor/parameter snapshots, Global/Regional version pinning, IndexedDB CAS revisions, restart validation and explicit migration;
+- per-planet physical model configuration persistence with exact descriptor/parameter/planet-seed/budget snapshots, Global/Regional version pinning, IndexedDB CAS revisions, restart validation and explicit migration;
 - durable source-event idempotency ledger and deterministic event cursors committed atomically with thermal snapshots, carried through IndexedDB checkpoint compaction, and verified during recovery;
 - Rust/WASM thermal snapshot validation and atomic transfer execution bridges for Global and Regional reservoir state.
 

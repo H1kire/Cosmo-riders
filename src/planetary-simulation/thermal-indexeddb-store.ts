@@ -90,6 +90,34 @@ function sameScope(a: ThermalScope, b: ThermalScope): boolean {
   return a.kind === b.kind && (a.kind === "global"
     || (b.kind === "regional" && a.regionId === b.regionId));
 }
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isThermalScope(value: unknown): value is ThermalScope {
+  if (!isPlainRecord(value)) return false;
+  if (value.kind === "global") return true;
+  return value.kind === "regional" && Number.isSafeInteger(value.regionId)
+    && (value.regionId as number) >= 0;
+}
+function isStoredRecoveryEvidenceRecord(
+  value: unknown,
+): value is ThermalRecoveryEvidenceArchiveRecord & { readonly scopeKey: string } {
+  if (!isPlainRecord(value) || typeof value.evidenceId !== "string"
+      || !value.evidenceId.trim() || value.evidenceId.length > 256
+      || !isThermalScope(value.scope) || typeof value.scopeKey !== "string"
+      || !Number.isSafeInteger(value.capturedAtUnixMs) || (value.capturedAtUnixMs as number) < 0
+      || typeof value.digestHex !== "string" || !/^[a-f0-9]{64}$/.test(value.digestHex)
+      || !isPlainRecord(value.bundle)) return false;
+  const bundle = value.bundle;
+  return bundle.format === "cosmo-riders-thermal-recovery-evidence"
+    && bundle.schemaVersion === 1
+    && isThermalScope(bundle.scope)
+    && Number.isSafeInteger(bundle.exportedAtUnixMs)
+    && bundle.exportedAtUnixMs === value.capturedAtUnixMs
+    && isPlainRecord(bundle.integrity)
+    && bundle.integrity.algorithm === "SHA-256"
+    && bundle.integrity.digestHex === value.digestHex;
+}
 function sameSnapshot(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -790,13 +818,16 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     }
     const transaction = this.database.transaction([RECOVERY_EVIDENCE], "readonly");
     const done = transactionDone(transaction);
-    const stored = await requestValue(transaction.objectStore(RECOVERY_EVIDENCE).get(evidenceId)) as
-      (ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string }) | undefined;
+    const stored = await requestValue(transaction.objectStore(RECOVERY_EVIDENCE).get(evidenceId)) as unknown;
     await done;
-    if (!stored) return null;
+    if (stored === undefined) return null;
+    if (!isStoredRecoveryEvidenceRecord(stored)) {
+      throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");
+    }
     const { scopeKey: storedKey, ...record } = stored;
-    if (!sameScope(record.scope, record.bundle.scope) || storedKey !== scopeKey(record.scope)
-        || record.digestHex !== record.bundle.integrity?.digestHex
+    if (record.evidenceId !== evidenceId || !sameScope(record.scope, record.bundle.scope)
+        || storedKey !== scopeKey(record.scope)
+        || record.digestHex !== record.bundle.integrity.digestHex
         || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
         || !await verifyThermalRecoveryEvidence(record.bundle)) {
       throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");
@@ -810,12 +841,19 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const done = transactionDone(transaction);
     const objectStore = transaction.objectStore(RECOVERY_EVIDENCE);
     const request = scope ? objectStore.index("byScope").getAll(scopeKey(scope)) : objectStore.getAll();
-    const stored = await requestValue(request) as Array<ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string }>;
+    const stored = await requestValue(request) as unknown;
     await done;
+    if (!Array.isArray(stored)) {
+      throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");
+    }
     const records: ThermalRecoveryEvidenceArchiveRecord[] = [];
-    for (const { scopeKey: storedKey, ...record } of stored) {
+    for (const value of stored as unknown[]) {
+      if (!isStoredRecoveryEvidenceRecord(value)) {
+        throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");
+      }
+      const { scopeKey: storedKey, ...record } = value;
       if (!sameScope(record.scope, record.bundle.scope) || storedKey !== scopeKey(record.scope)
-          || record.digestHex !== record.bundle.integrity?.digestHex
+          || record.digestHex !== record.bundle.integrity.digestHex
           || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
           || !await verifyThermalRecoveryEvidence(record.bundle)) {
         throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");

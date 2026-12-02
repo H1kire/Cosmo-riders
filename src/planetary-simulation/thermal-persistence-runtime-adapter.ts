@@ -539,7 +539,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     if (!this.store.putRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
     const records = await this.store.readEvidence(scope);
     const integrity = this.store.verifyDataIntegrity
-      ? await this.store.verifyDataIntegrity()
+      ? await this.store.verifyDataIntegrity(scope)
       : null;
     const diagnostic = integrity ? createEvidenceDiagnostic(scope, records, integrity) : undefined;
     const bundle = await createThermalRecoveryEvidence(

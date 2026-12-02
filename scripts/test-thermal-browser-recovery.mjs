@@ -707,6 +707,10 @@ async function runControlledRepairScenario(page) {
       scope, evidence, preflight, ownerId: "repair-browser-executor",
       leaseTtlMs: 5000, repairId: "browser-repair-81",
     });
+    const retry = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-browser-retry",
+      leaseTtlMs: 5000, repairId: "browser-repair-81",
+    });
     const recovered = await adapter.loadRecovered(scope);
     const audits = await adapter.listRepairAudits(scope);
     const backup = await adapter.readRepairBackup("browser-repair-81");
@@ -715,13 +719,14 @@ async function runControlledRepairScenario(page) {
     const after = await adapter.exportRecoveryEvidence(scope);
     adapter.close();
     return {
-      preflight: preflight.status, repair: repair.status, verification: verification.status,
+      preflight: preflight.status, repair: repair.status, retry: retry.status, verification: verification.status,
       revision: recovered.revision, lastSequence: recovered.lastSequence,
       auditCount: audits.length, backupValid, quarantine: after.records.quarantine,
     };
   `);
   assert.equal(result.preflight, "ready");
   assert.equal(result.repair, "failed", "simulated lost response should not be reported as a successful execution result");
+  assert.equal(result.retry, "alreadyCommitted", "retry did not recognize the durable commit after response loss");
   assert.equal(result.verification, "verified", "durable commit was not independently verified after response loss");
   assert.equal(result.revision, "1");
   assert.equal(result.lastSequence, "1");

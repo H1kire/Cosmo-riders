@@ -255,13 +255,16 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     let duplicateReady = false;
     let checkpointReady = false;
     let journalReady = false;
+    let leaseReady = !input.leaseToken;
+    let leaseValid = !input.leaseToken;
     let checkpoint: StoredCheckpoint | undefined;
     let priorJournal: StoredJournalEntry[] = [];
     let committed = false;
     let rejected = false;
 
     const finishReads = () => {
-      if (!headReady || !duplicateReady || !checkpointReady || !journalReady || !leaseReady) return;\n      if (!leaseValid) { rejected = true; try { transaction.abort(); } catch { /* already completed */ } return; }
+      if (!headReady || !duplicateReady || !checkpointReady || !journalReady || !leaseReady) return;
+      if (!leaseValid) { rejected = true; try { transaction.abort(); } catch { /* already completed */ } return; }
       if (!head || !checkpoint || duplicate || head.revision !== input.expectedRevision
           || !sameSnapshot(head.snapshot, input.opening) || !isDecimal(head.lastSequence)) {
         rejected = true;

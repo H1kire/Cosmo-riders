@@ -20,7 +20,21 @@ export interface ThermalApplicationRuntime {
 
 export interface PlanetaryThermalApplicationLifecycleOptions {
   readonly openPersistence: (bodyId: string) => Promise<ThermalApplicationPersistence>;
-  readonly createRuntime: (persistence: ThermalApplicationPersistence) => ThermalApplicationRuntime;
+  readonly createRuntime: (
+    persistence: ThermalApplicationPersistence,
+    eventModelForScope?: (
+      job: ThermalScheduledJob,
+      opening: ThermalReservoirSnapshot,
+    ) => Promise<PlanetaryThermalEventModel | null>,
+  ) => ThermalApplicationRuntime;
+  readonly physicalEventModels?: {
+    readonly createRegistry: (bodyId: string) => PlanetaryPhysicalEventModelRegistry;
+    readonly initialSelections: (bodyId: string) => Promise<readonly PhysicalEventModelConfigurationSelection[]>;
+    readonly openConfiguration?: (
+      bodyId: string,
+      registry: PlanetaryPhysicalEventModelRegistry,
+    ) => Promise<PlanetaryPhysicalEventModelPersistence>;
+  };
   readonly createInitialSnapshot: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>;
 }
 

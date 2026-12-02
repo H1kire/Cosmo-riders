@@ -1,5 +1,5 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
-import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord, ThermalRecoveryEvidenceRetentionPolicy, ThermalRecoveryEvidenceRetentionReport } from "./contracts/thermal-persistence";
 import { ThermalLeaseCoordinator, type ThermalLeaseChannelFactory, type ThermalLeaseNotice } from "./thermal-lease-coordination";
 import { PlanetaryThermalPersistenceRuntimeAdapter, type RecoveredThermalScope, type ThermalPersistenceRuntimeAdapterOptions } from "./thermal-persistence-runtime-adapter";
 import type { PlanetaryThermalEventModel, PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
@@ -30,6 +30,7 @@ export interface ThermalApplicationPersistence {
     readonly capturedAtUnixMs: number;
     readonly digestHex: string;
   }[]>;
+  pruneRecoveryEvidence?(policy: ThermalRecoveryEvidenceRetentionPolicy): Promise<ThermalRecoveryEvidenceRetentionReport>;
   close(): void;
 }
 
@@ -63,6 +64,11 @@ export interface PlanetaryThermalApplicationLifecycleOptions {
     readonly heartbeatIntervalMs?: number;
     readonly createOwnerId?: (bodyId: string) => string;
     readonly channelFactory?: ThermalLeaseChannelFactory | null;
+  };
+  /** Opt-in idle maintenance; archive pruning never runs inside a simulation tick. */
+  readonly recoveryEvidenceMaintenance?: {
+    readonly intervalMs: number;
+    readonly policy: ThermalRecoveryEvidenceRetentionPolicy;
   };
 }
 
@@ -410,6 +416,7 @@ export class PlanetaryThermalApplicationLifecycle {
         leaseToken,
         leaseCoordinator,
         () => { unsubscribeLeaseNotices?.(); unsubscribeLeaseNotices = null; },
+        this.options.recoveryEvidenceMaintenance,
       );
       this.sessions.set(input.bodyId, session);
       await session.refreshAuthoritativeState(input.activeRegionIds);
@@ -500,6 +507,12 @@ function sameScope(a: ThermalScope, b: ThermalScope): boolean {
     || (b.kind === "regional" && a.regionId === b.regionId));
 }
 
+export type ThermalEvidenceMaintenanceResult =
+  | { readonly status: "completed"; readonly report: ThermalRecoveryEvidenceRetentionReport }
+  | { readonly status: "skipped"; readonly reason: "closed" | "tick-running" | "unsupported" }
+  | { readonly status: "lease-lost" }
+  | { readonly status: "failed"; readonly reason: string };
+
 export class PlanetaryThermalApplicationSession {
   private closed = false;
   private ticking = false;
@@ -511,6 +524,8 @@ export class PlanetaryThermalApplicationSession {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private closing: Promise<void> | null = null;
   private heartbeatInFlight = false;
+  private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
+  private maintenanceInFlight: Promise<ThermalEvidenceMaintenanceResult> | null = null;
   private readonly leaseToken: ThermalLeaseToken;
   private readonly leaseCoordinator: ThermalLeaseCoordinator;
   private readonly unsubscribeLeaseNotices: () => void;
@@ -532,6 +547,7 @@ export class PlanetaryThermalApplicationSession {
     leaseToken: ThermalLeaseToken,
     leaseCoordinator: ThermalLeaseCoordinator,
     unsubscribeLeaseNotices: () => void,
+    private readonly recoveryEvidenceMaintenance?: PlanetaryThermalApplicationLifecycleOptions["recoveryEvidenceMaintenance"],
   ) {
     this.recoveryEvidence = recoveryEvidence;
     this.leaseToken = leaseToken;
@@ -539,6 +555,12 @@ export class PlanetaryThermalApplicationSession {
     this.unsubscribeLeaseNotices = unsubscribeLeaseNotices;
     this.leaseCoordinator.subscribe(notice => { void this.verifyLeaseAfterNotice(notice); });
     this.heartbeatTimer = setInterval(() => { void this.renewLeaseHeartbeat(); }, leaseOptions.heartbeatIntervalMs);
+    if (recoveryEvidenceMaintenance) {
+      if (!Number.isSafeInteger(recoveryEvidenceMaintenance.intervalMs) || recoveryEvidenceMaintenance.intervalMs < 1_000) {
+        throw new Error("thermalEvidenceMaintenanceIntervalInvalid");
+      }
+      this.maintenanceTimer = setInterval(() => { void this.runRecoveryEvidenceMaintenance(); }, recoveryEvidenceMaintenance.intervalMs);
+    }
   }
 
   private async renewLeaseHeartbeat(): Promise<void> {
@@ -624,6 +646,45 @@ export class PlanetaryThermalApplicationSession {
     return this.modelConfiguration.save(expectedRevision, selections);
   }
 
+  /**
+   * Runs one bounded archive-retention pass only while the session is idle.
+   * Calls are coalesced; lease ownership is revalidated before destructive work.
+   */
+  async runRecoveryEvidenceMaintenance(): Promise<ThermalEvidenceMaintenanceResult> {
+    if (this.closed) return { status: "skipped", reason: "closed" };
+    if (this.ticking) return { status: "skipped", reason: "tick-running" };
+    if (!this.recoveryEvidenceMaintenance || !this.persistence.pruneRecoveryEvidence) {
+      return { status: "skipped", reason: "unsupported" };
+    }
+    if (this.maintenanceInFlight) return this.maintenanceInFlight;
+    const task = (async (): Promise<ThermalEvidenceMaintenanceResult> => {
+      try {
+        const lease = await this.persistence.getLeaseStatus(this.leaseToken.ownerId);
+        if (lease.state !== "ownedByThisTab"
+            || lease.lease.ownerId !== this.leaseToken.ownerId
+            || lease.lease.generation !== this.leaseToken.generation) {
+          await this.handleLeaseLoss();
+          return { status: "lease-lost" };
+        }
+        if (this.closed) return { status: "skipped", reason: "closed" };
+        if (this.ticking) return { status: "skipped", reason: "tick-running" };
+        const report = await this.persistence.pruneRecoveryEvidence(this.recoveryEvidenceMaintenance.policy);
+        return { status: "completed", report };
+      } catch (error) {
+        return {
+          status: "failed",
+          reason: error instanceof Error ? error.message.slice(0, 512) : String(error).slice(0, 512),
+        };
+      }
+    })();
+    this.maintenanceInFlight = task;
+    try {
+      return await task;
+    } finally {
+      if (this.maintenanceInFlight === task) this.maintenanceInFlight = null;
+    }
+  }
+
   async tick(input: {
     readonly activeRegionIds: readonly number[];
     readonly targetGameMicros: string;
@@ -631,6 +692,7 @@ export class PlanetaryThermalApplicationSession {
   }): ReturnType<PlanetaryThermalRuntime["tick"]> {
     if (this.closed) throw new Error("thermalPlanetSessionClosed");
     if (this.ticking) throw new Error("thermalTickAlreadyRunning");
+    if (this.maintenanceInFlight) throw new Error("thermalTickDuringEvidenceMaintenance");
     validateRegionIds(input.activeRegionIds);
     const blockedRegion = input.activeRegionIds.find(id => this.quarantinedRegions.has(id));
     if (blockedRegion !== undefined) throw new Error(`thermalRegionalScopeQuarantined:${blockedRegion}`);
@@ -975,9 +1037,14 @@ export class PlanetaryThermalApplicationSession {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    if (this.maintenanceTimer !== null) {
+      clearInterval(this.maintenanceTimer);
+      this.maintenanceTimer = null;
+    }
     this.activeAbort?.abort();
     this.closing = (async () => {
       await this.activeTickFinished;
+      await this.maintenanceInFlight;
       try {
         const released = await this.persistence.releaseLease();
         this.leaseCoordinator.publish(released ? "released" : "lost", this.leaseToken);

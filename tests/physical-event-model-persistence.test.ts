@@ -75,6 +75,7 @@ test("saves exact model descriptor, version, parameter snapshot and scope bindin
   if (!saved.ok) return;
   assert.equal(saved.configuration.revision, "1");
   assert.equal(saved.configuration.bodyId, "earth");
+  assert.equal(saved.configuration.planetSeed, "42");
   assert.equal(saved.configuration.models[0]?.version, "1.2.0");
   assert.deepEqual(saved.configuration.models[0]?.parameterValues, { heatTransfer: 12.5 });
   assert.equal(saved.configuration.scopeBindings.length, 2);
@@ -202,4 +203,32 @@ test("save rejects model bindings to unsupported Global or Regional scopes befor
   }]);
   assert.deepEqual(result, { ok: false, error: "scopeMismatch", detail: "global-only@1.0.0" });
   assert.equal(store.value, null);
+});
+
+
+test("rejects a persisted model configuration when the deterministic planet seed changes", async () => {
+  const store = new MemoryConfigurationStore();
+  const writer = new PlanetaryPhysicalEventModelPersistence("earth", store, createRegistry());
+  assert.equal((await writer.save(null, [globalBinding])).ok, true);
+  const differentSeedRegistry = new PlanetaryPhysicalEventModelRegistry("43", {
+    scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
+    maxSourceEvents: 8, maxTransferEvents: 16,
+  });
+  assert.deepEqual(differentSeedRegistry.register({
+    descriptor: {
+      modelId: "atmospheric-storms", version: "1.2.0",
+      supportedScopes: ["global", "regional"],
+      parameters: [{ key: "heatTransfer", type: "number", unit: "W/K", required: true, minimum: 0 }],
+      events: [{
+        eventTypeId: "atmospheric-storm", cadenceGameMicros: "1000000",
+        importance: "significant", supportedScopes: ["global", "regional"], parameterKeys: ["heatTransfer"],
+      }],
+    },
+    parameterValues: { heatTransfer: 12.5 },
+    resolveEffects: () => [],
+  }), { ok: true });
+  const restarted = new PlanetaryPhysicalEventModelPersistence("earth", store, differentSeedRegistry);
+  assert.deepEqual(await restarted.loadAndValidate(), {
+    ok: false, error: "invalidConfiguration",
+  });
 });

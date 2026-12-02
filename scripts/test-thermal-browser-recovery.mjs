@@ -1170,6 +1170,72 @@ async function runEvidenceRetentionQuarantineSnapshotScenario(page) {
 }
 
 
+async function runEvidenceRetentionRejectsMalformedQuarantineScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-malformed-quarantine";
+    const scope = { kind: "regional", regionId: 812 };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 300 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["malformed-quarantine-old", 10], ["malformed-quarantine-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("malformed quarantine archive seed rejected");
+    }
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const malformed = [
+      { schemaVersion: 2, scope, reason: "bad-version", detectedAtUnixMs: 1, scopeKey: "regional:812" },
+      { schemaVersion: 1, scope, reason: "   ", detectedAtUnixMs: 1, scopeKey: "regional:812" },
+      { schemaVersion: 1, scope, reason: "bad-time", detectedAtUnixMs: -1, scopeKey: "regional:812" },
+      { schemaVersion: 1, scope, reason: "bad-key", detectedAtUnixMs: 1, scopeKey: "regional:813" },
+    ];
+    const outcomes = [];
+    for (const record of malformed) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(["thermalQuarantines"], "readwrite");
+        tx.objectStore("thermalQuarantines").put(record);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error("malformed quarantine fixture write aborted"));
+      });
+      try {
+        await store.pruneRecoveryEvidence({
+          maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+          olderThanUnixMs: 100, maxDeletesPerRun: 2,
+        });
+        outcomes.push("accepted");
+      } catch (error) {
+        outcomes.push(error.code ?? error.message);
+      }
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = db.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(entry => entry.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    store.close();
+    return { outcomes, remaining };
+  `);
+  assert.deepEqual(result.outcomes, ["invalidInput", "invalidInput", "invalidInput", "invalidInput"],
+    "retention accepted malformed quarantine metadata that listQuarantines rejects");
+  assert.deepEqual(result.remaining, ["malformed-quarantine-new", "malformed-quarantine-old"],
+    "retention deleted evidence after encountering malformed quarantine metadata");
+  console.log("PASS Chromium evidence retention rejects malformed durable quarantine records atomically");
+}
+
+
 async function runRepairPreflightScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1391,6 +1457,7 @@ try {
   await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);
   await runEvidenceRetentionQuarantineSnapshotScenario(page);
+  await runEvidenceRetentionRejectsMalformedQuarantineScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);
   await seedCrashRecoveryData(page);

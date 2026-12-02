@@ -647,11 +647,26 @@ async function runControlledRepairScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
     const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
     const { verifyThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
     const databaseName = "cosmo-thermal-controlled-repair";
     const scope = { kind: "regional", regionId: 81 };
     const snapshot = time => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
-    const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+    const baseStore = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 9900 });
+    const interruptedStore = new Proxy(baseStore, {
+      get(target, property) {
+        if (property === "repairAuthoritativeHead") {
+          return async input => {
+            const committed = await target.repairAuthoritativeHead(input);
+            if (committed) throw new Error("simulatedLostRepairResponseAfterCommit");
+            return committed;
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(interruptedStore, {
       databaseName, createTransactionId: () => "repair-browser-" + crypto.randomUUID(), now: () => 9900,
     });
     await adapter.initialize(scope, snapshot("0"));
@@ -696,22 +711,44 @@ async function runControlledRepairScenario(page) {
     const audits = await adapter.listRepairAudits(scope);
     const backup = await adapter.readRepairBackup("browser-repair-81");
     const backupValid = backup ? await verifyThermalRecoveryEvidence(backup) : false;
+    const verification = await adapter.verifyRepairCommit("browser-repair-81");
     const after = await adapter.exportRecoveryEvidence(scope);
     adapter.close();
     return {
-      preflight: preflight.status, repair: repair.status, revision: recovered.revision,
-      lastSequence: recovered.lastSequence, auditCount: audits.length,
-      backupValid, quarantine: after.records.quarantine,
+      preflight: preflight.status, repair: repair.status, verification: verification.status,
+      revision: recovered.revision, lastSequence: recovered.lastSequence,
+      auditCount: audits.length, backupValid, quarantine: after.records.quarantine,
     };
   `);
   assert.equal(result.preflight, "ready");
-  assert.equal(result.repair, "committed");
+  assert.equal(result.repair, "failed", "simulated lost response should not be reported as a successful execution result");
+  assert.equal(result.verification, "verified", "durable commit was not independently verified after response loss");
   assert.equal(result.revision, "1");
   assert.equal(result.lastSequence, "1");
   assert.equal(result.auditCount, 1);
   assert.equal(result.backupValid, true);
   assert.equal(result.quarantine, null);
   console.log("PASS Chromium atomic controlled Head repair, durable backup and audit");
+}
+
+async function runPostRestartRepairVerification(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
+    const databaseName = "cosmo-thermal-controlled-repair";
+    const scope = { kind: "regional", regionId: 81 };
+    const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName, createTransactionId: () => "post-restart-" + crypto.randomUUID(), now: () => 10000,
+    });
+    const verification = await adapter.verifyRepairCommit("browser-repair-81");
+    const recovered = await adapter.loadRecovered(scope);
+    adapter.close();
+    return { status: verification.status, revision: recovered.revision, sequence: recovered.lastSequence };
+  `);
+  assert.equal(result.status, "verified", "repair verification failed after Chromium process restart");
+  assert.equal(result.revision, "1");
+  assert.equal(result.sequence, "1");
+  console.log("PASS Chromium restart verifies durable repair audit, backup and recovered Head");
 }
 
 async function stopChromiumGracefully() {
@@ -752,6 +789,7 @@ try {
 
   ({ child: browserProcess, browser, context } = await launchChromium());
   const recoveryPage = await context.newPage();
+  await runPostRestartRepairVerification(recoveryPage);
   await verifyAfterCrash(recoveryPage);
   await stopChromiumGracefully();
   browserProcess = null;

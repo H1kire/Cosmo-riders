@@ -364,6 +364,35 @@ test("application lifecycle restores pinned physical models and supplies them to
   await session.close();
   assert.equal(modelStore.closed, 1);
   assert.equal(thermalPersistence.closed, 1);
+
+  // A new application lifecycle restores the persisted v2 selection without first-run defaults.
+  const reactivatedPersistence = new FakePersistence();
+  let reactivatedProvider: Parameters<NonNullable<PlanetaryThermalApplicationLifecycleOptions["createRuntime"]>>[1];
+  const reactivatedLifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return reactivatedPersistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    physicalEventModels: {
+      createRegistry: () => physicalModelRegistry(),
+      async initialSelections() { throw new Error("firstRunSelectionsMustNotBeRequested"); },
+      async openConfiguration(bodyId, registry) {
+        return new PlanetaryPhysicalEventModelPersistence(bodyId, modelStore, registry);
+      },
+    },
+    createRuntime(_persistence, provider) {
+      reactivatedProvider = provider;
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+  const reactivatedSession = await reactivatedLifecycle.activate({ bodyId: "earth", activeRegionIds: [5] });
+  const restoredModel = await reactivatedProvider!(
+    { scope: { kind: "global" } } as ThermalScheduledJob,
+    snapshot({ kind: "global" }),
+  );
+  assert.equal(restoredModel?.definitions[0]?.eventTypeId, "test-storm-v2");
+  assert.equal(modelStore.value?.revision, "2");
+  await reactivatedSession.close();
+  assert.equal(modelStore.closed, 2);
+  assert.equal(reactivatedPersistence.closed, 1);
 });
 
 test("application lifecycle blocks activation when a pinned physical model version is unavailable", async () => {

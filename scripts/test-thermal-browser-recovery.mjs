@@ -471,6 +471,93 @@ async function runBrowserIntegrityScenario(page) {
   console.log("PASS Chromium IndexedDB abort, corruption isolation and durable quarantine registry");
 }
 
+async function runEvidenceExportScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
+    const { verifyThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-export";
+    const scope = { kind: "regional", regionId: 44 };
+    const makeSnapshot = time => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+    const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName,
+      createTransactionId: () => "evidence-" + crypto.randomUUID(),
+      now: () => 777,
+    });
+    await adapter.initialize(scope, makeSnapshot("0"));
+    await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: makeSnapshot("0"), candidate: makeSnapshot("12"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "12", events: [] },
+    });
+    const lease = await adapter.acquireLease("evidence-quarantine-writer", 5000);
+    if (!lease) throw new Error("could not acquire evidence quarantine lease");
+    const quarantine = {
+      schemaVersion: 1, scope,
+      reason: "thermalPersistenceRecoveryFailed:revisionChainMismatch",
+      detectedAtUnixMs: 700,
+    };
+    await adapter.putQuarantine(quarantine);
+    await adapter.releaseLease();
+
+    const readRaw = async () => {
+      const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(databaseName, 3);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => resolve(request.result);
+      });
+      const value = await new Promise((resolve, reject) => {
+        const tx = database.transaction(["thermalHeads", "thermalCheckpoints", "thermalJournal", "thermalQuarantines"], "readonly");
+        const key = "regional:44";
+        const requests = [
+          tx.objectStore("thermalHeads").get(key),
+          tx.objectStore("thermalCheckpoints").get(key),
+          tx.objectStore("thermalJournal").index("byScope").getAll(key),
+          tx.objectStore("thermalQuarantines").get(key),
+        ];
+        Promise.all(requests.map(request => new Promise((res, rej) => {
+          request.onsuccess = () => res(request.result ?? null);
+          request.onerror = () => rej(request.error);
+        }))).then(resolve, reject);
+        tx.onabort = () => reject(tx.error ?? new Error("raw evidence read aborted"));
+      });
+      database.close();
+      return value;
+    };
+    const before = await readRaw();
+    const bundle = await adapter.exportRecoveryEvidence(scope);
+    const after = await readRaw();
+    const validDigest = await verifyThermalRecoveryEvidence(bundle);
+    const tampered = {
+      ...bundle,
+      records: {
+        ...bundle.records,
+        head: { ...bundle.records.head, revision: "999" },
+      },
+    };
+    const tamperedAccepted = await verifyThermalRecoveryEvidence(tampered);
+    const output = {
+      validDigest,
+      tamperedAccepted,
+      before,
+      exported: bundle.records,
+      after,
+      exportedAt: bundle.exportedAtUnixMs,
+      digest: bundle.integrity.digestHex,
+    };
+    adapter.close();
+    return output;
+  `);
+  assert.equal(result.validDigest, true, "SHA-256 evidence digest did not verify");
+  assert.equal(result.tamperedAccepted, false, "tampered evidence bundle passed SHA-256 verification");
+  assert.deepEqual(result.exported, result.before, "export did not preserve raw IndexedDB records");
+  assert.deepEqual(result.after, result.before, "evidence export changed IndexedDB source records");
+  assert.equal(result.exported.quarantine.scope.regionId, 44, "Regional quarantine metadata missing from evidence");
+  assert.equal(result.exported.head.scopeKey, "regional:44", "raw IndexedDB storage metadata was stripped");
+  assert.equal(result.digest.length, 64);
+  assert.equal(result.exportedAt, 777);
+  console.log("PASS Chromium raw evidence export, SHA-256 integrity and IndexedDB immutability");
+}
+
 async function stopChromiumGracefully() {
   try { await browser?.close(); } catch { /* process may already be gone */ }
   if (browserProcess && browserProcess.exitCode === null && browserProcess.signalCode === null) {
@@ -490,6 +577,7 @@ try {
   const page = await context.newPage();
   await runBfCacheScenario(page);
   await runBrowserIntegrityScenario(page);
+  await runEvidenceExportScenario(page);
   await seedCrashRecoveryData(page);
 
   const killed = browserProcess;

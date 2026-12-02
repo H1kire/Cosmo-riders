@@ -13,6 +13,7 @@ Implemented layers:
 - browser IndexedDB persistence with per-scope heads, atomic head+journal+idempotency commits, abort rollback and checkpoint compaction;
 - runtime persistence adapter that verifies checkpoint+journal recovery before exposing revisions, forwards transfer batches into atomic CAS commits, and supports recovered-state loading and checkpoint creation;
 - application lifecycle manager with per-planet IndexedDB isolation, one live runtime per planet, Global startup recovery, lazy Regional loading, tick snapshot refresh, and orderly Worker/connection shutdown;
+- browser page lifecycle binding that serializes `pagehide` shutdown and `pageshow` recovery, releases leases before BFCache suspension, and rejects stale activation races;
 - physical event model lifecycle integration: exact configuration restore/validation, first-run explicit configuration, scope-bound provider injection into Thermal Runtime, lazy Regional default binding persistence, guarded configuration updates, and orderly configuration-store shutdown;
 - production lifecycle runtime factory (`thermal-application-runtime-factory.ts`) that forwards the restored per-scope model provider into `createPlanetaryThermalRuntime` and refuses persistence adapters without transactional revision reads and atomic compare-and-commit;
 - live tick consistency: per-scope Global/Regional commits, partial-failure isolation, retry from committed snapshots, durable source-event identity/cursor recovery, and multi-scope event integration tests;
@@ -63,3 +64,10 @@ The application lifecycle acquires one IndexedDB lease per planet before activat
 The event execution tests assert that a source event already present in the recovered identity ledger is skipped before its physical effect resolver is called. Runtime integration tests restore the ledger and cursor set, execute a replayed interval without emitting a duplicate transfer, persist the recovered cursor set atomically, and plan the following interval from that cursor. Checkpoint compaction tests verify that applied IDs and cursor state survive journal truncation.
 
 The idempotency guarantee is scoped to each durable Global or Regional stream and depends on atomic snapshot+journal+event-ledger commits. It does not claim exactly-once execution for side effects outside this persistence transaction.
+
+
+## Browser page lifecycle binding
+
+`ThermalBrowserLifecycleBinding` connects an application lifecycle instance to browser page events. Start it after the host has selected the current planet; provide `eventTarget: window` and a resolver for the current `PlanetaryThermalActivation`. `pagehide` queues orderly session shutdown and lease release. `pageshow` reopens the selected planet and runs the normal lease-acquisition plus authoritative checkpoint/journal recovery path before exposing a session. Transitions are serialized, duplicate pageshow events are idempotent, and a pagehide racing a pending activation invalidates that activation. Call `stop()` when the owning application shell is disposed.
+
+This event bridge improves normal navigation and BFCache behavior. Browsers do not guarantee that `pagehide` runs during process termination, power loss, or a forced kill. Those cases rely on IndexedDB transaction atomicity, lease expiry/fencing, and recovery on the next activation. The bridge is an exported integration point; the main application entry point must explicitly instantiate it with the actual selected-planet provider.

@@ -61,19 +61,35 @@ test("evidence verification rejects altered source records or digest", async () 
   assert.equal(await verifyThermalRecoveryEvidence(alteredDigest), false);
 });
 
-test("adapter exports one read-only raw snapshot and never calls persistence mutations", async () => {
+test("adapter archives exported evidence and exposes verified durable retrieval", async () => {
   let evidenceReads = 0;
-  let writes = 0;
+  let archiveWrites = 0;
+  const archive = new Map<string, {
+    evidenceId: string; scope: ThermalScope; capturedAtUnixMs: number; digestHex: string;
+    bundle: Awaited<ReturnType<typeof createThermalRecoveryEvidence>>;
+  }>();
   const store: PlanetaryThermalPersistenceStore = {
-    async initialize() { writes++; return false; },
+    async initialize() { return false; },
     async load() { return { head: null, checkpoint: null, journal: [] }; },
     async readEvidence(requestedScope) {
       evidenceReads++;
       assert.deepEqual(requestedScope, scope);
       return structuredClone(records);
     },
-    async commit() { writes++; return false; },
-    async checkpoint() { writes++; return false; },
+    async putRecoveryEvidence(record) {
+      archiveWrites++;
+      archive.set(record.evidenceId, record);
+      return true;
+    },
+    async readRecoveryEvidence(id) { return archive.get(id) ?? null; },
+    async listRecoveryEvidence(requestedScope) {
+      return [...archive.values()].filter(item => !requestedScope
+        || (item.scope.kind === requestedScope.kind
+          && (item.scope.kind === "global" || (requestedScope.kind === "regional"
+            && item.scope.regionId === requestedScope.regionId))));
+    },
+    async commit() { return false; },
+    async checkpoint() { return false; },
   };
   const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
     createTransactionId: () => "unused",
@@ -83,7 +99,29 @@ test("adapter exports one read-only raw snapshot and never calls persistence mut
   assert.equal(bundle.exportedAtUnixMs, 502);
   assert.equal(await verifyThermalRecoveryEvidence(bundle), true);
   assert.equal(evidenceReads, 1);
-  assert.equal(writes, 0);
+  assert.equal(archiveWrites, 1);
+  const summaries = await adapter.listRecoveryEvidence(scope);
+  assert.equal(summaries.length, 1);
+  assert.equal(summaries[0]?.digestHex, bundle.integrity.digestHex);
+  assert.deepEqual(await adapter.readRecoveryEvidence(summaries[0]!.evidenceId), bundle);
+});
+
+test("adapter fails closed when durable evidence archive is unavailable", async () => {
+  const store: PlanetaryThermalPersistenceStore = {
+    async initialize() { return false; },
+    async load() { return { head: null, checkpoint: null, journal: [] }; },
+    async readEvidence() { return structuredClone(records); },
+    async commit() { return false; },
+    async checkpoint() { return false; },
+  };
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
+    createTransactionId: () => "unused",
+    now: () => 503,
+  });
+  await assert.rejects(
+    () => adapter.exportRecoveryEvidence(scope),
+    /thermalPersistenceEvidenceArchiveUnsupported/,
+  );
 });
 
 test("evidence export fails closed when the store has no raw evidence reader", async () => {

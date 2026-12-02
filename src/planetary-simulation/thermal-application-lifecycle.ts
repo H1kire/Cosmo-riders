@@ -1,5 +1,5 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
-import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord } from "./contracts/thermal-persistence";
 import { ThermalLeaseCoordinator, type ThermalLeaseChannelFactory, type ThermalLeaseNotice } from "./thermal-lease-coordination";
 import { PlanetaryThermalPersistenceRuntimeAdapter, type RecoveredThermalScope, type ThermalPersistenceRuntimeAdapterOptions } from "./thermal-persistence-runtime-adapter";
 import type { PlanetaryThermalEventModel, PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
@@ -15,6 +15,9 @@ export interface ThermalApplicationPersistence {
   renewLease(ttlMs: number): Promise<ThermalLeaseRecord | null>;
   releaseLease(): Promise<boolean>;
   getLeaseStatus(ownerId: string): Promise<ThermalLeaseStatus>;
+  listQuarantines(): Promise<readonly ThermalQuarantineRecord[]>;
+  putQuarantine(record: ThermalQuarantineRecord): Promise<ThermalQuarantineRecord>;
+  clearQuarantine(expected: ThermalQuarantineRecord): Promise<boolean>;
   close(): void;
 }
 
@@ -157,6 +160,7 @@ export class PlanetaryThermalApplicationLifecycle {
     const leaseOptions = resolveLeaseOptions(this.options.crossTabLease);
     let runtime: ThermalApplicationRuntime | null = null;
     let session: PlanetaryThermalApplicationSession | null = null;
+    const quarantinedRegions = new Map<number, ThermalQuarantineRecord>();
     let modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null;
     let modelProvider: ((job: ThermalScheduledJob, opening: ThermalReservoirSnapshot) => Promise<PlanetaryThermalEventModel | null>) | undefined;
     let ensureModelScope: ((scope: ThermalScope) => Promise<void>) | null = null;
@@ -168,6 +172,13 @@ export class PlanetaryThermalApplicationLifecycle {
       if (!lease) throw new Error("thermalPlanetAlreadyOwnedByAnotherTab");
       leaseAcquired = true;
       const leaseToken: ThermalLeaseToken = { ownerId: lease.ownerId, generation: lease.generation };
+      for (const record of await persistence.listQuarantines()) {
+        if (record.schemaVersion !== 1 || record.scope.kind !== "regional"
+            || !Number.isSafeInteger(record.scope.regionId) || record.scope.regionId < 0) {
+          throw new Error("thermalQuarantineMetadataInvalid");
+        }
+        quarantinedRegions.set(record.scope.regionId, record);
+      }
       acquiredLeaseToken = leaseToken;
       leaseCoordinator = new ThermalLeaseCoordinator(input.bodyId, ownerId, {
         channelFactory: this.options.crossTabLease?.channelFactory,
@@ -284,14 +295,20 @@ export class PlanetaryThermalApplicationLifecycle {
       const global = await this.loadOrInitialize(persistence, { kind: "global" });
       assertActivationLease();
       const regions = new Map<number, ThermalReservoirSnapshot>();
-      const quarantinedRegions = new Map<number, string>();
       for (const id of input.activeRegionIds) {
+        if (quarantinedRegions.has(id)) continue;
         const scope = { kind: "regional" as const, regionId: id };
         try {
           regions.set(id, await this.loadOrInitialize(persistence, scope));
         } catch (error) {
           if (!isThermalScopeCorruption(error)) throw error;
-          quarantinedRegions.set(id, error instanceof Error ? error.message : String(error));
+          const record: ThermalQuarantineRecord = {
+            schemaVersion: 1,
+            scope,
+            reason: error instanceof Error ? error.message : String(error),
+            detectedAtUnixMs: Date.now(),
+          };
+          quarantinedRegions.set(id, await persistence.putQuarantine(record));
         }
         assertActivationLease();
       }
@@ -431,7 +448,7 @@ export class PlanetaryThermalApplicationSession {
     private globalSnapshot: ThermalReservoirSnapshot,
     private readonly regionalSnapshots: Map<number, ThermalReservoirSnapshot>,
     private readonly loadRegion: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>,
-    private readonly quarantinedRegions: Map<number, string>,
+    private readonly quarantinedRegions: Map<number, ThermalQuarantineRecord>,
     private readonly onClose: () => void,
     private readonly leaseOptions: ResolvedThermalLeaseOptions,
     private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null,
@@ -532,7 +549,7 @@ export class PlanetaryThermalApplicationSession {
             this.regionalSnapshots.set(id, snapshot);
           } catch (error) {
             if (isThermalScopeCorruption(error)) {
-              this.quarantinedRegions.set(id, error instanceof Error ? error.message : String(error));
+              await this.persistRegionalQuarantine(id, error instanceof Error ? error.message : String(error));
               throw new Error(`thermalRegionalScopeQuarantined:${id}`);
             }
             throw error;
@@ -598,9 +615,7 @@ export class PlanetaryThermalApplicationSession {
         state = await this.persistence.loadRecovered(scope);
       } catch (error) {
         if (scope.kind === "regional" && isThermalScopeCorruption(error)) {
-          this.quarantinedRegions.set(scope.regionId, error instanceof Error ? error.message : String(error));
-          this.regionalSnapshots.delete(scope.regionId);
-          this.recoveredScopes.delete(scopeKey(scope));
+          await this.persistRegionalQuarantine(scope.regionId, error instanceof Error ? error.message : String(error));
           continue;
         }
         this.scheduleLeaseLoss();
@@ -611,13 +626,20 @@ export class PlanetaryThermalApplicationSession {
           || !/^(0|[1-9][0-9]*)$/.test(state.lastSequence)
           || !Array.isArray(state.appliedEventIds) || !Array.isArray(state.eventCursors)) {
         if (scope.kind === "regional") {
-          this.quarantinedRegions.set(scope.regionId, "thermalAuthoritativeRecoveryResultInvalid");
-          this.regionalSnapshots.delete(scope.regionId);
-          this.recoveredScopes.delete(scopeKey(scope));
+          await this.persistRegionalQuarantine(scope.regionId, "thermalAuthoritativeRecoveryResultInvalid");
           continue;
         }
         this.scheduleLeaseLoss();
         throw new Error("thermalAuthoritativeRecoveryResultInvalid");
+      }
+      if (scope.kind === "regional") {
+        const quarantine = this.quarantinedRegions.get(scope.regionId);
+        if (quarantine) {
+          if (!await this.persistence.clearQuarantine(quarantine)) {
+            throw new Error(`thermalQuarantineMetadataConflict:${scope.regionId}`);
+          }
+          this.quarantinedRegions.delete(scope.regionId);
+        }
       }
       this.recoveredScopes.set(scopeKey(scope), state);
       if (scope.kind === "global") this.globalSnapshot = state.snapshot;
@@ -636,12 +658,25 @@ export class PlanetaryThermalApplicationSession {
     return this.recoveredScopes.get(scopeKey(scope)) ?? null;
   }
 
+  private async persistRegionalQuarantine(regionId: number, reason: string): Promise<void> {
+    const existing = this.quarantinedRegions.get(regionId);
+    const record: ThermalQuarantineRecord = {
+      schemaVersion: 1,
+      scope: { kind: "regional", regionId },
+      reason: reason.slice(0, 2048),
+      detectedAtUnixMs: existing?.detectedAtUnixMs ?? Date.now(),
+    };
+    const persisted = await this.persistence.putQuarantine(record);
+    this.quarantinedRegions.set(regionId, persisted);
+    this.regionalSnapshots.delete(regionId);
+    this.recoveredScopes.delete(`regional:${regionId}`);
+  }
   get quarantinedRegionalIds(): readonly number[] {
     return [...this.quarantinedRegions.keys()].sort((a, b) => a - b);
   }
 
   getRegionalQuarantineReason(regionId: number): string | null {
-    return this.quarantinedRegions.get(regionId) ?? null;
+    return this.quarantinedRegions.get(regionId)?.reason ?? null;
   }
 
   /** Explicit retry after external repair or migration; source records are never rewritten here. */
@@ -653,14 +688,11 @@ export class PlanetaryThermalApplicationSession {
     try {
       const snapshot = await this.loadRegion({ kind: "regional", regionId });
       this.regionalSnapshots.set(regionId, snapshot);
-      this.quarantinedRegions.delete(regionId);
       await this.refreshAuthoritativeState([regionId]);
       return !this.quarantinedRegions.has(regionId);
     } catch (error) {
       if (!isThermalScopeCorruption(error)) throw error;
-      this.quarantinedRegions.set(regionId, error instanceof Error ? error.message : String(error));
-      this.regionalSnapshots.delete(regionId);
-      this.recoveredScopes.delete(`regional:${regionId}`);
+      await this.persistRegionalQuarantine(regionId, error instanceof Error ? error.message : String(error));
       return false;
     }
   }
@@ -696,7 +728,7 @@ export class PlanetaryThermalApplicationSession {
           this.regionalSnapshots.set(id, snapshot);
         } catch (error) {
           if (isThermalScopeCorruption(error)) {
-            this.quarantinedRegions.set(id, error instanceof Error ? error.message : String(error));
+            await this.persistRegionalQuarantine(id, error instanceof Error ? error.message : String(error));
             return {
               status: "blocked",
               steps: 0,

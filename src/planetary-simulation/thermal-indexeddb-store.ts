@@ -529,6 +529,23 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       identityById.set(identity.transactionId, identity);
     }
 
+    // A transaction identity may outlive its journal entry only after checkpoint
+    // compaction has durably covered that sequence. Future/orphan reservations are corruption.
+    const journalIdentityKeys = new Set<string>();
+    for (const [key, entries] of journalByScope) {
+      for (const entry of entries) journalIdentityKeys.add(`${key}:${entry.sequence}:${entry.transactionId}`);
+    }
+    for (const identity of identities) {
+      if (!isPlainRecord(identity) || typeof identity.transactionId !== "string"
+          || typeof identity.scopeKey !== "string" || !isDecimal(identity.sequence)) continue;
+      const compoundKey = `${identity.scopeKey}:${identity.sequence}:${identity.transactionId}`;
+      if (journalIdentityKeys.has(compoundKey)) continue;
+      const checkpoint = checkpointByScope.get(identity.scopeKey);
+      if (!checkpoint || BigInt(identity.sequence) > BigInt(checkpoint.checkpointSequence)) {
+        issues.push(`orphan-transaction-identity:${identity.transactionId}`);
+      }
+    }
+
     for (const [key, entries] of journalByScope) {
       entries.sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : BigInt(a.sequence) > BigInt(b.sequence) ? 1 : 0);
       const seenSequences = new Set<string>();

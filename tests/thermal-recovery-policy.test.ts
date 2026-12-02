@@ -81,3 +81,13 @@ test("existing Regional quarantine remains authoritative even if a later report 
   assert.equal(decision.reason, "scope-already-quarantined");
   assert.equal(decision.evidenceRequired, true);
 });
+
+test("quarantine metadata for another scope cannot quarantine this scope", () => {
+  const decision = decideThermalRecoveryPolicy({
+    report: report({ kind: "regional", regionId: 13 }, "healthy", null),
+    existingQuarantine: quarantine,
+  });
+  assert.equal(decision.action, "block");
+  assert.equal(decision.reason, "quarantine-scope-mismatch");
+  assert.equal(decision.evidenceRequired, true);
+});

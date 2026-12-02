@@ -118,6 +118,7 @@ export class PlanetaryPhysicalEventModelPersistence {
     const next = {
       schemaVersion: 1 as const,
       bodyId: this.bodyId,
+      planetSeed: this.registry.getPlanetSeed(),
       models: [...modelsByKey.values()].sort((a, b) => {
         const left = `${a.modelId}@${a.version}`, right = `${b.modelId}@${b.version}`;
         return left < right ? -1 : left > right ? 1 : 0;
@@ -155,7 +156,10 @@ export class PlanetaryPhysicalEventModelPersistence {
     const configuration = await this.store.load(this.bodyId);
     if (!configuration) return { ok: false, error: "invalidConfiguration", detail: "configurationNotFound" };
     if (configuration.schemaVersion !== 1) return { ok: false, error: "unsupportedSchemaVersion" };
-    if (configuration.bodyId !== this.bodyId || !/^(0|[1-9][0-9]*)$/.test(configuration.revision)
+    if (configuration.bodyId !== this.bodyId
+        || !/^(0|[1-9][0-9]*)$/.test(configuration.planetSeed)
+        || configuration.planetSeed !== this.registry.getPlanetSeed()
+        || !/^(0|[1-9][0-9]*)$/.test(configuration.revision)
         || !Number.isSafeInteger(configuration.updatedAtUnixMs) || configuration.updatedAtUnixMs < 0) {
       return { ok: false, error: "invalidConfiguration" };
     }

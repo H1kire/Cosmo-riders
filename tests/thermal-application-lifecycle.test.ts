@@ -10,6 +10,8 @@ import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-si
 import type { RecoveredThermalScope } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
 import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalQuarantineRecord } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
 import { ThermalLeaseCoordinator, type ThermalLeaseChannel, type ThermalLeaseChannelFactory } from "../src/planetary-simulation/thermal-lease-coordination.ts";
+import type { ThermalRecoveryDiagnosticReport } from "../src/planetary-simulation/thermal-recovery-diagnostics.ts";
+import type { ThermalRecoveryEvidenceBundle } from "../src/planetary-simulation/thermal-recovery-evidence.ts";
 
 function snapshot(scope: ThermalScope, time = "0"): ThermalReservoirSnapshot {
   return { scope, accountedAtGameMicros: time, reservoirs: [] };
@@ -828,4 +830,42 @@ test("tick rejects a changed authoritative lease generation before invoking runt
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(runtimeTicks, 0);
   assert.equal(session.isClosed, true);
+});
+ 
+test("lifecycle applies the recovery policy and exposes sealed Regional evidence", async () => {
+  const persistence = new FakePersistence();
+  const scope: ThermalScope = { kind: "regional", regionId: 23 };
+  persistence.values.set("regional:23", snapshot(scope, "77"));
+  persistence.failures.set("regional:23", "thermalPersistenceRecoveryFailed:revisionChainMismatch");
+  const evidence = {
+    integrity: { digestHex: "a".repeat(64) },
+  } as ThermalRecoveryEvidenceBundle;
+  Object.assign(persistence, {
+    async inspectRecovery(requestedScope: ThermalScope): Promise<ThermalRecoveryDiagnosticReport> {
+      return {
+        scope: requestedScope,
+        status: "corruptJournal",
+        inspectedAtUnixMs: 100,
+        checkpoint: { present: true, revision: "1", sequence: "1" },
+        journal: { entryCount: 1, replayedEntries: null },
+        authoritativeHead: { present: true, revision: "2", accountedAtGameMicros: "77" },
+        recoveredHead: null,
+        failure: { source: "journal", code: "revisionChainMismatch" },
+      };
+    },
+    async exportRecoveryEvidence(): Promise<ThermalRecoveryEvidenceBundle> { return evidence; },
+  });
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(requestedScope) { return Promise.resolve(snapshot(requestedScope)); },
+    createRuntime() {
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+
+  const session = await lifecycle.activate({ bodyId: "policy-regional", activeRegionIds: [23] });
+  assert.deepEqual(session.quarantinedRegionalIds, [23]);
+  assert.equal(session.getRecoveryEvidence(scope)?.integrity.digestHex, "a".repeat(64));
+  assert.match(session.getRegionalQuarantineReason(23) ?? "", /sha256:[a]{64}/);
+  await session.close();
 });

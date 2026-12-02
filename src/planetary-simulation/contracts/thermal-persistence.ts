@@ -53,6 +53,15 @@ export type ThermalLeaseStatus =
   | { readonly state: "ownedByThisTab"; readonly lease: ThermalLeaseRecord }
   | { readonly state: "ownedByAnotherTab"; readonly lease: ThermalLeaseRecord };
 
+
+/** Durable diagnostic quarantine metadata. It never replaces authoritative scope data. */
+export interface ThermalQuarantineRecord {
+  readonly schemaVersion: 1;
+  readonly scope: { readonly kind: "regional"; readonly regionId: number };
+  readonly reason: string;
+  readonly detectedAtUnixMs: number;
+}
+
 export interface ThermalPersistenceCommit {
   readonly transactionId: string;
   readonly scope: ThermalScope;

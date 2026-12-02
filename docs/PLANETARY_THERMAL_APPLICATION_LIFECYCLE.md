@@ -152,3 +152,15 @@ Lease acquisition is followed by verified recovery of Global and all requested a
 Before each tick, it verifies the exact lease owner and fencing generation against IndexedDB and reloads those scopes from checkpoint+journal. It replaces in-memory snapshots with recovered heads. After a successful tick, it reloads durable state again, including event identities and scheduler cursors. A stale or unverifiable lease rejects the tick and schedules session shutdown.
 
 Inactive Regional scopes are not loaded or advanced until active. There is no Local scope.
+
+## Recovery activation gate and Regional quarantine
+
+Activation is fail-closed for Global state and scope-isolated for Regional state:
+
+1. Global checkpoint+journal recovery is completed and verified before a simulation runtime is created. A missing Global scope may be initialized; any existing but invalid Global chain aborts activation. The lifecycle never replaces corrupt persisted data with an initial snapshot.
+2. Requested Regional scopes are recovered independently. A scope whose checkpoint/journal chain or authoritative head is corrupt is placed in an in-memory quarantine for this session. Its IndexedDB checkpoint and journal records are left untouched.
+3. Healthy Regional scopes remain available. A quarantined region is omitted from the session's loaded Regional snapshots and cannot be passed to `tick` or offline catch-up. The runtime is not called for a request containing a quarantined region.
+4. The session exposes `quarantinedRegionalIds`, `getRegionalQuarantineReason(regionId)`, and `retryQuarantinedRegion(regionId)`. Retry is explicit and read-only: it re-runs verified recovery after an external repair or migration. The quarantine is cleared only after recovery succeeds.
+5. A failed retry preserves quarantine. Transient storage/lease failures are not silently interpreted as an empty scope; only recognized persisted-state integrity failures are Regional-quarantined. Unknown failures still abort activation or the current operation.
+
+Quarantine metadata is currently session-local, not a new authoritative IndexedDB record. The original corrupt checkpoint/journal bytes remain available for diagnostics and a later repair workflow. A subsequent stage may add durable quarantine metadata with its own versioned transactional contract; it must not rewrite or delete the source records.

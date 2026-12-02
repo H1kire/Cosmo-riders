@@ -222,6 +222,33 @@ test("durable Regional quarantine survives lifecycle restart until explicit veri
   assert.equal((await persistence.loadRecovered({ kind: "regional", regionId: 12 })).snapshot.accountedAtGameMicros, "42");
   await session.close();
 });
+test("quarantine retry never initializes a missing Regional scope", async () => {
+  const persistence = new FakePersistence();
+  const record = {
+    schemaVersion: 1 as const,
+    scope: { kind: "regional" as const, regionId: 14 },
+    reason: "thermalPersistenceRecoveryFailed:invalidCheckpoint",
+    detectedAtUnixMs: 123457,
+  };
+  persistence.quarantines.set(14, record);
+  let regionalInitializations = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) {
+      if (scope.kind === "regional") regionalInitializations++;
+      return Promise.resolve(snapshot(scope));
+    },
+    createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} }; },
+  });
+  const session = await lifecycle.activate({ bodyId: "missing-quarantine-data", activeRegionIds: [14] });
+  assert.equal(regionalInitializations, 0);
+  assert.equal(await session.retryQuarantinedRegion(14), false);
+  assert.equal(regionalInitializations, 0);
+  assert.deepEqual(session.quarantinedRegionalIds, [14]);
+  assert.equal(persistence.values.has("regional:14"), false);
+  assert.equal((await persistence.listQuarantines()).length, 1);
+  await session.close();
+});
 test("lifecycle prevents duplicate runtimes for one planet, including concurrent activation", async () => {
   const persistence = new FakePersistence();
   let releaseOpen!: () => void;

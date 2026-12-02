@@ -515,7 +515,7 @@ function sameScope(a: ThermalScope, b: ThermalScope): boolean {
 
 export type ThermalEvidenceMaintenanceResult =
   | { readonly status: "completed"; readonly report: ThermalRecoveryEvidenceRetentionReport }
-  | { readonly status: "skipped"; readonly reason: "closed" | "tick-running" | "unsupported" }
+  | { readonly status: "skipped"; readonly reason: "closed" | "tick-running" | "unsupported" | "backoff" | "circuit-open" }
   | { readonly status: "lease-lost" }
   | { readonly status: "failed"; readonly reason: string };
 

@@ -959,6 +959,69 @@ async function runEvidenceRetentionByteBudgetScenario(page) {
 }
 
 
+async function runEvidenceRetentionPolicyValidationScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-policy-validation";
+    const scope = { kind: "global" };
+    const seed = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    await seed.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const raw = await seed.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["validation-old", 10], ["validation-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, raw, timestamp);
+      const accepted = await seed.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, raw);
+      if (!accepted) throw new Error("policy validation archive seed rejected");
+    }
+    seed.close();
+
+    const invalidPolicies = [
+      { maxEntries: 0 },
+      { maxBytes: 0 },
+      { minRetainedPerScope: 0 },
+      { minRetainedPerScope: 1001 },
+      { olderThanUnixMs: -1 },
+      { maxDeletesPerRun: 0 },
+      { maxDeletesPerRun: 1001 },
+      { maxEntries: Number.MAX_SAFE_INTEGER + 1 },
+      { maxBytes: 1.5 },
+    ];
+    const base = {
+      maxEntries: 10, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 1,
+    };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName });
+    const outcomes = [];
+    for (const invalid of invalidPolicies) {
+      let rejected = false;
+      let errorCode = null;
+      try { await store.pruneRecoveryEvidence({ ...base, ...invalid }); }
+      catch (error) { rejected = true; errorCode = error?.code ?? null; }
+      outcomes.push({ rejected, errorCode });
+    }
+    const remaining = await store.listRecoveryEvidence(scope);
+    store.close();
+    return {
+      outcomes,
+      remainingIds: remaining.map(record => record.evidenceId).sort(),
+    };
+  `);
+  assert.equal(result.outcomes.length, 9);
+  for (const [index, outcome] of result.outcomes.entries()) {
+    assert.equal(outcome.rejected, true, "invalid retention policy " + index + " was accepted");
+    assert.equal(outcome.errorCode, "invalidInput",
+      "invalid retention policy " + index + " returned the wrong error classification");
+  }
+  assert.deepEqual(result.remainingIds, ["validation-new", "validation-old"],
+    "invalid retention policy mutated the durable evidence archive");
+  console.log("PASS Chromium evidence retention rejects invalid policies without archive mutation");
+}
+
+
 async function runEvidenceRetentionConcurrentMutationScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1256,6 +1319,7 @@ try {
   await runEvidenceRetentionAbortScenario(page);
   await runEvidenceRetentionPolicyScenario(page);
   await runEvidenceRetentionByteBudgetScenario(page);
+  await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);

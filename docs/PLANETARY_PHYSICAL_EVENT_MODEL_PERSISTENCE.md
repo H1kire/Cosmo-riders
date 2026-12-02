@@ -13,6 +13,7 @@ Physical event models are now selected by exact `modelId@version` and explicit s
 - monotonically increasing decimal-string revision;
 - update timestamp;
 - exact model descriptors and versions;
+- scheduler and event-execution budgets that affect deterministic processing;
 - validated parameter-value snapshots;
 - explicit model selections for Global and individual Regional scopes.
 

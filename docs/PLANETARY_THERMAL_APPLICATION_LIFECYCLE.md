@@ -164,3 +164,14 @@ Activation is fail-closed for Global state and scope-isolated for Regional state
 5. A failed retry preserves quarantine. Transient storage/lease failures are not silently interpreted as an empty scope; only recognized persisted-state integrity failures are Regional-quarantined. Unknown failures still abort activation or the current operation.
 
 Quarantine metadata is currently session-local, not a new authoritative IndexedDB record. The original corrupt checkpoint/journal bytes remain available for diagnostics and a later repair workflow. A subsequent stage may add durable quarantine metadata with its own versioned transactional contract; it must not rewrite or delete the source records.
+## Durable Regional quarantine registry
+
+IndexedDB schema version 3 adds the `thermalQuarantines` object store. It is separate from `thermalHeads`, `thermalCheckpoints`, and `thermalJournal`; quarantine operations never rewrite, compact, or delete authoritative thermal history.
+
+Each record is versioned (`schemaVersion: 1`) and contains the Regional scope, a bounded diagnostic reason, and the first detection timestamp. The database itself is already isolated per `bodyId`, so records are planet-local and use the same `regional:<id>` scope identity.
+
+Activation reads the registry after acquiring the planet lease. A persisted quarantine remains effective after page reload or browser restart: that region is not loaded or passed to the simulation until an explicit `retryQuarantinedRegion(regionId)` succeeds.
+
+Quarantine writes and compare-and-delete clears are fenced by the current IndexedDB lease token. Clearing compares the expected record fields inside one read-write transaction; stale metadata cannot clear a newer quarantine. The record is removed only after checkpoint+journal recovery and authoritative-head validation succeed. A failed recovery leaves the record intact.
+
+If the metadata store is missing or invalid, activation fails closed rather than assuming the region is healthy. Version 2 databases are upgraded by adding the new object store without changing existing checkpoint, journal, head, transaction, or lease records.

@@ -161,9 +161,14 @@ export async function createThermalRecoveryRepairPreflight(input: {
       );
     }
 
-    const backup = await createThermalRecoveryEvidence(input.scope, current, now);
-    if (!await verifyThermalRecoveryEvidence(backup)) {
-      return failure(input.scope, now, "backupVerificationFailed", "thermalRecoveryBackupDigestInvalid", diagnostic.status);
+    let backup: ThermalRecoveryEvidenceBundle;
+    try {
+      backup = await createThermalRecoveryEvidence(input.scope, current, now);
+      if (!await verifyThermalRecoveryEvidence(backup)) {
+        return failure(input.scope, now, "backupVerificationFailed", "thermalRecoveryBackupDigestInvalid", diagnostic.status);
+      }
+    } catch {
+      return failure(input.scope, now, "backupVerificationFailed", "thermalRecoveryBackupCreationFailed", diagnostic.status);
     }
 
     return {

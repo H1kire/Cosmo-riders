@@ -124,3 +124,23 @@ test("adapter preflight reads a single raw snapshot and performs no persistence 
   assert.equal(reads, 1);
   assert.equal(writes, 0);
 });
+
+test("Global preflight uses the Global diagnostic gate without a Regional quarantine record", async () => {
+  const globalScope: ThermalScope = { kind: "global" };
+  const globalSnapshot = { scope: globalScope, accountedAtGameMicros: "0", reservoirs: [] };
+  const globalRecords: ThermalPersistenceRawEvidence = {
+    head: { scope: globalScope, scopeKey: "global", revision: "1", snapshot: globalSnapshot, lastSequence: "0" },
+    checkpoint: { scope: globalScope, scopeKey: "global", revision: "0", snapshot: globalSnapshot, checkpointSequence: "0", createdAtUnixMs: 1 },
+    journal: [],
+    quarantine: null,
+  };
+  const bundle = await createThermalRecoveryEvidence(globalScope, globalRecords, 700);
+  const report = await createThermalRecoveryRepairPreflight({
+    scope: globalScope, evidence: bundle, currentRecords: globalRecords, inspectedAtUnixMs: 701,
+  });
+  assert.equal(report.status, "ready");
+  assert.equal(report.diagnosticStatus, "authoritativeHeadMismatch");
+  assert.equal(report.plan?.sourceScopeKey, "global");
+  assert.equal(report.plan?.requiresExclusiveLease, true);
+});
+

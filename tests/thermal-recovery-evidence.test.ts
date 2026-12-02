@@ -31,6 +31,10 @@ const records: ThermalPersistenceRawEvidence = {
     schemaVersion: 1, scope, scopeKey: "regional:31",
     reason: "thermalPersistenceRecoveryFailed:revisionChainMismatch", detectedAtUnixMs: 120,
   },
+  transactionIdentities: [
+    { transactionId: "tx-3", scopeKey: "regional:31", sequence: "3" },
+    { transactionId: "orphan-tx-9", scopeKey: "regional:31", sequence: "9" },
+  ],
 };
 
 test("evidence export preserves raw storage fields and seals the complete payload", async () => {
@@ -210,9 +214,66 @@ test("adapter exports integrity diagnostics and stable selectors for damaged rec
   assert.ok(bundle.diagnostic?.recordReferences.some(reference =>
     reference.store === "thermalTransactions"
       && reference.selector.transactionId === "orphan-tx-9"
+      && reference.selector.sequence === "9"
       && reference.issueCodes.includes("orphan-transaction-identity:orphan-tx-9")));
   assert.ok(bundle.diagnostic?.recordReferences.some(reference =>
     reference.store === "thermalJournal"
       && reference.selector.transactionId === "tx-3"));
   assert.equal(await verifyThermalRecoveryEvidence(bundle), true);
+});
+
+test("evidence verification rejects dangling, cross-scope and duplicate diagnostic references", async () => {
+  const integrity = {
+    valid: false, scopesExamined: 1, headsExamined: 1, checkpointsExamined: 1,
+    journalEntriesExamined: 1, transactionIdentitiesExamined: 2,
+    issues: ["orphan-transaction-identity:orphan-tx-9"],
+    diagnostics: [{
+      code: "orphan-transaction-identity", category: "referential-integrity" as const,
+      severity: "error" as const, recoveryHint: "Inspect the transaction identity row.",
+    }],
+  };
+  const valid = await createThermalRecoveryEvidence(scope, records, 506, {
+    integrity,
+    recordReferences: [{
+      store: "thermalTransactions",
+      selector: { transactionId: "orphan-tx-9", scopeKey: "regional:31", sequence: "9" },
+      issueCodes: ["orphan-transaction-identity:orphan-tx-9"],
+    }],
+  });
+  assert.equal(await verifyThermalRecoveryEvidence(valid), true);
+
+  const dangling = {
+    ...valid,
+    diagnostic: {
+      ...valid.diagnostic!,
+      recordReferences: [{
+        store: "thermalTransactions" as const,
+        selector: { transactionId: "missing", scopeKey: "regional:31", sequence: "10" },
+        issueCodes: [],
+      }],
+    },
+  };
+  assert.equal(await verifyThermalRecoveryEvidence(dangling), false);
+
+  const crossScope = {
+    ...valid,
+    diagnostic: {
+      ...valid.diagnostic!,
+      recordReferences: [{
+        store: "thermalTransactions" as const,
+        selector: { transactionId: "orphan-tx-9", scopeKey: "regional:99", sequence: "9" },
+        issueCodes: ["orphan-transaction-identity:orphan-tx-9"],
+      }],
+    },
+  };
+  assert.equal(await verifyThermalRecoveryEvidence(crossScope), false);
+
+  const duplicate = {
+    ...valid,
+    diagnostic: {
+      ...valid.diagnostic!,
+      recordReferences: [valid.diagnostic!.recordReferences[0]!, valid.diagnostic!.recordReferences[0]!],
+    },
+  };
+  assert.equal(await verifyThermalRecoveryEvidence(duplicate), false);
 });

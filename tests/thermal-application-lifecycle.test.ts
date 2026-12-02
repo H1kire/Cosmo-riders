@@ -8,7 +8,7 @@ import {
 } from "../src/planetary-simulation/thermal-application-lifecycle.ts";
 import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
 import type { RecoveredThermalScope } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
-import type { ThermalLeaseRecord, ThermalLeaseStatus } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalQuarantineRecord } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
 import { ThermalLeaseCoordinator, type ThermalLeaseChannel, type ThermalLeaseChannelFactory } from "../src/planetary-simulation/thermal-lease-coordination.ts";
 
 function snapshot(scope: ThermalScope, time = "0"): ThermalReservoirSnapshot {
@@ -25,6 +25,7 @@ class FakePersistence implements ThermalApplicationPersistence {
   failures = new Map<string, string>();
   appliedIds = new Map<string, readonly string[]>();
   cursors = new Map<string, readonly { eventTypeId: string; nextBucketIndex: string }[]>();
+  quarantines = new Map<number, ThermalQuarantineRecord>();
   private key(scope: ThermalScope): string {
     return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
   }
@@ -41,6 +42,19 @@ class FakePersistence implements ThermalApplicationPersistence {
     const value = this.values.get(key);
     if (!value) throw new Error("thermalPersistenceNotInitialized");
     return { snapshot: value, revision: this.revisions.get(key) ?? "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: this.appliedIds.get(key) ?? [], eventCursors: this.cursors.get(key) ?? [] };
+  }
+  async listQuarantines(): Promise<readonly ThermalQuarantineRecord[]> {
+    return [...this.quarantines.values()].sort((a, b) => a.scope.regionId - b.scope.regionId);
+  }
+  async putQuarantine(record: ThermalQuarantineRecord): Promise<ThermalQuarantineRecord> {
+    this.quarantines.set(record.scope.regionId, record);
+    return record;
+  }
+  async clearQuarantine(expected: ThermalQuarantineRecord): Promise<boolean> {
+    const current = this.quarantines.get(expected.scope.regionId);
+    if (!current || current.reason !== expected.reason || current.detectedAtUnixMs !== expected.detectedAtUnixMs) return false;
+    this.quarantines.delete(expected.scope.regionId);
+    return true;
   }
   async acquireLease(ownerId: string, ttlMs: number): Promise<ThermalLeaseRecord | null> {
     if (this.lease) return null;

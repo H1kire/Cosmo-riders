@@ -1,6 +1,11 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import { PlanetaryThermalPersistenceRuntimeAdapter, type RecoveredThermalScope, type ThermalPersistenceRuntimeAdapterOptions } from "./thermal-persistence-runtime-adapter";
-import type { PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
+import type { PlanetaryThermalEventModel, PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
+import type { ThermalScheduledJob } from "./contracts/thermal-scheduler";
+import type { ResolvedPhysicalEventModel } from "./contracts/physical-event-model";
+import type { PhysicalEventModelConfigurationSelection, PhysicalEventModelConfigurationResult } from "./physical-event-model-persistence";
+import { PlanetaryPhysicalEventModelPersistence } from "./physical-event-model-persistence";
+import { PlanetaryPhysicalEventModelRegistry } from "./physical-event-model-registry";
 
 export interface ThermalApplicationPersistence {
   initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean>;
@@ -85,19 +90,65 @@ export class PlanetaryThermalApplicationLifecycle {
 
     let persistence: ThermalApplicationPersistence | null = null;
     let runtime: ThermalApplicationRuntime | null = null;
+    let modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null;
+    let modelProvider: ((job: ThermalScheduledJob, opening: ThermalReservoirSnapshot) => Promise<PlanetaryThermalEventModel | null>) | undefined;
     try {
       persistence = await this.options.openPersistence(input.bodyId);
       const global = await this.loadOrInitialize(persistence, { kind: "global" });
+      if (this.options.physicalEventModels) {
+        const modelOptions = this.options.physicalEventModels;
+        const registry = modelOptions.createRegistry(input.bodyId);
+        modelConfiguration = await (modelOptions.openConfiguration
+          ? modelOptions.openConfiguration(input.bodyId, registry)
+          : PlanetaryPhysicalEventModelPersistence.open(input.bodyId, registry));
+        let restored = await modelConfiguration.loadAndValidate();
+        if (!restored.ok && restored.error === "invalidConfiguration"
+            && restored.detail === "configurationNotFound") {
+          const initialSelections = await modelOptions.initialSelections(input.bodyId);
+          const saved = await modelConfiguration.save(null, initialSelections);
+          if (!saved.ok) throw new Error(`physicalEventModelInitialConfigurationRejected:${saved.error}`);
+          restored = await modelConfiguration.loadAndValidate();
+        }
+        if (!restored.ok) {
+          throw new Error(`physicalEventModelConfigurationRejected:${restored.error}${restored.detail ? `:${restored.detail}` : ""}`);
+        }
+        const requiredScopes: ThermalScope[] = [
+          { kind: "global" },
+          ...input.activeRegionIds.map(regionId => ({ kind: "regional" as const, regionId })),
+        ];
+        for (const scope of requiredScopes) {
+          const selected = await modelConfiguration.selectionsForScope(scope);
+          if (!selected.ok) {
+            throw new Error(`physicalEventModelScopeConfigurationMissing:${scope.kind === "global" ? "global" : `regional:${scope.regionId}`}`);
+          }
+        }
+        modelProvider = async (job) => {
+          const selected = await modelConfiguration!.selectionsForScope(job.scope);
+          if (!selected.ok) {
+            throw new Error(`physicalEventModelScopeConfigurationMissing:${selected.detail ?? selected.error}`);
+          }
+          const resolved = registry.resolveForScope(job.scope, selected.selections.map(selection => ({
+            ...selection,
+            scope: job.scope,
+          })));
+          if (!resolved.ok) {
+            throw new Error(`physicalEventModelRegistryRejected:${resolved.error}${resolved.detail ? `:${resolved.detail}` : ""}`);
+          }
+          return resolved.model as ResolvedPhysicalEventModel & PlanetaryThermalEventModel;
+        };
+      }
       const regions = new Map<number, ThermalReservoirSnapshot>();
       for (const id of input.activeRegionIds) {
         regions.set(id, await this.loadOrInitialize(persistence, { kind: "regional", regionId: id }));
       }
       if (this.disposed) throw new Error("thermalApplicationLifecycleDisposed");
-      runtime = this.options.createRuntime(persistence);
+      runtime = this.options.createRuntime(persistence, modelProvider);
       const session = new PlanetaryThermalApplicationSession(
         input.bodyId, persistence, runtime, global, regions,
         (scope) => this.loadOrInitialize(persistence, scope),
         () => this.sessions.delete(input.bodyId),
+        modelConfiguration,
+
       );
       this.sessions.set(input.bodyId, session);
       if (input.currentGameMicros !== undefined) {
@@ -113,6 +164,7 @@ export class PlanetaryThermalApplicationLifecycle {
       this.sessions.delete(input.bodyId);
       runtime?.dispose();
       persistence?.close();
+      modelConfiguration?.close();
       throw error;
     } finally {
       this.activating.delete(input.bodyId);
@@ -177,7 +229,17 @@ export class PlanetaryThermalApplicationSession {
     private readonly regionalSnapshots: Map<number, ThermalReservoirSnapshot>,
     private readonly loadRegion: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>,
     private readonly onClose: () => void,
+    private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null,
   ) {}
+
+  async updatePhysicalEventModels(
+    expectedRevision: string,
+    selections: readonly PhysicalEventModelConfigurationSelection[],
+  ): Promise<PhysicalEventModelConfigurationResult> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (!this.modelConfiguration) return { ok: false, error: "invalidConfiguration", detail: "physicalEventModelsNotConfigured" };
+    return this.modelConfiguration.save(expectedRevision, selections);
+  }
 
   async tick(input: {
     readonly activeRegionIds: readonly number[];
@@ -333,6 +395,7 @@ export class PlanetaryThermalApplicationSession {
     await this.activeTickFinished;
     this.runtime.dispose();
     this.persistence.close();
+    this.modelConfiguration?.close();
     this.onClose();
   }
 

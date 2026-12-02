@@ -622,7 +622,24 @@ export class PlanetaryThermalApplicationSession {
             const snapshot = await this.loadRegion({ kind: "regional", regionId: id });
             this.regionalSnapshots.set(id, snapshot);
           } catch (error) {
-            if (isThermalScopeCorruption(error)) {
+            const scope: ThermalScope = { kind: "regional", regionId: id };
+            const inspected = await inspectAndDecideRecovery(this.persistence, scope);
+            if (inspected) {
+              if (inspected.evidence) this.recoveryEvidence.set(scopeKey(scope), inspected.evidence);
+              if (inspected.decision.action === "quarantine") {
+                const failureCode = inspected.report.failure?.code ?? "recoveryCorruption";
+                const digest = inspected.evidence?.integrity.digestHex ?? "evidence-unavailable";
+                await this.persistRegionalQuarantine(
+                  id,
+                  `thermalRecoveryPolicy:${failureCode}:sha256:${digest}`,
+                );
+                throw new Error(`thermalRegionalScopeQuarantined:${id}`);
+              }
+              if (inspected.decision.action === "block") {
+                this.scheduleLeaseLoss();
+                throw new ThermalRecoveryPolicyError(inspected.decision, inspected.report, inspected.evidence);
+              }
+            } else if (isThermalScopeCorruption(error)) {
               await this.persistRegionalQuarantine(id, error instanceof Error ? error.message : String(error));
               throw new Error(`thermalRegionalScopeQuarantined:${id}`);
             }

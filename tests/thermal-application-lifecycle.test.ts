@@ -9,7 +9,7 @@ import {
 } from "../src/planetary-simulation/thermal-application-lifecycle.ts";
 import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
 import type { RecoveredThermalScope } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
-import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalQuarantineRecord } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalQuarantineRecord, ThermalRecoveryEvidenceRetentionPolicy, ThermalRecoveryEvidenceRetentionReport } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
 import { ThermalLeaseCoordinator, type ThermalLeaseChannel, type ThermalLeaseChannelFactory } from "../src/planetary-simulation/thermal-lease-coordination.ts";
 import type { ThermalRecoveryDiagnosticReport } from "../src/planetary-simulation/thermal-recovery-diagnostics.ts";
 import type { ThermalRecoveryEvidenceBundle } from "../src/planetary-simulation/thermal-recovery-evidence.ts";
@@ -29,6 +29,8 @@ class FakePersistence implements ThermalApplicationPersistence {
   appliedIds = new Map<string, readonly string[]>();
   cursors = new Map<string, readonly { eventTypeId: string; nextBucketIndex: string }[]>();
   quarantines = new Map<number, ThermalQuarantineRecord>();
+  retentionCalls = 0;
+  retentionGate: Promise<ThermalRecoveryEvidenceRetentionReport> | null = null;
   private key(scope: ThermalScope): string {
     return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
   }
@@ -79,6 +81,13 @@ class FakePersistence implements ThermalApplicationPersistence {
     if (!this.lease) return false;
     this.lease = null;
     return true;
+  }
+  async pruneRecoveryEvidence(_policy: ThermalRecoveryEvidenceRetentionPolicy): Promise<ThermalRecoveryEvidenceRetentionReport> {
+    this.retentionCalls++;
+    return this.retentionGate ?? {
+      examinedEntries: 0, remainingEntries: 0, estimatedBytesBefore: 0, estimatedBytesAfter: 0,
+      deletedEvidenceIds: [], protectedQuarantinedScopes: [], overBudget: false,
+    };
   }
   close(): void { this.closed++; }
 }
@@ -912,4 +921,58 @@ test("Global recovery policy blocks activation and returns forensic evidence", a
   );
   assert.equal(runtimeCreated, false);
   assert.equal(persistence.values.get("global")?.accountedAtGameMicros, "91");
+});
+
+test("idle evidence maintenance is coalesced, excluded from ticks, and awaited during close", async () => {
+  const persistence = new FakePersistence();
+  let markPruneStarted!: () => void;
+  const pruneStarted = new Promise<void>(resolve => { markPruneStarted = resolve; });
+  let releasePrune!: (report: ThermalRecoveryEvidenceRetentionReport) => void;
+  persistence.retentionGate = new Promise(resolve => { releasePrune = resolve; });
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    recoveryEvidenceMaintenance: {
+      intervalMs: 60_000,
+      policy: {
+        maxEntries: 100, maxBytes: 1_000_000, minRetainedPerScope: 1,
+        olderThanUnixMs: 1, maxDeletesPerRun: 4,
+      },
+    },
+    createRuntime() {
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+  const session = await lifecycle.activate({ bodyId: "maintenance-idle", activeRegionIds: [] });
+  const originalPrune = persistence.pruneRecoveryEvidence.bind(persistence);
+  persistence.pruneRecoveryEvidence = async policy => {
+    markPruneStarted();
+    return originalPrune(policy);
+  };
+
+  const first = session.runRecoveryEvidenceMaintenance();
+  await pruneStarted;
+  const second = session.runRecoveryEvidenceMaintenance();
+  await assert.rejects(
+    () => session.tick({ activeRegionIds: [], targetGameMicros: "10" }),
+    /thermalTickDuringEvidenceMaintenance/,
+  );
+  assert.equal(persistence.retentionCalls, 1);
+
+  let closeFinished = false;
+  const closing = session.close().then(() => { closeFinished = true; });
+  await Promise.resolve();
+  assert.equal(closeFinished, false);
+  assert.equal(persistence.closed, 0);
+
+  const report: ThermalRecoveryEvidenceRetentionReport = {
+    examinedEntries: 2, remainingEntries: 1, estimatedBytesBefore: 20, estimatedBytesAfter: 10,
+    deletedEvidenceIds: ["old-evidence"], protectedQuarantinedScopes: [], overBudget: false,
+  };
+  releasePrune(report);
+  assert.deepEqual(await first, { status: "completed", report });
+  assert.deepEqual(await second, { status: "completed", report });
+  await closing;
+  assert.equal(persistence.closed, 1);
+  assert.equal(session.isClosed, true);
 });

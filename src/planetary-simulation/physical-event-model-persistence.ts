@@ -32,7 +32,7 @@ function canonical(value: unknown): string {
     const record = value as Record<string, unknown>;
     return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${canonical(record[key])}`).join(",")}}`;
   }
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? "undefined";
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -109,7 +109,10 @@ export class PlanetaryPhysicalEventModelPersistence {
         const left = `${a.modelId}@${a.version}`, right = `${b.modelId}@${b.version}`;
         return left < right ? -1 : left > right ? 1 : 0;
       }),
-      scopeBindings: bindings.sort((a, b) => scopeKey(a.scope).localeCompare(scopeKey(b.scope))),
+      scopeBindings: bindings.sort((a, b) => {
+        const left = scopeKey(a.scope), right = scopeKey(b.scope);
+        return left < right ? -1 : left > right ? 1 : 0;
+      }),
     };
     const saved = await this.store.save(this.bodyId, expectedRevision, next);
     if (!saved) return { ok: false, error: "revisionConflict" };

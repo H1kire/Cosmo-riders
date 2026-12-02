@@ -851,6 +851,70 @@ async function runEvidenceRetentionAbortScenario(page) {
   console.log("PASS Chromium evidence retention deletion abort is atomic across reopen");
 }
 
+async function runEvidenceRetentionPolicyScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-policy";
+    const scopes = [
+      { kind: "global" },
+      { kind: "regional", regionId: 701 },
+      { kind: "regional", regionId: 702 },
+    ];
+    const seed = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    for (const scope of scopes) {
+      if (!await seed.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] })) {
+        throw new Error("retention policy scope initialization failed");
+      }
+      const raw = await seed.readEvidence(scope);
+      for (const [suffix, timestamp] of [["old", 10], ["new", 20]]) {
+        const bundle = await createThermalRecoveryEvidence(scope, raw, timestamp);
+        const accepted = await seed.putRecoveryEvidence({
+          evidenceId: (scope.kind === "global" ? "global" : "regional-" + scope.regionId) + "-" + suffix,
+          scope, capturedAtUnixMs: bundle.exportedAtUnixMs,
+          digestHex: bundle.integrity.digestHex, bundle,
+        }, raw);
+        if (!accepted) throw new Error("retention policy archive seed rejected");
+      }
+    }
+    await seed.putQuarantine({
+      schemaVersion: 1,
+      scope: { kind: "regional", regionId: 701 },
+      reason: "retention-policy-protection-test",
+      detectedAtUnixMs: 30,
+    });
+    seed.close();
+
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName });
+    const report = await store.pruneRecoveryEvidence({
+      maxEntries: 4, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 1,
+    });
+    const all = await store.listRecoveryEvidence();
+    const regionalPinned = await store.listRecoveryEvidence({ kind: "regional", regionId: 701 });
+    const regionalUnpinned = await store.listRecoveryEvidence({ kind: "regional", regionId: 702 });
+    const global = await store.listRecoveryEvidence({ kind: "global" });
+    store.close();
+    return {
+      report,
+      allIds: all.map(record => record.evidenceId).sort(),
+      pinnedIds: regionalPinned.map(record => record.evidenceId).sort(),
+      unpinnedIds: regionalUnpinned.map(record => record.evidenceId).sort(),
+      globalIds: global.map(record => record.evidenceId).sort(),
+    };
+  `);
+  assert.deepEqual(result.report.deletedEvidenceIds, ["global-old"], "retention did not choose the oldest eligible entry deterministically");
+  assert.equal(result.report.examinedEntries, 6);
+  assert.equal(result.report.remainingEntries, 5);
+  assert.equal(result.report.overBudget, true, "bounded deletion should report remaining over-budget state");
+  assert.deepEqual(result.pinnedIds, ["regional-701-new", "regional-701-old"], "quarantined scope evidence was pruned");
+  assert.deepEqual(result.unpinnedIds, ["regional-702-new"], "per-scope newest evidence was not retained");
+  assert.deepEqual(result.globalIds, ["global-new"], "newest global evidence was not retained");
+  assert.deepEqual(result.allIds, ["global-new", "regional-701-new", "regional-701-old", "regional-702-new"]);
+  console.log("PASS Chromium evidence retention quarantine protection, per-scope minimum and bounded pruning");
+}
+
 async function runRepairPreflightScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1067,6 +1131,7 @@ try {
   await runBrowserIntegrityScenario(page);
   await runEvidenceExportScenario(page);
   await runEvidenceRetentionAbortScenario(page);
+  await runEvidenceRetentionPolicyScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);
   await seedCrashRecoveryData(page);

@@ -1,12 +1,13 @@
 import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
-import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord, ThermalPersistenceRawEvidence, ThermalPersistenceHead, ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry } from "./contracts/thermal-persistence";
 import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
 import { inspectThermalRecovery, type ThermalRecoveryDiagnosticReport } from "./thermal-recovery-diagnostics";
 import { createThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
+import { createThermalRecoveryRepairPreflight, type ThermalRecoveryRepairPreflightReport } from "./thermal-recovery-repair-preflight";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
 
 export interface RecoveredThermalScope {
@@ -147,6 +148,26 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
         },
       };
     }
+  }
+
+  /**
+   * Read-only repair preflight. It captures current raw records once, compares
+   * them with the supplied evidence and diagnoses that exact snapshot.
+   */
+  async prepareRepairPreflight(
+    scope: ThermalScope,
+    evidence: ThermalRecoveryEvidenceBundle,
+  ): Promise<ThermalRecoveryRepairPreflightReport> {
+    if (!this.store.readEvidence) {
+      throw new Error("thermalPersistenceEvidenceExportUnsupported");
+    }
+    const currentRecords: ThermalPersistenceRawEvidence = await this.store.readEvidence(scope);
+    return createThermalRecoveryRepairPreflight({
+      scope,
+      evidence,
+      currentRecords,
+      inspectedAtUnixMs: this.options.now?.() ?? Date.now(),
+    });
   }
 
   /** Exports original persisted records as a sealed, immutable forensic evidence bundle. */

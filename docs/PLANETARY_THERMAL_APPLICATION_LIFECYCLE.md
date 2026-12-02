@@ -208,3 +208,18 @@ Export uses only a readonly IndexedDB transaction. It does not acquire a lease, 
 
 The digest detects accidental or post-export modification; it is not a digital signature and does not prove who created the bundle. Evidence must be retained by the caller if it is needed for later repair or audit. The export operation itself does not write an audit trail or backup into the source database.
 
+
+
+## Controlled repair preflight and verified backup
+
+`PlanetaryThermalPersistenceRuntimeAdapter.prepareRepairPreflight(scope, evidence)` is a read-only gate before any controlled repair can be designed or executed. It reads the current raw head, checkpoint, ordered journal and Regional quarantine metadata in one IndexedDB readonly transaction, then:
+
+1. Verifies the supplied evidence bundle SHA-256 and requested scope.
+2. Requires every present source record to belong to the requested scope. Regional repair requires a valid matching durable quarantine record; Global records cannot contain Regional quarantine metadata.
+3. Re-seals the current raw snapshot using the original evidence timestamp and compares its digest with the supplied evidence. A stale export is rejected as `sourceChanged`.
+4. Diagnoses that exact raw snapshot. Healthy state, failed inspection and a missing checkpoint are not repair candidates. A missing authoritative head, corrupt checkpoint/journal or head mismatch can proceed to preflight.
+5. Creates a separate deeply frozen in-memory backup bundle and verifies its SHA-256 before returning a `ready` plan.
+
+The plan only authorizes the next design step. It does not contain a repair algorithm and cannot execute a repair. It requires an exclusive lease and a fresh source revalidation inside the eventual repair transaction. No checkpoint, journal, head, quarantine or other IndexedDB record is written or modified by preflight. The backup exists only in memory until the caller explicitly exports or stores it through a separately designed mechanism; it is not a durable on-disk or IndexedDB backup.
+
+Statuses are `ready`, `invalidEvidence`, `scopeMismatch`, `sourceChanged`, `backupVerificationFailed`, `diagnosticRejected` and `preflightFailed`. A successful preflight is a point-in-time authorization to design a controlled repair, not a guarantee that the source remains unchanged afterwards.

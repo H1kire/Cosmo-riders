@@ -63,6 +63,8 @@ class SharedBrowserPersistence implements ThermalApplicationPersistence {
     return true;
   }
 
+  async listQuarantines() { return []; }
+
   async getLeaseStatus(ownerId: string): Promise<ThermalLeaseStatus> {
     if (!this.lease) return { state: "free", lease: null };
     if (this.lease.expiresAtUnixMs <= Date.now()) return { state: "expired", lease: this.lease };

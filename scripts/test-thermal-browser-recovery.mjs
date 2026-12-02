@@ -558,6 +558,88 @@ async function runEvidenceExportScenario(page) {
   console.log("PASS Chromium raw evidence export, SHA-256 integrity and IndexedDB immutability");
 }
 
+
+async function runRepairPreflightScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
+    const { verifyThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-repair-preflight";
+    const scope = { kind: "regional", regionId: 63 };
+    const makeSnapshot = time => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+    const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName, createTransactionId: () => "preflight-" + crypto.randomUUID(), now: () => 900,
+    });
+    await adapter.initialize(scope, makeSnapshot("0"));
+    await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: makeSnapshot("0"), candidate: makeSnapshot("10"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
+    });
+    const lease = await adapter.acquireLease("preflight-quarantine-writer", 5000);
+    if (!lease) throw new Error("could not acquire preflight quarantine lease");
+    await adapter.putQuarantine({
+      schemaVersion: 1, scope,
+      reason: "thermalPersistenceRecoveryFailed:authoritativeHeadMismatch",
+      detectedAtUnixMs: 850,
+    });
+    await adapter.releaseLease();
+
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName, 3);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = database.transaction(["thermalHeads"], "readwrite");
+      const store = tx.objectStore("thermalHeads");
+      const request = store.get("regional:63");
+      request.onsuccess = () => {
+        const head = request.result;
+        head.revision = "9";
+        store.put(head);
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("head corruption transaction aborted"));
+    });
+    const readRaw = async () => new Promise((resolve, reject) => {
+      const tx = database.transaction(["thermalHeads", "thermalCheckpoints", "thermalJournal", "thermalQuarantines"], "readonly");
+      const key = "regional:63";
+      const requests = [
+        tx.objectStore("thermalHeads").get(key),
+        tx.objectStore("thermalCheckpoints").get(key),
+        tx.objectStore("thermalJournal").index("byScope").getAll(key),
+        tx.objectStore("thermalQuarantines").get(key),
+      ];
+      Promise.all(requests.map(request => new Promise((res, rej) => {
+        request.onsuccess = () => res(request.result ?? null);
+        request.onerror = () => rej(request.error);
+      }))).then(resolve, reject);
+      tx.onabort = () => reject(tx.error ?? new Error("raw read aborted"));
+    });
+    const before = await readRaw();
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    const report = await adapter.prepareRepairPreflight(scope, evidence);
+    const backupValid = report.backup ? await verifyThermalRecoveryEvidence(report.backup) : false;
+    const after = await readRaw();
+    adapter.close();
+    database.close();
+    return {
+      status: report.status,
+      diagnosticStatus: report.diagnosticStatus,
+      backupValid,
+      sourceMutationPerformed: report.plan?.sourceMutationPerformed ?? null,
+      before, after,
+    };
+  `);
+  assert.equal(result.status, "ready", "valid quarantined corruption did not pass repair preflight");
+  assert.equal(result.diagnosticStatus, "authoritativeHeadMismatch");
+  assert.equal(result.backupValid, true, "in-memory backup SHA-256 did not verify");
+  assert.equal(result.sourceMutationPerformed, false);
+  assert.deepEqual(result.after, result.before, "repair preflight mutated IndexedDB source records");
+  console.log("PASS Chromium repair preflight, verified backup and source immutability");
+}
+
 async function stopChromiumGracefully() {
   try { await browser?.close(); } catch { /* process may already be gone */ }
   if (browserProcess && browserProcess.exitCode === null && browserProcess.signalCode === null) {
@@ -578,6 +660,7 @@ try {
   await runBfCacheScenario(page);
   await runBrowserIntegrityScenario(page);
   await runEvidenceExportScenario(page);
+  await runRepairPreflightScenario(page);
   await seedCrashRecoveryData(page);
 
   const killed = browserProcess;

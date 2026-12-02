@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PlanetaryThermalPersistenceRuntimeAdapter } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
+import { PlanetaryThermalIndexedDbStore } from "../src/planetary-simulation/thermal-indexeddb-store.ts";
 import { verifyThermalRecoveryEvidence } from "../src/planetary-simulation/thermal-recovery-evidence.ts";
 
 const available = typeof globalThis.indexedDB !== "undefined";
@@ -227,6 +228,52 @@ test("post-commit verification detects a missing durable backup without mutating
     const verification = await adapter.verifyRepairCommit("repair-verify-global");
     assert.equal(verification.status, "backupMissing");
     assert.equal((await adapter.loadRecovered(scope)).revision, "1");
+  } finally {
+    await adapter.releaseLease().catch(() => false);
+    adapter.close();
+  }
+});
+
+
+test("post-commit verification recovers a committed repair when the adapter loses its response", { skip: !available }, async () => {
+  const databaseName = `thermal-repair-lost-response-${++counter}`;
+  const scope = { kind: "global" } as const;
+  const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+  const baseStore = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 9500 });
+  const store = new Proxy(baseStore, {
+    get(target, property) {
+      if (property === "repairAuthoritativeHead") {
+        return async (input: Parameters<PlanetaryThermalIndexedDbStore["repairAuthoritativeHead"]>[0]) => {
+          const committed = await target.repairAuthoritativeHead(input);
+          if (committed) throw new Error("simulatedLostResponseAfterCommit");
+          return committed;
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
+    databaseName, createTransactionId: () => `repair-lost-response-seed-${counter}`, now: () => 9500,
+  });
+  try {
+    await adapter.initialize(scope, snapshot("0"));
+    assert.equal(await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("30"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "30", events: [] },
+    }), true);
+    await corruptHead(databaseName, "global", "88");
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    const preflight = await adapter.prepareRepairPreflight(scope, evidence);
+    const attempted = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-lost-response-executor",
+      leaseTtlMs: 5000, repairId: "repair-lost-response",
+    });
+    assert.equal(attempted.status, "failed");
+    assert.equal(attempted.audit, null);
+    const verification = await adapter.verifyRepairCommit("repair-lost-response");
+    assert.equal(verification.status, "verified");
+    assert.equal(verification.recoveredRevision, "1");
   } finally {
     await adapter.releaseLease().catch(() => false);
     adapter.close();

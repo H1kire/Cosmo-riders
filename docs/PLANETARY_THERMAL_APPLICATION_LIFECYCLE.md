@@ -192,3 +192,19 @@ The report includes checkpoint revision/sequence, journal entry and replay count
 
 Inspection is strictly read-only. It does not acquire a repair lease, clear quarantine, initialize missing scopes, write audit records, alter checkpoint/journal/head data, or retry recovery automatically. A healthy report is evidence that the current chain validates at inspection time; it is not authorization to clear quarantine or perform repair. Reports are observational and may become stale after another authorized writer changes storage.
 
+## Raw quarantine recovery evidence export
+
+`PlanetaryThermalPersistenceRuntimeAdapter.exportRecoveryEvidence(scope)` creates a versioned forensic bundle from one read-only IndexedDB transaction. The IndexedDB store reads the raw stored head, checkpoint, ordered Regional/Global journal records and (for Regional scopes) quarantine metadata. Internal storage keys such as `scopeKey` are retained rather than stripped by the normal recovery adapter.
+
+The bundle contains:
+- format identifier and schema version;
+- export timestamp and requested Global/Regional scope;
+- original stored records, including storage metadata;
+- SHA-256 digest over the canonical JSON representation of the complete payload.
+
+`verifyThermalRecoveryEvidence(bundle)` recalculates the digest without opening persistence. Object keys are canonicalized for stable hashing; array order is preserved. Unsupported/non-JSON values, cycles and non-finite numbers fail closed. The returned bundle is deeply frozen to prevent accidental in-memory edits.
+
+Export uses only a readonly IndexedDB transaction. It does not acquire a lease, initialize missing data, clear quarantine, repair records, or modify the source database. A missing raw-evidence reader is an explicit unsupported error; the adapter does not silently fall back to a transformed recovery view.
+
+The digest detects accidental or post-export modification; it is not a digital signature and does not prove who created the bundle. Evidence must be retained by the caller if it is needed for later repair or audit. The export operation itself does not write an audit trail or backup into the source database.
+

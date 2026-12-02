@@ -48,9 +48,12 @@ function decimal(value: string): bigint | null {
 
 function validateEventCursors(cursors: readonly PlanetaryEventCursor[]): boolean {
   const ids = new Set<string>();
-  for (const cursor of cursors) {
-    if (!cursor.eventTypeId.trim() || decimal(cursor.nextBucketIndex) === null || ids.has(cursor.eventTypeId)) return false;
-    ids.add(cursor.eventTypeId);
+  for (const rawCursor of cursors as readonly unknown[]) {
+    if (!isRecord(rawCursor) || typeof rawCursor.eventTypeId !== "string"
+        || typeof rawCursor.nextBucketIndex !== "string"
+        || !rawCursor.eventTypeId.trim() || decimal(rawCursor.nextBucketIndex) === null
+        || ids.has(rawCursor.eventTypeId)) return false;
+    ids.add(rawCursor.eventTypeId);
   }
   return true;
 }
@@ -145,7 +148,8 @@ export function recoverThermalPersistence(
         || !entry.batch.events.some(event => event.eventId.startsWith(`${id}:`)))) {
       return { ok: false, error: "invalidJournalEntry", detail: entry.transactionId };
     }
-    if (entry.batch.nextEventCursors !== undefined && !validateEventCursors(entry.batch.nextEventCursors)) {
+    if (entry.batch.nextEventCursors !== undefined
+        && (!Array.isArray(entry.batch.nextEventCursors) || !validateEventCursors(entry.batch.nextEventCursors))) {
       return { ok: false, error: "invalidEventCursor", detail: entry.transactionId };
     }
     for (const id of entry.appliedEventIds ?? entry.batch.sourceEventIds ?? []) {

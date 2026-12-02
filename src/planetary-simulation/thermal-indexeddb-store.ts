@@ -48,7 +48,8 @@ export class ThermalIndexedDbError extends Error {
 const HEADS = "thermalHeads";
 const CHECKPOINTS = "thermalCheckpoints";
 const JOURNAL = "thermalJournal";
-const TRANSACTIONS = "thermalTransactions";\nconst LEASES = "thermalLeases";
+const TRANSACTIONS = "thermalTransactions";
+const LEASES = "thermalLeases";
 
 function scopeKey(scope: ThermalScope): string {
   return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
@@ -99,6 +100,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       if (!db.objectStoreNames.contains(TRANSACTIONS)) {
         db.createObjectStore(TRANSACTIONS, { keyPath: "transactionId" });
       }
+      if (!db.objectStoreNames.contains(LEASES)) db.createObjectStore(LEASES, { keyPath: "key" });
     };
     let database: IDBDatabase;
     try {
@@ -311,7 +313,16 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const headRequest = heads.get(key);
     const duplicateRequest = transactions.get(input.transactionId);
     const checkpointRequest = checkpoints.get(key);
-    const journalRequest = journal.index("byScope").getAll(key);\n    if (input.leaseToken) {\n      const leaseRequest = transaction.objectStore(LEASES).get("planet");\n      leaseRequest.onsuccess = () => {\n        const lease = leaseRequest.result as StoredLease | undefined;\n        leaseValid = !!lease && lease.ownerId === input.leaseToken!.ownerId\n          && lease.generation === input.leaseToken!.generation && lease.expiresAtUnixMs > this.now();\n        leaseReady = true; finishReads();\n      };\n    }
+    const journalRequest = journal.index("byScope").getAll(key);
+    if (input.leaseToken) {
+      const leaseRequest = transaction.objectStore(LEASES).get("planet");
+      leaseRequest.onsuccess = () => {
+        const lease = leaseRequest.result as StoredLease | undefined;
+        leaseValid = !!lease && lease.ownerId === input.leaseToken!.ownerId
+          && lease.generation === input.leaseToken!.generation && lease.expiresAtUnixMs > this.now();
+        leaseReady = true; finishReads();
+      };
+    }
     headRequest.onsuccess = () => {
       head = headRequest.result as StoredHead | undefined;
       headReady = true;

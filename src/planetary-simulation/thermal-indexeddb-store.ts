@@ -55,6 +55,7 @@ export type ThermalIndexedDbFaultPoint =
   | "repair.afterAuditWrite"
   | "repair.afterQuarantineDelete"
   | "evidence.afterArchiveWrite"
+  | "retention.afterFirstDelete"
   | "migration.beforeLedgerWrite";
 
 export interface ThermalIndexedDbOptions {
@@ -1398,6 +1399,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       if (deletedEvidenceIds.length >= policy.maxDeletesPerRun) break;
       archiveStore.delete(entry.evidenceId);
       deletedEvidenceIds.push(entry.evidenceId);
+      if (this.injectFault("retention.afterFirstDelete", transaction)) break;
       remainingEntries--;
       estimatedBytesAfter -= entry.estimatedBytes;
     }

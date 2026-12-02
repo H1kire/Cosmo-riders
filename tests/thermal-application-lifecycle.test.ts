@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PlanetaryThermalApplicationLifecycle,
+  ThermalRecoveryPolicyError,
   type ThermalApplicationPersistence,
   type ThermalApplicationRuntime,
   type PlanetaryThermalApplicationLifecycleOptions,
@@ -868,4 +869,47 @@ test("lifecycle applies the recovery policy and exposes sealed Regional evidence
   assert.equal(session.getRecoveryEvidence(scope)?.integrity.digestHex, "a".repeat(64));
   assert.match(session.getRegionalQuarantineReason(23) ?? "", /sha256:[a]{64}/);
   await session.close();
+});
+
+test("Global recovery policy blocks activation and returns forensic evidence", async () => {
+  const persistence = new FakePersistence();
+  const scope: ThermalScope = { kind: "global" };
+  persistence.values.set("global", snapshot(scope, "91"));
+  persistence.failures.set("global", "thermalPersistenceRecoveryFailed:invalidCheckpoint");
+  const evidence = {
+    integrity: { digestHex: "b".repeat(64) },
+  } as ThermalRecoveryEvidenceBundle;
+  Object.assign(persistence, {
+    async inspectRecovery(requestedScope: ThermalScope): Promise<ThermalRecoveryDiagnosticReport> {
+      return {
+        scope: requestedScope,
+        status: "corruptCheckpoint",
+        inspectedAtUnixMs: 101,
+        checkpoint: { present: true, revision: "2", sequence: "2" },
+        journal: { entryCount: 0, replayedEntries: 0 },
+        authoritativeHead: { present: true, revision: "3", accountedAtGameMicros: "91" },
+        recoveredHead: null,
+        failure: { source: "checkpoint", code: "invalidCheckpoint" },
+      };
+    },
+    async exportRecoveryEvidence(): Promise<ThermalRecoveryEvidenceBundle> { return evidence; },
+  });
+  let runtimeCreated = false;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(requestedScope) { return Promise.resolve(snapshot(requestedScope)); },
+    createRuntime() {
+      runtimeCreated = true;
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+
+  await assert.rejects(
+    () => lifecycle.activate({ bodyId: "policy-global", activeRegionIds: [] }),
+    error => error instanceof ThermalRecoveryPolicyError
+      && error.decision.action === "block"
+      && error.evidence?.integrity.digestHex === "b".repeat(64),
+  );
+  assert.equal(runtimeCreated, false);
+  assert.equal(persistence.values.get("global")?.accountedAtGameMicros, "91");
 });

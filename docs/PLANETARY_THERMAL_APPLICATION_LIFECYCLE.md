@@ -264,3 +264,12 @@ The application lifecycle can opt into periodic archive retention through `recov
 ### Recovery evidence maintenance diagnostics
 
 Each session exposes a read-only `recoveryEvidenceMaintenanceDiagnostics` snapshot. It reports total attempts, completed/skipped/failed runs, lease losses, consecutive failures, and the timestamp of the last successful pass. A bounded in-memory history retains the latest 32 actual attempts with run ID, start/finish timestamps, duration, and the typed result (including bounded failure reason or retention report). Concurrent callers share one in-flight attempt and therefore do not create duplicate history entries. A successful pass resets the consecutive-failure counter; a failed pass or lease loss increments it. Diagnostics are observational and session-local: they are not persisted to IndexedDB and do not alter archive or simulation records.
+
+### Recovery evidence maintenance backoff and circuit breaker
+
+Archive maintenance uses bounded exponential backoff after failed retention passes. The base delay is the configured maintenance interval; each consecutive failure doubles the delay up to `maxBackoffMs` (default 15 minutes). A successful pass clears the failure streak and makes the next scheduled interval eligible again. Skipped calls caused by an active backoff do not count as failures.
+
+The circuit opens after `failureThreshold` consecutive failed passes (default 3). While open, both timer-driven and explicit maintenance calls are skipped. The open period lasts at least `circuitCooldownMs` (default 60 seconds) and is never shorter than the current bounded backoff. Once the cooldown expires, the circuit enters half-open and permits one probe; concurrent callers coalesce into that same in-flight attempt. A successful probe closes the circuit and resets backoff. A failed probe increments the failure streak and opens a new cooldown.
+
+The optional settings are validated at session creation: `failureThreshold` must be a positive safe integer, `maxBackoffMs` must be at least the maintenance interval, and `circuitCooldownMs` must be at least one second. The defaults preserve opt-in behavior: no maintenance runs unless `recoveryEvidenceMaintenance` is configured. Diagnostics expose the circuit state, open-until timestamp and next eligible timestamp. This mechanism only throttles archive retention; it does not pause or modify Global/Regional simulation state. Lease loss remains a terminal session-ownership failure, not a retryable archive error.
+

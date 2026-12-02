@@ -175,3 +175,31 @@ test("model version migration is explicit, revision-guarded and replaces the pin
     ok: false, error: "revisionConflict",
   });
 });
+
+
+test("save rejects model bindings to unsupported Global or Regional scopes before writing", async () => {
+  const registry = new PlanetaryPhysicalEventModelRegistry("42", {
+    scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
+    maxSourceEvents: 8, maxTransferEvents: 16,
+  });
+  assert.deepEqual(registry.register({
+    descriptor: {
+      modelId: "global-only", version: "1.0.0", supportedScopes: ["global"],
+      parameters: [],
+      events: [{
+        eventTypeId: "global-event", cadenceGameMicros: "100",
+        importance: "significant", supportedScopes: ["global"], parameterKeys: [],
+      }],
+    },
+    parameterValues: {},
+    resolveEffects: () => [],
+  }), { ok: true });
+  const store = new MemoryConfigurationStore();
+  const persistence = new PlanetaryPhysicalEventModelPersistence("earth", store, registry);
+  const result = await persistence.save(null, [{
+    scope: { kind: "regional", regionId: 1 },
+    selections: [{ modelId: "global-only", version: "1.0.0" }],
+  }]);
+  assert.deepEqual(result, { ok: false, error: "scopeMismatch", detail: "global-only@1.0.0" });
+  assert.equal(store.value, null);
+});

@@ -593,7 +593,7 @@ export class PlanetaryThermalApplicationSession {
   }
 
   /** Rebuilds in-memory state from the verified checkpoint+journal after lease acquisition and before ticks. */
-  async refreshAuthoritativeState(activeRegionIds: readonly number[]): Promise<readonly RecoveredThermalScope[]> {
+  async refreshAuthoritativeState(activeRegionIds: readonly number[], allowQuarantinedRecovery = false): Promise<readonly RecoveredThermalScope[]> {
     if (this.closed) throw new Error("thermalPlanetSessionClosed");
     validateRegionIds(activeRegionIds);
     let status: ThermalLeaseStatus;
@@ -610,6 +610,7 @@ export class PlanetaryThermalApplicationSession {
     const scopes: ThermalScope[] = [{ kind: "global" }, ...activeRegionIds.map(regionId => ({ kind: "regional" as const, regionId }))];
     const recovered: RecoveredThermalScope[] = [];
     for (const scope of scopes) {
+      if (scope.kind === "regional" && this.quarantinedRegions.has(scope.regionId) && !allowQuarantinedRecovery) continue;
       let state: RecoveredThermalScope;
       try {
         state = await this.persistence.loadRecovered(scope);
@@ -688,7 +689,7 @@ export class PlanetaryThermalApplicationSession {
     try {
       const snapshot = await this.loadRegion({ kind: "regional", regionId });
       this.regionalSnapshots.set(regionId, snapshot);
-      await this.refreshAuthoritativeState([regionId]);
+      await this.refreshAuthoritativeState([regionId], true);
       return !this.quarantinedRegions.has(regionId);
     } catch (error) {
       if (!isThermalScopeCorruption(error)) throw error;

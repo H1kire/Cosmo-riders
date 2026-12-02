@@ -370,6 +370,7 @@ test("application lifecycle blocks activation when a pinned physical model versi
     /physicalEventModelConfigurationRejected:unavailableModelVersion/,
   );
   assert.equal(runtimeCreated, false);
+  assert.equal(thermalPersistence.values.has("global"), false);
   assert.equal(modelStore.closed, 1);
   assert.equal(thermalPersistence.closed, 1);
 });

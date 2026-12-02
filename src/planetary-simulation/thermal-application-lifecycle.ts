@@ -749,7 +749,16 @@ export class PlanetaryThermalApplicationSession {
       leaseLosses: this.maintenanceLeaseLosses,
       consecutiveFailures: this.maintenanceConsecutiveFailures,
       lastSuccessAtUnixMs: this.maintenanceLastSuccessAtUnixMs,
-      history: this.maintenanceHistory.map(entry => ({ ...entry, result: { ...entry.result } })),
+      history: this.maintenanceHistory.map(entry => ({
+        ...entry,
+        result: entry.result.status === "completed"
+          ? { status: "completed" as const, report: {
+              ...entry.result.report,
+              deletedEvidenceIds: [...entry.result.report.deletedEvidenceIds],
+              protectedQuarantinedScopes: [...entry.result.report.protectedQuarantinedScopes],
+            } }
+          : { ...entry.result },
+      })),
     };
   }
 

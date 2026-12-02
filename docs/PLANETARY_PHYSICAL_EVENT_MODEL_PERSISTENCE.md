@@ -9,14 +9,14 @@ Physical event models are now selected by exact `modelId@version` and explicit s
 `PlanetaryPhysicalEventModelConfiguration` stores:
 
 - schema version;
-- planet `bodyId`;
+- planet `bodyId` and exact deterministic `planetSeed`;
 - monotonically increasing decimal-string revision;
 - update timestamp;
 - exact model descriptors and versions;
 - validated parameter-value snapshots;
 - explicit model selections for Global and individual Regional scopes.
 
-Executable resolver functions are deliberately not serialized. The installed application must provide the implementation for the exact pinned model version.
+Executable resolver functions are deliberately not serialized. The installed application must provide the implementation for the exact pinned model version. The deterministic planet seed is persisted and compared during restore so a model configuration cannot be reused against a regenerated planet with a different seed.
 
 ## Storage
 
@@ -40,7 +40,7 @@ The model configuration is stored separately from thermal state/checkpoint journ
 `PlanetaryPhysicalEventModelPersistence.open(bodyId, registry)` creates the per-planet service.
 
 - `save(expectedRevision, selections)` snapshots the exact registered descriptors and parameter values for all selected model versions, then writes the scope bindings atomically.
-- `loadAndValidate()` checks schema, body identity, revision, timestamp, duplicate bindings/selections, installed model availability, exact descriptor equality, exact parameter equality, and scope compatibility.
+- `loadAndValidate()` checks schema, body identity and seed, revision, timestamp, duplicate bindings/selections, installed model availability, exact descriptor equality, exact parameter equality, and scope/event compatibility.
 - `selectionsForScope(scope)` returns only the persisted explicit selection for that exact Global or Regional scope.
 - `close()` closes the underlying IndexedDB connection.
 

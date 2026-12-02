@@ -1020,7 +1020,7 @@ test("evidence maintenance diagnostics retain bounded failure history and reset 
   assert.ok(diagnostics.lastSuccessAtUnixMs !== null);
   assert.equal(diagnostics.history.length, 2);
   const exposed = diagnostics.history[1]?.result;
-  if (exposed?.status === "completed") exposed.report.deletedEvidenceIds.splice(0, 1);
+  if (exposed?.status === "completed") (exposed.report.deletedEvidenceIds as string[]).splice(0, 1);
   const freshDiagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
   const retained = freshDiagnostics.history[1]?.result;
   assert.equal(retained?.status, "completed");

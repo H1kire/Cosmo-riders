@@ -68,6 +68,7 @@ test("evidence verification rejects altered source records or digest", async () 
 test("adapter archives exported evidence and exposes verified durable retrieval", async () => {
   let evidenceReads = 0;
   let archiveWrites = 0;
+  let archivePrecondition: ThermalPersistenceRawEvidence | null = null;
   const archive = new Map<string, {
     evidenceId: string; scope: ThermalScope; capturedAtUnixMs: number; digestHex: string;
     bundle: Awaited<ReturnType<typeof createThermalRecoveryEvidence>>;
@@ -80,8 +81,9 @@ test("adapter archives exported evidence and exposes verified durable retrieval"
       assert.deepEqual(requestedScope, scope);
       return structuredClone(records);
     },
-    async putRecoveryEvidence(record) {
+    async putRecoveryEvidence(record, expectedRecords) {
       archiveWrites++;
+      archivePrecondition = expectedRecords ? structuredClone(expectedRecords) : null;
       archive.set(record.evidenceId, record);
       return true;
     },
@@ -104,6 +106,7 @@ test("adapter archives exported evidence and exposes verified durable retrieval"
   assert.equal(await verifyThermalRecoveryEvidence(bundle), true);
   assert.equal(evidenceReads, 1);
   assert.equal(archiveWrites, 1);
+  assert.deepEqual(archivePrecondition, records, "archive write did not receive the exact captured source snapshot");
   const summaries = await adapter.listRecoveryEvidence(scope);
   assert.equal(summaries.length, 1);
   assert.equal(summaries[0]?.digestHex, bundle.integrity.digestHex);

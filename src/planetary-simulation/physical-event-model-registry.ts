@@ -1,6 +1,7 @@
 import type { ScheduledPlanetaryEvent } from "./contracts/deterministic-event-scheduler";
 import type {
   PhysicalEventModelRegistration,
+  PhysicalEventModelDescriptor,
   PhysicalEventModelRegistryBudget,
   PhysicalEventModelRegistryError,
   PhysicalEventModelSelection,
@@ -239,6 +240,17 @@ export class PlanetaryPhysicalEventModelRegistry {
 
   has(modelId: string, version: string): boolean {
     return this.registrations.has(`${modelId}@${version}`);
+  }
+
+  getPersistedRegistration(modelId: string, version: string):
+    { readonly descriptor: PhysicalEventModelDescriptor; readonly parameterValues: Readonly<Record<string, PhysicalEventParameterValue>> }
+    | null {
+    const registration = this.registrations.get(`${modelId}@${version}`);
+    if (!registration) return null;
+    return {
+      descriptor: registration.descriptor,
+      parameterValues: registration.parameterValues,
+    };
   }
 
   get size(): number { return this.registrations.size; }

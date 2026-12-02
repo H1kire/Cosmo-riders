@@ -21,7 +21,7 @@ let serverPort;
 
 function assertChildAlive(child) {
   if (child.exitCode !== null || child.signalCode !== null) {
-    throw new Error(\`Chromium exited before DevTools became ready (exit=\${child.exitCode}, signal=\${child.signalCode})\`);
+    throw new Error(`Chromium exited before DevTools became ready (exit=${child.exitCode}, signal=${child.signalCode})`);
   }
 }
 
@@ -37,7 +37,7 @@ async function launchChromium() {
     "--no-default-browser-check",
     "--remote-debugging-port=0",
     "--remote-allow-origins=*",
-    \`--user-data-dir=\${profile}\`,
+    `--user-data-dir=${profile}`,
     "about:blank",
   ], { stdio: "ignore" });
   const startedAt = Date.now();
@@ -55,7 +55,7 @@ async function launchChromium() {
     child.kill("SIGKILL");
     throw new Error("Chromium DevToolsActivePort startup timeout");
   }
-  const connected = await chromium.connectOverCDP(\`http://127.0.0.1:\${port}\`);
+  const connected = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const contexts = connected.contexts();
   if (contexts.length === 0) {
     child.kill("SIGKILL");
@@ -66,18 +66,18 @@ async function launchChromium() {
 
 async function evaluate(page, source, argument) {
   return page.evaluate(async ({ source, argument }) => {
-    const run = new Function("argument", \`return (async () => { \${source}\n })()\`);
+    const run = new Function("argument", `return (async () => { ${source}\n })()`);
     return run(argument);
   }, { source, argument });
 }
 
 async function openPage(page) {
-  await page.goto(\`http://127.0.0.1:\${serverPort}/\`, { waitUntil: "domcontentloaded" });
+  await page.goto(`http://127.0.0.1:${serverPort}/`, { waitUntil: "domcontentloaded" });
 }
 
 async function runBfCacheScenario(page) {
   await openPage(page);
-  await evaluate(page, \`
+  await evaluate(page, `
     const { PlanetaryThermalApplicationLifecycle } = await import("/src/planetary-simulation/thermal-application-lifecycle.ts");
     const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
     const { ThermalBrowserLifecycleBinding } = await import("/src/planetary-simulation/thermal-browser-lifecycle.ts");
@@ -104,13 +104,13 @@ async function runBfCacheScenario(page) {
     window.__thermalBinding = binding;
     await binding.start();
     if (binding.currentBodyId !== "earth-bfcache") throw new Error("initial BFCache test activation failed");
-  \`);
+  `);
 
-  await page.goto(\`http://127.0.0.1:\${serverPort}/index.html?thermal-bfcache-away=1\`, { waitUntil: "domcontentloaded" });
+  await page.goto(`http://127.0.0.1:${serverPort}/index.html?thermal-bfcache-away=1`, { waitUntil: "domcontentloaded" });
   await page.goBack({ waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.__thermalBinding?.currentBodyId === "earth-bfcache"
     && window.__thermalLifecycle?.activePlanetIds?.length === 1, null, { timeout: 10_000 });
-  const result = await evaluate(page, \`
+  const result = await evaluate(page, `
     await window.__thermalBinding.whenIdle();
     return {
       pagehidePersisted: window.__thermalBrowserProbe.pagehidePersisted,
@@ -119,7 +119,7 @@ async function runBfCacheScenario(page) {
       activePlanetIds: window.__thermalLifecycle.activePlanetIds,
       error: window.__thermalBrowserError ?? null,
     };
-  \`);
+  `);
   assert.equal(result.pagehidePersisted, true, "Chromium did not place the page into BFCache");
   assert.equal(result.pageshowPersisted, true, "restored page did not receive pageshow.persisted=true");
   assert.equal(result.bodyId, "earth-bfcache");
@@ -131,7 +131,7 @@ async function runBfCacheScenario(page) {
 
 async function seedCrashRecoveryData(page) {
   await openPage(page);
-  const result = await evaluate(page, \`
+  const result = await evaluate(page, `
     const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
     const db = await PlanetaryThermalPersistenceRuntimeAdapter.open({
       databaseName: "cosmo-hard-kill-recovery-browser-test",
@@ -167,7 +167,7 @@ async function seedCrashRecoveryData(page) {
     }
     if (!await db.createCheckpoint(scopes[0])) throw new Error("Global checkpoint creation failed");
     return { sourceIds, leaseGeneration: lease.generation };
-  \`);
+  `);
   assert.deepEqual(result.sourceIds, ["global-storm-001", "regional-17-storm-009"]);
   assert.equal(result.leaseGeneration, "1");
   console.log("PASS real IndexedDB Global/Regional commit and checkpoint before forced termination");
@@ -175,7 +175,7 @@ async function seedCrashRecoveryData(page) {
 
 async function verifyAfterCrash(page) {
   await openPage(page);
-  const result = await evaluate(page, \`
+  const result = await evaluate(page, `
     const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
     const db = await PlanetaryThermalPersistenceRuntimeAdapter.open({
       databaseName: "cosmo-hard-kill-recovery-browser-test",
@@ -228,7 +228,7 @@ async function verifyAfterCrash(page) {
     };
     db.close();
     return output;
-  \`);
+  `);
   assert.equal(result.leaseGeneration, "2", "lease fencing generation did not advance after crash expiry");
   assert.equal(result.global.time, "10");
   assert.equal(result.global.revision, "1");

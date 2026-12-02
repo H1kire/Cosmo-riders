@@ -30,7 +30,9 @@ test("lifecycle runtime factory executes distinct pinned models for Global and e
   const commits: { scope: ThermalScope; batch: ThermalTransferBatch }[] = [];
   const resolvedEventTypes: string[] = [];
 
-  const persistence: PlanetaryThermalPersistence = {
+  const persistence: PlanetaryThermalPersistence & { initialize: (scope: ThermalScope, snapshot: ThermalReservoirSnapshot) => Promise<boolean>; close: () => void } = {
+    async initialize() { return true; },
+    close() {},
     async loadRecovered(scope) {
       const value = heads.get(scopeKey(scope));
       assert.ok(value);
@@ -63,11 +65,8 @@ test("lifecycle runtime factory executes distinct pinned models for Global and e
     async validateCandidate() {},
   });
 
-  const runtime = createRuntime(persistence as Parameters<typeof createRuntime>[0] extends never ? never : never, undefined);
-  runtime.dispose();
-
   const composedRuntime = createRuntime(
-    persistence as Parameters<typeof createRuntime>[0],
+    persistence,
     async job => {
       const suffix = scopeKey(job.scope).replace(":", "-");
       return {

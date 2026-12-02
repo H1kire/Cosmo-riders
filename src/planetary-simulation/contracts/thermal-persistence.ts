@@ -3,6 +3,12 @@ import type {
   ThermalRecoveryEvidenceArchiveRecord,
   ThermalRecoveryEvidenceBundle,
 } from "./thermal-recovery-evidence";
+
+export type {
+  ThermalPersistenceRawEvidence,
+  ThermalRecoveryEvidenceArchiveRecord,
+  ThermalRecoveryEvidenceBundle,
+} from "./thermal-recovery-evidence";
 import type { PlanetaryEventCursor } from "./deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./thermal-reservoir";
 import type { ThermalTransferBatch } from "./thermal-transfer";
@@ -141,11 +147,11 @@ export interface PlanetaryThermalPersistenceStore {
     readonly restoredHead: ThermalPersistenceHead;
     readonly lastSequence: string;
     readonly audit: ThermalRecoveryRepairAuditRecord;
-    readonly backup: import("../thermal-recovery-evidence").ThermalRecoveryEvidenceBundle;
+    readonly backup: import("./thermal-recovery-evidence").ThermalRecoveryEvidenceBundle;
     readonly leaseToken: ThermalLeaseToken;
   }): Promise<boolean>;
   listRepairAudits?(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]>;
-  readRepairBackup?(repairId: string): Promise<import("../thermal-recovery-evidence").ThermalRecoveryEvidenceBundle | null>;
+  readRepairBackup?(repairId: string): Promise<import("./thermal-recovery-evidence").ThermalRecoveryEvidenceBundle | null>;
   /** Durable forensic evidence archive; writes never mutate authoritative simulation records. */
   putRecoveryEvidence?(record: ThermalRecoveryEvidenceArchiveRecord): Promise<boolean>;
   readRecoveryEvidence?(evidenceId: string): Promise<ThermalRecoveryEvidenceArchiveRecord | null>;

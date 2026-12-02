@@ -2,6 +2,7 @@ import type {
   ThermalPersistenceRawEvidence,
   ThermalRecoveryEvidenceArchiveRecord,
   ThermalRecoveryEvidenceBundle,
+  ThermalRecoveryEvidenceDiagnostic,
 } from "./thermal-recovery-evidence";
 
 export type {
@@ -131,6 +132,8 @@ export interface PlanetaryThermalPersistenceStore {
   commit(input: ThermalPersistenceCommit): Promise<boolean>;
   /** Optional read-only forensic snapshot. Implementations must preserve stored record fields verbatim. */
   readEvidence?(scope: ThermalScope): Promise<ThermalPersistenceRawEvidence>;
+  /** Optional database-wide, read-only integrity scan included in forensic exports when available. */
+  verifyDataIntegrity?(): Promise<ThermalRecoveryEvidenceDiagnostic["integrity"]>;
   checkpoint(input: {
     readonly scope: ThermalScope;
     readonly expectedRevision: string;

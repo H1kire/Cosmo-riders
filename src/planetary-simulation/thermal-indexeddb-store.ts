@@ -768,9 +768,6 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         accepted = existing.scopeKey === key
           && existing.digestHex === record.digestHex
           && existing.capturedAtUnixMs === record.capturedAtUnixMs;
-        if (!accepted) {
-          try { transaction.abort(); } catch { /* transaction may already be inactive */ }
-        }
         return;
       }
       store.add({ ...record, scope: { ...record.scope }, scopeKey: key });

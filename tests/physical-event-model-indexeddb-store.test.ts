@@ -7,6 +7,7 @@ let counter = 0;
 const configuration = (bodyId: string) => ({
   schemaVersion: 1 as const,
   bodyId,
+  planetSeed: "42",
   models: [{
     modelId: "weather",
     version: "1.0.0",

@@ -1013,6 +1013,8 @@ test("evidence maintenance diagnostics retain bounded failure history and reset 
 
     // A successful retry must respect the configured backoff window.
     now += 60_001;
+    // Keep the independent session lease valid while advancing the maintenance clock.
+    assert.ok(await persistence.renewLease(120_000));
     persistence.retentionFailure = null;
     persistence.retentionGate = Promise.resolve({
       examinedEntries: 1, remainingEntries: 1, estimatedBytesBefore: 12, estimatedBytesAfter: 12,

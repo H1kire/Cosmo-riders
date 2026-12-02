@@ -249,7 +249,7 @@ async function verifyAfterCrash(page) {
 
 async function runBrowserIntegrityScenario(page) {
   await openPage(page);
-  const result = await evaluate(page, \`
+  const result = await evaluate(page, `
     const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
     const dbName = "cosmo-browser-integrity-faults";
     const globalScope = { kind: "global" };
@@ -368,7 +368,7 @@ async function runBrowserIntegrityScenario(page) {
       checkpointRejected,
       checkpointError,
     };
-  \`);
+  `);
   assert.equal(result.injectedAbort, true, "injected IndexedDB abort was not surfaced");
   assert.equal(result.afterAbortRevision, "0", "partial commit advanced authoritative revision");
   assert.equal(result.afterAbortTime, "0", "partial commit changed authoritative snapshot");

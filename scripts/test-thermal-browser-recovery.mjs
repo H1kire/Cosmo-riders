@@ -796,6 +796,61 @@ async function runEvidenceExportScenario(page) {
 }
 
 
+async function runEvidenceRetentionAbortScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-abort";
+    const scope = { kind: "global" };
+    const makeSnapshot = time => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+    const seed = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    if (!await seed.initialize(scope, makeSnapshot("0"))) throw new Error("retention scope initialization failed");
+    const raw = await seed.readEvidence(scope);
+    const oldBundle = await createThermalRecoveryEvidence(scope, raw, 10);
+    const newBundle = await createThermalRecoveryEvidence(scope, raw, 20);
+    for (const [evidenceId, bundle] of [["retention-old", oldBundle], ["retention-new", newBundle]]) {
+      const accepted = await seed.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: bundle.exportedAtUnixMs,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, raw);
+      if (!accepted) throw new Error("retention seed archive rejected: " + evidenceId);
+    }
+    seed.close();
+
+    const policy = {
+      maxEntries: 1, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 10,
+    };
+    const aborting = await PlanetaryThermalIndexedDbStore.open({
+      databaseName, faultInjector: point => point === "retention.afterFirstDelete",
+    });
+    let rejected = false;
+    let errorCode = null;
+    try { await aborting.pruneRecoveryEvidence(policy); }
+    catch (error) { rejected = true; errorCode = error?.code ?? null; }
+    aborting.close();
+
+    const reopened = await PlanetaryThermalIndexedDbStore.open({ databaseName });
+    const afterAbort = await reopened.listRecoveryEvidence(scope);
+    const oldAfterAbort = await reopened.readRecoveryEvidence("retention-old");
+    const newAfterAbort = await reopened.readRecoveryEvidence("retention-new");
+    reopened.close();
+    return {
+      rejected, errorCode, count: afterAbort.length,
+      oldPresent: oldAfterAbort !== null, newPresent: newAfterAbort !== null,
+      ids: afterAbort.map(record => record.evidenceId).sort(),
+    };
+  `);
+  assert.equal(result.rejected, true, "injected retention transaction abort was not surfaced");
+  assert.equal(result.errorCode, "transactionFailed");
+  assert.equal(result.count, 2, "partial archive deletion survived an aborted retention transaction");
+  assert.equal(result.oldPresent, true, "old evidence was deleted despite transaction abort");
+  assert.equal(result.newPresent, true, "newest evidence was lost during transaction abort");
+  assert.deepEqual(result.ids, ["retention-new", "retention-old"]);
+  console.log("PASS Chromium evidence retention deletion abort is atomic across reopen");
+}
+
 async function runRepairPreflightScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1011,6 +1066,7 @@ try {
   await runBfCacheScenario(page);
   await runBrowserIntegrityScenario(page);
   await runEvidenceExportScenario(page);
+  await runEvidenceRetentionAbortScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);
   await seedCrashRecoveryData(page);

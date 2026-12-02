@@ -175,3 +175,5 @@ Activation reads the registry after acquiring the planet lease. A persisted quar
 Quarantine writes and compare-and-delete clears are fenced by the current IndexedDB lease token. Clearing compares the expected record fields inside one read-write transaction; stale metadata cannot clear a newer quarantine. The record is removed only after checkpoint+journal recovery and authoritative-head validation succeed. A failed recovery leaves the record intact.
 
 If the metadata store is missing or invalid, activation fails closed rather than assuming the region is healthy. Version 2 databases are upgraded by adding the new object store without changing existing checkpoint, journal, head, transaction, or lease records.
+
+Validation coverage for this registry includes lifecycle restart/retry tests and a real Chromium IndexedDB scenario that verifies v2-to-v3 schema migration, durable records, lease-fenced writes, stale compare-and-clear rejection, and unchanged authoritative snapshots.

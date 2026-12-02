@@ -204,9 +204,11 @@ The bundle contains:
 
 `verifyThermalRecoveryEvidence(bundle)` recalculates the digest without opening persistence. Object keys are canonicalized for stable hashing; array order is preserved. Unsupported/non-JSON values, cycles and non-finite numbers fail closed. The returned bundle is deeply frozen to prevent accidental in-memory edits.
 
-Export uses only a readonly IndexedDB transaction. It does not acquire a lease, initialize missing data, clear quarantine, repair records, or modify the source database. A missing raw-evidence reader is an explicit unsupported error; the adapter does not silently fall back to a transformed recovery view.
+Export reads the raw source records through a readonly IndexedDB transaction, then writes the sealed bundle to the separate `thermalRecoveryEvidence` object store. The archive write is transactional and does not acquire a simulation lease, initialize missing data, clear quarantine, repair records, or modify authoritative Head, checkpoint, journal, or quarantine records. A missing raw-evidence reader or archive writer is an explicit unsupported error; the adapter does not silently fall back to a transformed recovery view.
 
-The digest detects accidental or post-export modification; it is not a digital signature and does not prove who created the bundle. Evidence must be retained by the caller if it is needed for later repair or audit. The export operation itself does not write an audit trail or backup into the source database.
+Archive entries are immutable and idempotent by evidence ID, scope, capture timestamp, and digest. Reusing an ID for different evidence is rejected. Reads and scope-filtered or global listings validate the stored record shape, storage scope key, timestamp, digest metadata, and complete SHA-256 payload. Malformed or tampered archive records fail closed with a typed IndexedDB integrity error rather than escaping as an unhandled property-access exception. Archive corruption does not authorize changes to the source thermal state.
+
+The digest detects accidental or post-export modification; it is not a digital signature and does not prove who created the bundle. Evidence remains available after browser restart and must be retained by the caller if needed for later repair or audit.
 
 
 

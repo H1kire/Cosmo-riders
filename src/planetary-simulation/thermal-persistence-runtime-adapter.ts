@@ -5,6 +5,7 @@ import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, Thermal
 import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
+import { inspectThermalRecovery, type ThermalRecoveryDiagnosticReport } from "./thermal-recovery-diagnostics";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
 
 export interface RecoveredThermalScope {
@@ -122,6 +123,29 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       appliedEventIds: recovered.appliedEventIds,
       eventCursors: recovered.eventCursors,
     };
+  }
+
+  /** Read-only checkpoint/journal/head inspection for support and quarantine diagnostics. */
+  async inspectRecovery(scope: ThermalScope): Promise<ThermalRecoveryDiagnosticReport> {
+    try {
+      const stored = await this.store.load(scope);
+      return inspectThermalRecovery(scope, stored);
+    } catch (error) {
+      return {
+        scope,
+        status: "inspectionFailed",
+        inspectedAtUnixMs: this.options.now?.() ?? Date.now(),
+        checkpoint: { present: false, revision: null, sequence: null },
+        journal: { entryCount: 0, replayedEntries: null },
+        authoritativeHead: { present: false, revision: null, accountedAtGameMicros: null },
+        recoveredHead: null,
+        failure: {
+          source: "storage",
+          code: "thermalRecoveryInspectionFailed",
+          detail: error instanceof Error ? error.message.slice(0, 512) : String(error).slice(0, 512),
+        },
+      };
+    }
   }
 
   async readRevision(scope: ThermalScope, opening: ThermalReservoirSnapshot): Promise<string | null> {

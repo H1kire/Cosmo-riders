@@ -67,7 +67,7 @@ export interface ThermalIndexedDbOptions {
 }
 
 export class ThermalIndexedDbError extends Error {
-  constructor(message: string, readonly code: "unavailable" | "openFailed" | "transactionFailed" | "invalidInput" | "incompatibleSchema" | "migrationAborted") {
+  constructor(message: string, readonly code: "unavailable" | "openFailed" | "transactionFailed" | "invalidInput" | "incompatibleSchema" | "migrationAborted" | "evidenceSnapshotConflict" | "evidenceIdConflict") {
     super(message);
     this.name = "ThermalIndexedDbError";
   }
@@ -1191,7 +1191,12 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       if (existingRecord) {
         accepted = existingRecord.scopeKey === key
           && existingRecord.digestHex === record.digestHex
-          && existingRecord.capturedAtUnixMs === record.capturedAtUnixMs;
+          && existingRecord.capturedAtUnixMs === record.capturedAtUnixMs
+          && existingRecord.bundle?.integrity?.digestHex === record.bundle.integrity.digestHex;
+        if (!accepted) {
+          snapshotConflict = false;
+          try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+        }
         return;
       }
       archiveStore.add({ ...record, scope: { ...record.scope }, scopeKey: key });
@@ -1222,7 +1227,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       await done;
       return accepted;
     } catch (error) {
-      if (snapshotConflict) return false;
+      if (snapshotConflict) throw new ThermalIndexedDbError("Evidence source snapshot changed before archive commit", "evidenceSnapshotConflict");
+      if (existingRecord) throw new ThermalIndexedDbError("Evidence id already belongs to a different archive payload", "evidenceIdConflict");
       throw new ThermalIndexedDbError(String(error), "transactionFailed");
     }
   }

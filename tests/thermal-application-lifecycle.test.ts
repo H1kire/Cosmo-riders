@@ -22,6 +22,7 @@ class FakePersistence implements ThermalApplicationPersistence {
   failRenewal = false;
   renewals = 0;
   revisions = new Map<string, string>();
+  failures = new Map<string, string>();
   appliedIds = new Map<string, readonly string[]>();
   cursors = new Map<string, readonly { eventTypeId: string; nextBucketIndex: string }[]>();
   private key(scope: ThermalScope): string {
@@ -34,7 +35,10 @@ class FakePersistence implements ThermalApplicationPersistence {
     return true;
   }
   async loadRecovered(scope: ThermalScope): Promise<RecoveredThermalScope> {
-    const value = this.values.get(this.key(scope));
+    const key = this.key(scope);
+    const failure = this.failures.get(key);
+    if (failure) throw new Error(failure);
+    const value = this.values.get(key);
     if (!value) throw new Error("thermalPersistenceNotInitialized");
     const key = this.key(scope);
     return { snapshot: value, revision: this.revisions.get(key) ?? "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: this.appliedIds.get(key) ?? [], eventCursors: this.cursors.get(key) ?? [] };
@@ -107,6 +111,45 @@ test("application lifecycle loads Global at activation and Regional lazily on de
   assert.equal(runtimeDisposed, 1);
   assert.equal(persistence.closed, 1);
   assert.deepEqual(lifecycle.activePlanetIds, []);
+});
+
+test("activation quarantines only corrupt Regional scopes and requires explicit successful retry", async () => {
+  const persistence = new FakePersistence();
+  persistence.failures.set("regional:5", "thermalPersistenceRecoveryFailed:revisionChainMismatch");
+  let runtimeTicks = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    createRuntime() {
+      return {
+        async tick() {
+          runtimeTicks++;
+          return { ok: false, error: "unused" };
+        },
+        dispose() {},
+      };
+    },
+  });
+
+  const session = await lifecycle.activate({ bodyId: "quarantine-test", activeRegionIds: [5, 6] });
+  assert.deepEqual(session.quarantinedRegionalIds, [5]);
+  assert.equal(session.getRegionalQuarantineReason(5), "thermalPersistenceRecoveryFailed:revisionChainMismatch");
+  assert.deepEqual(session.loadedRegionalIds, [6]);
+  await assert.rejects(
+    () => session.tick({ activeRegionIds: [5], targetGameMicros: "10" }),
+    /thermalRegionalScopeQuarantined:5/,
+  );
+  assert.equal(runtimeTicks, 0);
+
+  assert.equal(await session.retryQuarantinedRegion(5), false);
+  assert.deepEqual(session.quarantinedRegionalIds, [5]);
+  persistence.failures.delete("regional:5");
+  assert.equal(await session.retryQuarantinedRegion(5), true);
+  assert.deepEqual(session.quarantinedRegionalIds, []);
+  assert.deepEqual(session.loadedRegionalIds, [5, 6]);
+  await session.tick({ activeRegionIds: [5], targetGameMicros: "10" });
+  assert.equal(runtimeTicks, 1);
+  await session.close();
 });
 
 test("lifecycle prevents duplicate runtimes for one planet, including concurrent activation", async () => {

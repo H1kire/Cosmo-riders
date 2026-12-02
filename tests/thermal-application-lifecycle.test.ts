@@ -197,7 +197,7 @@ test("activation performs bounded offline catch-up and resumes from committed sn
           return {
             ok: true as const,
             value: { plan: { nextRegionCursor: null }, results: committed },
-          } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+          } as unknown as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
         },
         dispose() {},
       };
@@ -244,7 +244,7 @@ test("offline catch-up stops on a rejected scope without discarding successful s
                 { scopeKey: "regional:9", status: "rejected" as const, reason: "testConflict" },
               ],
             },
-          } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+          } as unknown as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
         },
         dispose() {},
       };
@@ -499,7 +499,7 @@ test("lifecycle persists default model selections before lazily activating a new
           return {
             ok: true as const,
             value: { plan: { nextRegionCursor: null }, results: [] },
-          } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+          } as unknown as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
         },
         dispose() {},
       };
@@ -644,7 +644,7 @@ test("activation and every tick restore snapshots, revisions, event IDs and curs
       return {
         async tick(input) {
           runtimeOpeningTime = input.global.accountedAtGameMicros;
-          return { ok: true, value: { plan: { nextRegionCursor: null }, results: [] } } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+          return { ok: true, value: { plan: { nextRegionCursor: null }, results: [] } } as unknown as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
         },
         dispose() {},
       };

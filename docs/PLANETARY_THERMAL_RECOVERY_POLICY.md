@@ -38,6 +38,6 @@ The decideThermalRecoveryPolicy function returns an action, a stable reason code
 
 - Recovery evidence is stored in the per-planet IndexedDB database in a dedicated `thermalRecoveryEvidence` object store (schema version 6).
 - Each immutable entry is keyed by a unique evidence ID and indexed by Global or Regional scope. The archive stores the complete raw-record bundle, capture timestamp, and SHA-256 digest.
-- The lifecycle evidence-export path archives the bundle before returning it for a Global block or Regional quarantine. An archive write failure fails closed: evidence is not reported as durably captured.
+- The lifecycle evidence-export path archives the bundle before returning it for a Global block or Regional quarantine. If archive writing fails, no durable evidence is reported; Global activation remains blocked, while a Regional quarantine may still be written with the explicit `evidence-unavailable` marker.
 - Read and list operations validate archive metadata and verify the complete bundle SHA-256 seal. Entries remain available after a browser restart.
 - Archive records are forensic material only; they never replace or mutate authoritative Head, checkpoint, journal, or quarantine data. No Local scope is introduced.

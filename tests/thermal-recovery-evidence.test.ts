@@ -192,7 +192,10 @@ test("adapter exports integrity diagnostics and stable selectors for damaged rec
     async initialize() { return false; },
     async load() { return { head: null, checkpoint: null, journal: [] }; },
     async readEvidence() { return structuredClone(records); },
-    async verifyDataIntegrity() { return integrity; },
+    async verifyDataIntegrity(requestedScope) {
+      assert.deepEqual(requestedScope, scope);
+      return integrity;
+    },
     async putRecoveryEvidence() { return true; },
     async commit() { return false; },
     async checkpoint() { return false; },

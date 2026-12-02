@@ -114,6 +114,15 @@ export interface ThermalPersistenceRawEvidence {
  * advance the authoritative head. checkpoint() MUST atomically publish the
  * checkpoint and prune journal entries covered by it.
  */
+/** Durable forensic archive entry; the bundle is separate from authoritative simulation state. */
+export interface ThermalRecoveryEvidenceArchiveRecord {
+  readonly evidenceId: string;
+  readonly scope: ThermalScope;
+  readonly capturedAtUnixMs: number;
+  readonly digestHex: string;
+  readonly bundle: import("../thermal-recovery-evidence").ThermalRecoveryEvidenceBundle;
+}
+
 export interface PlanetaryThermalPersistenceStore {
   initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot, revision?: string): Promise<boolean>;
   /** Optional for non-browser test stores; production IndexedDB implements it. */
@@ -147,4 +156,8 @@ export interface PlanetaryThermalPersistenceStore {
   }): Promise<boolean>;
   listRepairAudits?(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]>;
   readRepairBackup?(repairId: string): Promise<import("../thermal-recovery-evidence").ThermalRecoveryEvidenceBundle | null>;
+  /** Durable forensic evidence archive; writes never mutate authoritative simulation records. */
+  putRecoveryEvidence?(record: ThermalRecoveryEvidenceArchiveRecord): Promise<boolean>;
+  readRecoveryEvidence?(evidenceId: string): Promise<ThermalRecoveryEvidenceArchiveRecord | null>;
+  listRecoveryEvidence?(scope?: ThermalScope): Promise<readonly ThermalRecoveryEvidenceArchiveRecord[]>;
 }

@@ -725,7 +725,7 @@ async function runControlledRepairScenario(page) {
     };
   `);
   assert.equal(result.preflight, "ready");
-  assert.equal(result.repair, "failed", "simulated lost response should not be reported as a successful execution result");
+  assert.equal(result.repair, "alreadyCommitted", "adapter should recover the durable commit after the response is lost");
   assert.equal(result.retry, "alreadyCommitted", "retry did not recognize the durable commit after response loss");
   assert.equal(result.verification, "verified", "durable commit was not independently verified after response loss");
   assert.equal(result.revision, "1");

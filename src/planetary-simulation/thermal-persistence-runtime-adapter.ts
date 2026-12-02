@@ -7,6 +7,7 @@ import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./
 import { recoverThermalPersistence } from "./thermal-recovery";
 import { inspectThermalRecovery, type ThermalRecoveryDiagnosticReport } from "./thermal-recovery-diagnostics";
 import { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
+import type { ThermalRecoveryEvidenceDiagnostic, ThermalRecoveryEvidenceRecordReference } from "./contracts/thermal-recovery-evidence";
 import { createThermalRecoveryRepairPreflight, type ThermalRecoveryRepairPreflightReport } from "./thermal-recovery-repair-preflight";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
 
@@ -45,6 +46,66 @@ export interface ThermalPersistenceRuntimeAdapterOptions extends ThermalIndexedD
   /** Must produce a fresh, globally unique id for each attempted commit. */
   readonly createTransactionId: () => string;
   readonly now?: () => number;
+}
+
+interface ThermalIntegrityScan {
+  readonly valid: boolean;
+  readonly scopesExamined: number;
+  readonly headsExamined: number;
+  readonly checkpointsExamined: number;
+  readonly journalEntriesExamined: number;
+  readonly transactionIdentitiesExamined: number;
+  readonly issues: readonly string[];
+  readonly diagnostics: ThermalRecoveryEvidenceDiagnostic["integrity"]["diagnostics"];
+}
+
+function createEvidenceDiagnostic(
+  scope: ThermalScope,
+  records: ThermalPersistenceRawEvidence,
+  integrity: ThermalIntegrityScan,
+): ThermalRecoveryEvidenceDiagnostic {
+  const key = scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
+  const references: ThermalRecoveryEvidenceRecordReference[] = [];
+  const add = (
+    store: ThermalRecoveryEvidenceRecordReference["store"],
+    selector: Readonly<Record<string, string>>,
+    identity: string,
+  ) => {
+    const issueCodes = integrity.issues.filter(issue => issue.includes(identity) || issue.includes(key));
+    references.push({ store, selector, issueCodes });
+  };
+  if (records.head !== null) add("thermalHeads", { scopeKey: key }, key);
+  if (records.checkpoint !== null) add("thermalCheckpoints", { scopeKey: key }, key);
+  for (const entry of records.journal) {
+    if (!entry || typeof entry !== "object") continue;
+    const value = entry as Record<string, unknown>;
+    const transactionId = typeof value.transactionId === "string" ? value.transactionId : "";
+    const sequence = typeof value.sequence === "string" ? value.sequence : "";
+    add("thermalJournal", { scopeKey: key, transactionId, sequence }, transactionId || key);
+  }
+  if (records.quarantine !== null) add("thermalQuarantines", { scopeKey: key }, key);
+
+  const transactionIds = new Set<string>();
+  for (const issue of integrity.issues) {
+    const match = /^(?:orphan-transaction-identity|journal-identity-mismatch|duplicate-transaction-id|duplicate-journal-transaction):(.+)$/.exec(issue);
+    if (match?.[1]) transactionIds.add(match[1]);
+  }
+  for (const transactionId of transactionIds) {
+    add("thermalTransactions", { transactionId, scopeKey: key }, transactionId);
+  }
+  const unique = new Map<string, ThermalRecoveryEvidenceRecordReference>();
+  for (const reference of references) {
+    const id = `${reference.store}:${JSON.stringify(reference.selector)}`;
+    const previous = unique.get(id);
+    unique.set(id, previous ? {
+      ...previous,
+      issueCodes: [...new Set([...previous.issueCodes, ...reference.issueCodes])],
+    } : reference);
+  }
+  return {
+    integrity: structuredClone(integrity),
+    recordReferences: [...unique.values()],
+  };
 }
 
 function sameSnapshot(a: ThermalReservoirSnapshot, b: ThermalReservoirSnapshot): boolean {
@@ -477,7 +538,16 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     if (!this.store.readEvidence) throw new Error("thermalPersistenceEvidenceExportUnsupported");
     if (!this.store.putRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
     const records = await this.store.readEvidence(scope);
-    const bundle = await createThermalRecoveryEvidence(scope, records, this.options.now?.() ?? Date.now());
+    const integrityStore = this.store as PlanetaryThermalPersistenceStore & {
+      verifyDataIntegrity?: () => Promise<ThermalIntegrityScan>;
+    };
+    const integrity = integrityStore.verifyDataIntegrity
+      ? await integrityStore.verifyDataIntegrity()
+      : null;
+    const diagnostic = integrity ? createEvidenceDiagnostic(scope, records, integrity) : undefined;
+    const bundle = await createThermalRecoveryEvidence(
+      scope, records, this.options.now?.() ?? Date.now(), diagnostic,
+    );
     const cryptoApi = globalThis.crypto;
     const evidenceId = cryptoApi?.randomUUID?.()
       ?? (cryptoApi?.getRandomValues

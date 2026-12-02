@@ -545,13 +545,13 @@ test("cross-tab lifecycle ownership rejects a second tab and allows it after the
   const firstLifecycle = new PlanetaryThermalApplicationLifecycle({
     async openPersistence() { return persistence; },
     createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
-    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 60_000, createOwnerId: () => "tab-one" },
+    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 50_000, createOwnerId: () => "tab-one" },
     createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} }; },
   });
   const secondLifecycle = new PlanetaryThermalApplicationLifecycle({
     async openPersistence() { return persistence; },
     createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
-    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 60_000, createOwnerId: () => "tab-two" },
+    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 50_000, createOwnerId: () => "tab-two" },
     createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} }; },
   });
   const first = await firstLifecycle.activate({ bodyId: "earth", activeRegionIds: [] });
@@ -616,7 +616,7 @@ test("foreign lease notice is verified against IndexedDB before closing stale se
   const lifecycle = new PlanetaryThermalApplicationLifecycle({
     async openPersistence() { return persistence; },
     createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
-    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 60_000, createOwnerId: () => "tab-a", channelFactory: factory },
+    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 50_000, createOwnerId: () => "tab-a", channelFactory: factory },
     createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() { runtimeDisposed++; } }; },
   });
   const session = await lifecycle.activate({ bodyId: "earth", activeRegionIds: [] });

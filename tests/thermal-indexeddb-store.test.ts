@@ -862,3 +862,49 @@ test("IndexedDB integrity audit reports journal transaction identity corruption 
     store.close();
   }
 });
+
+test("scope-filtered integrity scans isolate Global and Regional transaction identities", { skip: !available }, async () => {
+  const databaseName = `thermal-scope-integrity-${++databaseCounter}`;
+  const globalScope = { kind: "global" } as const;
+  const regionalA = { kind: "regional", regionId: 11 } as const;
+  const regionalB = { kind: "regional", regionId: 22 } as const;
+  const store = await PlanetaryThermalIndexedDbStore.open({ databaseName });
+  try {
+    assert.equal(await store.initialize(globalScope, {
+      scope: globalScope, accountedAtGameMicros: "0", reservoirs: [],
+    }), true);
+    assert.equal(await store.initialize(regionalA, {
+      scope: regionalA, accountedAtGameMicros: "0", reservoirs: [],
+    }), true);
+    assert.equal(await store.initialize(regionalB, {
+      scope: regionalB, accountedAtGameMicros: "0", reservoirs: [],
+    }), true);
+
+    const transaction = store["database"].transaction(["thermalTransactions"], "readwrite");
+    transaction.objectStore("thermalTransactions").put({
+      transactionId: "orphan-only-in-regional-b",
+      scopeKey: "regional:22",
+      sequence: "1",
+    });
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+      transaction.onerror = () => reject(transaction.error);
+    });
+
+    const globalReport = await store.verifyDataIntegrity(globalScope);
+    const regionalAReport = await store.verifyDataIntegrity(regionalA);
+    const regionalBReport = await store.verifyDataIntegrity(regionalB);
+    assert.equal(globalReport.valid, true);
+    assert.equal(regionalAReport.valid, true);
+    assert.equal(globalReport.transactionIdentitiesExamined, 0);
+    assert.equal(regionalAReport.transactionIdentitiesExamined, 0);
+    assert.equal(regionalBReport.valid, false);
+    assert.equal(regionalBReport.transactionIdentitiesExamined, 1);
+    assert.deepEqual(regionalBReport.issues, [
+      "orphan-transaction-identity:orphan-only-in-regional-b",
+    ]);
+  } finally {
+    store.close();
+  }
+});

@@ -38,6 +38,9 @@ test("lifecycle runtime factory executes distinct pinned models for Global and e
     async renewLease() { return null; },
     async releaseLease() { return false; },
     async getLeaseStatus() { return { state: "free" as const, lease: null }; },
+    async listQuarantines() { return []; },
+    async putQuarantine() { throw new Error("unused"); },
+    async clearQuarantine() { return false; },
     async loadRecovered(scope) {
       const value = heads.get(scopeKey(scope));
       assert.ok(value);
@@ -138,7 +141,7 @@ test("runtime factory requires transactional persistence instead of silently omi
   });
 
   assert.throws(
-    () => createRuntime({ initialize: async () => true, loadRecovered: async () => { throw new Error("unused"); }, acquireLease: async () => null, renewLease: async () => null, releaseLease: async () => false, getLeaseStatus: async () => ({ state: "free" as const, lease: null }), close() {} }, undefined),
+    () => createRuntime({ initialize: async () => true, loadRecovered: async () => { throw new Error("unused"); }, acquireLease: async () => null, renewLease: async () => null, releaseLease: async () => false, getLeaseStatus: async () => ({ state: "free" as const, lease: null }), listQuarantines: async () => [], putQuarantine: async () => { throw new Error("unused"); }, clearQuarantine: async () => false, close() {} }, undefined),
     /thermalApplicationRuntimeRequiresTransactionalPersistence/,
   );
 });

@@ -157,7 +157,7 @@ export interface PlanetaryThermalPersistenceStore {
   listRepairAudits?(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]>;
   readRepairBackup?(repairId: string): Promise<import("./thermal-recovery-evidence").ThermalRecoveryEvidenceBundle | null>;
   /** Durable forensic evidence archive; writes never mutate authoritative simulation records. */
-  putRecoveryEvidence?(record: ThermalRecoveryEvidenceArchiveRecord): Promise<boolean>;
+  putRecoveryEvidence?(record: ThermalRecoveryEvidenceArchiveRecord, expectedRecords?: ThermalPersistenceRawEvidence): Promise<boolean>;
   readRecoveryEvidence?(evidenceId: string): Promise<ThermalRecoveryEvidenceArchiveRecord | null>;
   listRecoveryEvidence?(scope?: ThermalScope): Promise<readonly ThermalRecoveryEvidenceArchiveRecord[]>;
   /** Deletes only verified, expired, unpinned archive entries; quarantined scopes are never pruned. */

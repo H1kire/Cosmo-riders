@@ -66,3 +66,14 @@ Schema version 5 adds durable repair audit and backup stores. The controlled rep
 The adapter verifies the preflight evidence and backup, acquires the exclusive cross-tab lease, then asks the store to perform a single read-write transaction. That transaction rechecks the exact raw source records and lease fencing token, writes the recovered Head, persists the verified raw backup and audit metadata, and removes Regional quarantine. The checkpoint and journal are not rewritten.
 
 If the source changed, the lease expired, a repair ID was already used, or any write fails, the transaction is rejected or rolled back as a unit. `readRepairBackup(repairId)` verifies the persisted evidence digest before returning it. Corrupt checkpoints and journals remain quarantined; this Head-only repair operation never fabricates a replacement chain.
+
+
+## Post-commit repair verification
+
+`PlanetaryThermalPersistenceRuntimeAdapter.verifyRepairCommit(repairId)` performs a read-only verification pass after controlled repair. It reloads the persisted audit and backup, verifies the backup SHA-256 seal, checks that the backup's prior Head matches the audit, reads the current raw IndexedDB records, validates the checkpoint+journal chain, and compares both the recovered state and authoritative Head with the audit's restored Head.
+
+The preflight backup retains the source evidence export timestamp so its digest is identical to the source evidence digest recorded in the audit. This makes both digest fields independently checkable against the persisted backup.
+
+Verification statuses are explicit: `verified`, `auditMissing`, `backupMissing`, `backupCorrupt`, `repairedHeadMismatch`, `recoveryChainInvalid`, `quarantineStillPresent`, `sourceEvidenceMismatch`, and `verificationFailed`. Verification never writes, repairs, clears quarantine, or alters backup/audit records.
+
+A successful repair response is not treated as proof of durable correctness. Callers can run verification after a browser restart. If a commit completed but its response was lost, verification can establish the durable result from the audit and backup; the original execution response may still have reported failure. Duplicate repair retry/idempotency remains a separate concern.

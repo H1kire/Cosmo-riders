@@ -119,7 +119,7 @@ test("evidence export rejects integrity diagnostics captured across a changed so
   let archiveWrites = 0;
   const changedRecords: ThermalPersistenceRawEvidence = {
     ...structuredClone(records),
-    head: { ...structuredClone(records.head), revision: "changed-during-scan" },
+    head: records.head ? { ...structuredClone(records.head), revision: "changed-during-scan" } : null,
   };
   const store: PlanetaryThermalPersistenceStore = {
     async initialize() { return false; },

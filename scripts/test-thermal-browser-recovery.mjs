@@ -669,6 +669,13 @@ async function runEvidenceExportScenario(page) {
     const abortedAfterReopen = await abortRecoveryStore.readRecoveryEvidence(abortedEvidenceId);
     const abortedArchiveCount = (await abortRecoveryStore.listRecoveryEvidence(scope))
       .filter(record => record.evidenceId === abortedEvidenceId).length;
+    const sourceAfterAbort = await abortRecoveryStore.readEvidence(scope);
+    const sourcePreservedAfterAbort = JSON.stringify(sourceAfterAbort) === JSON.stringify(capturedRecords);
+    // The aborted transaction must release the evidence ID so an ordinary retry can commit cleanly.
+    const retryAccepted = await abortRecoveryStore.putRecoveryEvidence(abortedRecord, capturedRecords);
+    const retryReadback = await abortRecoveryStore.readRecoveryEvidence(abortedEvidenceId);
+    const retryArchiveCount = (await abortRecoveryStore.listRecoveryEvidence(scope))
+      .filter(record => record.evidenceId === abortedEvidenceId).length;
     abortRecoveryStore.close();
 
     const mutationDb = await new Promise((resolve, reject) => {
@@ -720,6 +727,11 @@ async function runEvidenceExportScenario(page) {
       abortedReadbackPresent: abortedReadback !== null,
       abortedAfterReopenPresent: abortedAfterReopen !== null,
       abortedArchiveCount,
+      sourcePreservedAfterAbort,
+      retryAccepted,
+      retryDigest: retryReadback?.digestHex ?? null,
+      retryExpectedDigest: abortedRecord.digestHex,
+      retryArchiveCount,
       validDigest,
       tamperedAccepted,
       before,
@@ -759,6 +771,10 @@ async function runEvidenceExportScenario(page) {
   assert.equal(result.abortedReadbackPresent, false, "aborted archive row remained visible on the original connection");
   assert.equal(result.abortedAfterReopenPresent, false, "aborted archive row survived database reopen");
   assert.equal(result.abortedArchiveCount, 0, "aborted archive transaction left a partial durable row");
+  assert.equal(result.sourcePreservedAfterAbort, true, "aborted archive transaction mutated authoritative source records");
+  assert.equal(result.retryAccepted, true, "archive retry failed after the aborted transaction released its ID");
+  assert.equal(result.retryDigest, result.retryExpectedDigest, "successful retry did not persist the original evidence payload");
+  assert.equal(result.retryArchiveCount, 1, "successful retry did not create exactly one durable archive row");
   assert.equal(result.validDigest, true, "SHA-256 evidence digest did not verify");
   assert.equal(result.tamperedAccepted, false, "tampered evidence bundle passed SHA-256 verification");
   assert.deepEqual(result.exported, result.before, "export did not preserve raw IndexedDB records");

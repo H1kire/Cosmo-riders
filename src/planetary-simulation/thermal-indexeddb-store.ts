@@ -81,6 +81,10 @@ const QUARANTINES = "thermalQuarantines";
 const REPAIR_AUDITS = "thermalRepairAudits";
 const REPAIR_BACKUPS = "thermalRepairBackups";
 const RECOVERY_EVIDENCE = "thermalRecoveryEvidence";
+const SCHEMA_METADATA = "thermalSchemaMetadata";
+
+/** Current durable IndexedDB layout version. Bump only with a tested upgrade path. */
+export const THERMAL_INDEXEDDB_SCHEMA_VERSION = 7;
 
 function scopeKey(scope: ThermalScope): string {
   return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
@@ -154,8 +158,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   static async open(options: ThermalIndexedDbOptions = {}): Promise<PlanetaryThermalIndexedDbStore> {
     const factory = options.indexedDBFactory ?? globalThis.indexedDB;
     if (!factory) throw new ThermalIndexedDbError("IndexedDB is unavailable in this environment", "unavailable");
-    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? 6);
-    request.onupgradeneeded = () => {
+    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? THERMAL_INDEXEDDB_SCHEMA_VERSION);
+    request.onupgradeneeded = event => {
       const db = request.result;
       if (!db.objectStoreNames.contains(HEADS)) db.createObjectStore(HEADS, { keyPath: "scopeKey" });
       if (!db.objectStoreNames.contains(CHECKPOINTS)) db.createObjectStore(CHECKPOINTS, { keyPath: "scopeKey" });
@@ -174,6 +178,17 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         const evidence = db.createObjectStore(RECOVERY_EVIDENCE, { keyPath: "evidenceId" });
         evidence.createIndex("byScope", "scopeKey", { unique: false });
       }
+      if (!db.objectStoreNames.contains(SCHEMA_METADATA)) {
+        db.createObjectStore(SCHEMA_METADATA, { keyPath: "key" });
+      }
+      const transaction = request.transaction;
+      if (!transaction) throw new Error("thermalSchemaUpgradeTransactionUnavailable");
+      transaction.objectStore(SCHEMA_METADATA).put({
+        key: "current",
+        schemaVersion: event.newVersion ?? db.version,
+        upgradedAtUnixMs: (options.now ?? Date.now)(),
+        previousVersion: event.oldVersion,
+      });
     };
     let database: IDBDatabase;
     try {

@@ -12,6 +12,8 @@ import type {
   ThermalPersistenceRawEvidence,
   ThermalRecoveryRepairAuditRecord,
   ThermalRecoveryEvidenceArchiveRecord,
+  ThermalRecoveryEvidenceRetentionPolicy,
+  ThermalRecoveryEvidenceRetentionReport,
 } from "./contracts/thermal-persistence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
 import { verifyThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
@@ -862,6 +864,125 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     }
     return records.sort((left, right) => left.capturedAtUnixMs - right.capturedAtUnixMs
       || left.evidenceId.localeCompare(right.evidenceId));
+  }
+
+  /**
+   * Prunes only fully verified, expired archive entries. Every Regional scope
+   * with a durable quarantine is pinned in full; each other scope keeps its
+   * newest minRetainedPerScope entries. Deletion is bounded and transactional.
+   */
+  async pruneRecoveryEvidence(
+    policy: ThermalRecoveryEvidenceRetentionPolicy,
+  ): Promise<ThermalRecoveryEvidenceRetentionReport> {
+    if (!Number.isSafeInteger(policy.maxEntries) || policy.maxEntries < 1
+        || !Number.isSafeInteger(policy.maxBytes) || policy.maxBytes < 1
+        || !Number.isSafeInteger(policy.minRetainedPerScope) || policy.minRetainedPerScope < 1
+        || policy.minRetainedPerScope > 1000
+        || !Number.isSafeInteger(policy.olderThanUnixMs) || policy.olderThanUnixMs < 0
+        || !Number.isSafeInteger(policy.maxDeletesPerRun) || policy.maxDeletesPerRun < 1
+        || policy.maxDeletesPerRun > 1000) {
+      throw new ThermalIndexedDbError("Invalid recovery evidence retention policy", "invalidInput");
+    }
+
+    // Verify every bundle before opening the destructive transaction.
+    const verified = await this.listRecoveryEvidence();
+    const transaction = this.database.transaction([RECOVERY_EVIDENCE, QUARANTINES], "readwrite");
+    const done = transactionDone(transaction);
+    const archiveStore = transaction.objectStore(RECOVERY_EVIDENCE);
+    const [storedValue, quarantineValue] = await Promise.all([
+      requestValue(archiveStore.getAll()) as Promise<unknown>,
+      requestValue(transaction.objectStore(QUARANTINES).getAll()) as Promise<unknown>,
+    ]);
+    if (!Array.isArray(storedValue) || !Array.isArray(quarantineValue)) {
+      transaction.abort();
+      throw new ThermalIndexedDbError("Corrupt recovery evidence retention metadata", "invalidInput");
+    }
+    const stored = storedValue as unknown[];
+    const verifiedById = new Map(verified.map(record => [record.evidenceId, record]));
+    if (stored.length !== verified.length) {
+      transaction.abort();
+      throw new ThermalIndexedDbError("Recovery evidence archive changed during retention preflight", "transactionFailed");
+    }
+
+    const entries: Array<ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string; estimatedBytes: number }> = [];
+    for (const value of stored) {
+      if (!isStoredRecoveryEvidenceRecord(value)) {
+        transaction.abort();
+        throw new ThermalIndexedDbError("Corrupt recovery evidence retention metadata", "invalidInput");
+      }
+      const prior = verifiedById.get(value.evidenceId);
+      if (!prior || prior.digestHex !== value.digestHex
+          || prior.capturedAtUnixMs !== value.capturedAtUnixMs
+          || !sameScope(prior.scope, value.scope)
+          || JSON.stringify(prior.bundle) !== JSON.stringify(value.bundle)) {
+        transaction.abort();
+        throw new ThermalIndexedDbError("Recovery evidence archive changed during retention preflight", "transactionFailed");
+      }
+      const serialized = JSON.stringify(value);
+      entries.push({ ...value, estimatedBytes: new TextEncoder().encode(serialized).byteLength });
+    }
+
+    const quarantinedScopes = new Set<string>();
+    for (const value of quarantineValue) {
+      if (!isPlainRecord(value) || !isThermalScope(value.scope)
+          || value.scope.kind !== "regional" || value.scopeKey !== scopeKey(value.scope)) {
+        transaction.abort();
+        throw new ThermalIndexedDbError("Corrupt quarantine registry during evidence retention", "invalidInput");
+      }
+      quarantinedScopes.add(value.scopeKey);
+    }
+
+    const protectedIds = new Set<string>();
+    const byScope = new Map<string, typeof entries>();
+    for (const entry of entries) {
+      const group = byScope.get(entry.scopeKey) ?? [];
+      group.push(entry);
+      byScope.set(entry.scopeKey, group);
+    }
+    for (const [key, group] of byScope) {
+      if (quarantinedScopes.has(key)) {
+        for (const entry of group) protectedIds.add(entry.evidenceId);
+        continue;
+      }
+      group.sort((a, b) => b.capturedAtUnixMs - a.capturedAtUnixMs
+        || b.evidenceId.localeCompare(a.evidenceId));
+      for (const entry of group.slice(0, policy.minRetainedPerScope)) {
+        protectedIds.add(entry.evidenceId);
+      }
+    }
+
+    let remainingEntries = entries.length;
+    let estimatedBytesAfter = entries.reduce((sum, entry) => sum + entry.estimatedBytes, 0);
+    const estimatedBytesBefore = estimatedBytesAfter;
+    const candidates = entries
+      .filter(entry => !protectedIds.has(entry.evidenceId)
+        && entry.capturedAtUnixMs < policy.olderThanUnixMs)
+      .sort((a, b) => a.capturedAtUnixMs - b.capturedAtUnixMs
+        || a.evidenceId.localeCompare(b.evidenceId));
+    const deletedEvidenceIds: string[] = [];
+    for (const entry of candidates) {
+      if (remainingEntries <= policy.maxEntries && estimatedBytesAfter <= policy.maxBytes) break;
+      if (deletedEvidenceIds.length >= policy.maxDeletesPerRun) break;
+      archiveStore.delete(entry.evidenceId);
+      deletedEvidenceIds.push(entry.evidenceId);
+      remainingEntries--;
+      estimatedBytesAfter -= entry.estimatedBytes;
+    }
+
+    try {
+      await done;
+    } catch (error) {
+      throw new ThermalIndexedDbError(String(error), "transactionFailed");
+    }
+    return {
+      examinedEntries: entries.length,
+      remainingEntries,
+      estimatedBytesBefore,
+      estimatedBytesAfter,
+      deletedEvidenceIds,
+      protectedQuarantinedScopes: [...quarantinedScopes].sort(),
+      overBudget: remainingEntries > policy.maxEntries || estimatedBytesAfter > policy.maxBytes,
+    };
   }
 
   close(): void {

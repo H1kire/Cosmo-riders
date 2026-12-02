@@ -13,7 +13,8 @@ export type ThermalRecoveryPolicyReason =
   | "regional-recovery-corruption"
   | "global-recovery-corruption"
   | "storage-inspection-failed"
-  | "scope-already-quarantined";
+  | "scope-already-quarantined"
+  | "quarantine-scope-mismatch";
 
 export interface ThermalRecoveryPolicyDecision {
   readonly action: ThermalRecoveryPolicyAction;
@@ -43,7 +44,7 @@ export function decideThermalRecoveryPolicy(input: {
     if (!matchesScope) {
       return {
         action: "block",
-        reason: "global-recovery-corruption",
+        reason: "quarantine-scope-mismatch",
         scope,
         evidenceRequired: true,
       };

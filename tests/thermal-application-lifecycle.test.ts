@@ -40,7 +40,6 @@ class FakePersistence implements ThermalApplicationPersistence {
     if (failure) throw new Error(failure);
     const value = this.values.get(key);
     if (!value) throw new Error("thermalPersistenceNotInitialized");
-    const key = this.key(scope);
     return { snapshot: value, revision: this.revisions.get(key) ?? "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: this.appliedIds.get(key) ?? [], eventCursors: this.cursors.get(key) ?? [] };
   }
   async acquireLease(ownerId: string, ttlMs: number): Promise<ThermalLeaseRecord | null> {

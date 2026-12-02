@@ -574,7 +574,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     for (const [key, entries] of journalByScope) {
       for (const entry of entries) journalIdentityKeys.add(`${key}:${entry.sequence}:${entry.transactionId}`);
     }
-    for (const identity of identities) {
+    for (const identity of scopedIdentities) {
       if (!isPlainRecord(identity) || typeof identity.transactionId !== "string"
           || typeof identity.scopeKey !== "string" || !isDecimal(identity.sequence)) continue;
       const compoundKey = `${identity.scopeKey}:${identity.sequence}:${identity.transactionId}`;

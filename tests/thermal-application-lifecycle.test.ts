@@ -182,15 +182,46 @@ test("activation quarantines only corrupt Regional scopes and requires explicit 
 
   assert.equal(await session.retryQuarantinedRegion(5), false);
   assert.deepEqual(session.quarantinedRegionalIds, [5]);
+  assert.equal((await persistence.listQuarantines()).length, 1);
   persistence.failures.delete("regional:5");
   assert.equal(await session.retryQuarantinedRegion(5), true);
   assert.deepEqual(session.quarantinedRegionalIds, []);
+  assert.deepEqual(await persistence.listQuarantines(), []);
   assert.deepEqual(session.loadedRegionalIds, [5, 6]);
   await session.tick({ activeRegionIds: [5], targetGameMicros: "10" });
   assert.equal(runtimeTicks, 1);
   await session.close();
 });
 
+test("durable Regional quarantine survives lifecycle restart until explicit verified recovery", async () => {
+  const persistence = new FakePersistence();
+  persistence.values.set("regional:12", snapshot({ kind: "regional", regionId: 12 }, "42"));
+  const quarantine = {
+    schemaVersion: 1 as const,
+    scope: { kind: "regional" as const, regionId: 12 },
+    reason: "thermalPersistenceRecoveryFailed:revisionChainMismatch",
+    detectedAtUnixMs: 123456,
+  };
+  persistence.quarantines.set(12, quarantine);
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} }; },
+  });
+
+  const session = await lifecycle.activate({ bodyId: "restart-quarantine", activeRegionIds: [12] });
+  assert.deepEqual(session.quarantinedRegionalIds, [12]);
+  assert.equal(session.getRegionalQuarantineReason(12), quarantine.reason);
+  assert.deepEqual(session.loadedRegionalIds, []);
+  await assert.rejects(() => session.tick({ activeRegionIds: [12], targetGameMicros: "50" }), /thermalRegionalScopeQuarantined:12/);
+  assert.deepEqual(await persistence.listQuarantines(), [quarantine]);
+
+  assert.equal(await session.retryQuarantinedRegion(12), true);
+  assert.deepEqual(session.quarantinedRegionalIds, []);
+  assert.deepEqual(await persistence.listQuarantines(), []);
+  assert.equal((await persistence.loadRecovered({ kind: "regional", regionId: 12 })).snapshot.accountedAtGameMicros, "42");
+  await session.close();
+});
 test("lifecycle prevents duplicate runtimes for one planet, including concurrent activation", async () => {
   const persistence = new FakePersistence();
   let releaseOpen!: () => void;

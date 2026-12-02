@@ -232,3 +232,34 @@ test("rejects a persisted model configuration when the deterministic planet seed
     ok: false, error: "invalidConfiguration",
   });
 });
+
+
+test("rejects empty scope bindings and models without events for that scope", async () => {
+  const store = new MemoryConfigurationStore();
+  const persistence = new PlanetaryPhysicalEventModelPersistence("earth", store, createRegistry());
+  assert.deepEqual(await persistence.save(null, [{
+    scope: { kind: "global" }, selections: [],
+  }]), { ok: false, error: "invalidConfiguration" });
+
+  const regionalOnly = new PlanetaryPhysicalEventModelRegistry("42", {
+    scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
+    maxSourceEvents: 8, maxTransferEvents: 16,
+  });
+  assert.deepEqual(regionalOnly.register({
+    descriptor: {
+      modelId: "regional-weather", version: "1.0.0",
+      supportedScopes: ["global", "regional"],
+      parameters: [],
+      events: [{
+        eventTypeId: "regional-storm", cadenceGameMicros: "100",
+        importance: "significant", supportedScopes: ["regional"], parameterKeys: [],
+      }],
+    },
+    parameterValues: {},
+    resolveEffects: () => [],
+  }), { ok: true });
+  const regionalPersistence = new PlanetaryPhysicalEventModelPersistence("earth", store, regionalOnly);
+  assert.deepEqual(await regionalPersistence.save(null, [{
+    scope: { kind: "global" }, selections: [{ modelId: "regional-weather", version: "1.0.0" }],
+  }]), { ok: false, error: "scopeMismatch", detail: "regional-weather@1.0.0" });
+});

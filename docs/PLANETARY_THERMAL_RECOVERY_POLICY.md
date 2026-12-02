@@ -20,7 +20,14 @@ The recovery policy is a pure decision layer between read-only checkpoint/journa
 - Storage/inspection failures do not prove that the persisted records are corrupt; they block activation and require evidence rather than triggering quarantine.
 - Existing quarantine state takes precedence over a later healthy diagnostic. Only the separate controlled repair/verification workflow may clear it.
 - Every non-healthy decision requires diagnostic evidence.
-- The policy is intentionally side-effect free. Lifecycle integration is a separate step so the decision matrix can be exhaustively tested before writes are connected.
+- The policy function is side-effect free. The application lifecycle consumes its decision after a failed authoritative load:
+
+- Global block decisions abort activation and surface a `ThermalRecoveryPolicyError` containing the diagnostic report and any successfully exported evidence bundle.
+- Regional quarantine decisions export the raw evidence bundle, retain it on the active session for retrieval by scope, and persist a quarantine record containing the failure code and SHA-256 digest.
+- The session exposes `getRecoveryEvidence(scope)` for the captured Regional bundle.
+- Session refresh uses the same policy; it does not silently continue after Global corruption or storage inspection failure.
+- If evidence export itself fails, the original policy decision still blocks or quarantines as appropriate; the quarantine reason explicitly marks the digest as unavailable.
+- Test persistence adapters may omit the optional diagnostic/evidence methods; the lifecycle retains its pre-existing guarded fallback for those adapters.
 
 ## API
 

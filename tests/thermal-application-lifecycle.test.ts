@@ -370,3 +370,50 @@ test("application lifecycle blocks activation when a pinned physical model versi
   assert.equal(modelStore.closed, 1);
   assert.equal(thermalPersistence.closed, 1);
 });
+
+
+test("lifecycle persists default model selections before lazily activating a new Regional scope", async () => {
+  const thermalPersistence = new FakePersistence();
+  const modelStore = new FakePhysicalModelConfigurationStore();
+  let providerResolvedRegion: number | null = null;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return thermalPersistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    physicalEventModels: {
+      createRegistry: () => physicalModelRegistry(),
+      async initialSelections() { return initialPhysicalSelections; },
+      async defaultRegionalSelections() {
+        return [{ modelId: "test-weather", version: "1.0.0" }];
+      },
+      async openConfiguration(bodyId, registry) {
+        return new PlanetaryPhysicalEventModelPersistence(bodyId, modelStore, registry);
+      },
+    },
+    createRuntime(_persistence, provider) {
+      return {
+        async tick() {
+          const model = await provider!(
+            { scope: { kind: "regional", regionId: 6 } } as ThermalScheduledJob,
+            snapshot({ kind: "regional", regionId: 6 }),
+          );
+          assert.equal(model?.definitions[0]?.eventTypeId, "test-storm");
+          providerResolvedRegion = 6;
+          return {
+            ok: true as const,
+            value: { plan: { nextRegionCursor: null }, results: [] },
+          } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+        },
+        dispose() {},
+      };
+    },
+  });
+
+  const session = await lifecycle.activate({ bodyId: "earth", activeRegionIds: [5] });
+  const result = await session.tick({ activeRegionIds: [6], targetGameMicros: "10" });
+  assert.equal(result.ok, true);
+  assert.equal(providerResolvedRegion, 6);
+  assert.equal(modelStore.value?.revision, "2");
+  assert.equal(modelStore.value?.scopeBindings.some(binding =>
+    binding.scope.kind === "regional" && binding.scope.regionId === 6), true);
+  await session.close();
+});

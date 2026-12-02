@@ -513,6 +513,25 @@ export type ThermalEvidenceMaintenanceResult =
   | { readonly status: "lease-lost" }
   | { readonly status: "failed"; readonly reason: string };
 
+export interface ThermalEvidenceMaintenanceDiagnostic {
+  readonly runId: number;
+  readonly startedAtUnixMs: number;
+  readonly finishedAtUnixMs: number;
+  readonly durationMs: number;
+  readonly result: ThermalEvidenceMaintenanceResult;
+}
+
+export interface ThermalEvidenceMaintenanceDiagnostics {
+  readonly totalRuns: number;
+  readonly completedRuns: number;
+  readonly skippedRuns: number;
+  readonly failedRuns: number;
+  readonly leaseLosses: number;
+  readonly consecutiveFailures: number;
+  readonly lastSuccessAtUnixMs: number | null;
+  readonly history: readonly ThermalEvidenceMaintenanceDiagnostic[];
+}
+
 export class PlanetaryThermalApplicationSession {
   private closed = false;
   private ticking = false;
@@ -526,6 +545,14 @@ export class PlanetaryThermalApplicationSession {
   private heartbeatInFlight = false;
   private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
   private maintenanceInFlight: Promise<ThermalEvidenceMaintenanceResult> | null = null;
+  private maintenanceRunId = 0;
+  private maintenanceCompletedRuns = 0;
+  private maintenanceSkippedRuns = 0;
+  private maintenanceFailedRuns = 0;
+  private maintenanceLeaseLosses = 0;
+  private maintenanceConsecutiveFailures = 0;
+  private maintenanceLastSuccessAtUnixMs: number | null = null;
+  private readonly maintenanceHistory: ThermalEvidenceMaintenanceDiagnostic[] = [];
   private readonly leaseToken: ThermalLeaseToken;
   private readonly leaseCoordinator: ThermalLeaseCoordinator;
   private readonly unsubscribeLeaseNotices: () => void;
@@ -651,12 +678,37 @@ export class PlanetaryThermalApplicationSession {
    * Calls are coalesced; lease ownership is revalidated before destructive work.
    */
   async runRecoveryEvidenceMaintenance(): Promise<ThermalEvidenceMaintenanceResult> {
-    if (this.closed) return { status: "skipped", reason: "closed" };
-    if (this.ticking) return { status: "skipped", reason: "tick-running" };
-    if (!this.recoveryEvidenceMaintenance || !this.persistence.pruneRecoveryEvidence) {
-      return { status: "skipped", reason: "unsupported" };
-    }
     if (this.maintenanceInFlight) return this.maintenanceInFlight;
+    const startedAtUnixMs = Date.now();
+    const runId = ++this.maintenanceRunId;
+    const record = (result: ThermalEvidenceMaintenanceResult): ThermalEvidenceMaintenanceResult => {
+      const finishedAtUnixMs = Date.now();
+      if (result.status === "completed") {
+        this.maintenanceCompletedRuns++;
+        this.maintenanceConsecutiveFailures = 0;
+        this.maintenanceLastSuccessAtUnixMs = finishedAtUnixMs;
+      } else if (result.status === "skipped") {
+        this.maintenanceSkippedRuns++;
+      } else if (result.status === "lease-lost") {
+        this.maintenanceLeaseLosses++;
+        this.maintenanceConsecutiveFailures++;
+      } else {
+        this.maintenanceFailedRuns++;
+        this.maintenanceConsecutiveFailures++;
+      }
+      this.maintenanceHistory.push({
+        runId, startedAtUnixMs, finishedAtUnixMs,
+        durationMs: Math.max(0, finishedAtUnixMs - startedAtUnixMs),
+        result,
+      });
+      if (this.maintenanceHistory.length > 32) this.maintenanceHistory.shift();
+      return result;
+    };
+    if (this.closed) return record({ status: "skipped", reason: "closed" });
+    if (this.ticking) return record({ status: "skipped", reason: "tick-running" });
+    if (!this.recoveryEvidenceMaintenance || !this.persistence.pruneRecoveryEvidence) {
+      return record({ status: "skipped", reason: "unsupported" });
+    }
     const task = (async (): Promise<ThermalEvidenceMaintenanceResult> => {
       try {
         const lease = await this.persistence.getLeaseStatus(this.leaseToken.ownerId);
@@ -679,12 +731,26 @@ export class PlanetaryThermalApplicationSession {
         };
       }
     })();
-    this.maintenanceInFlight = task;
+    const tracked = task.then(record);
+    this.maintenanceInFlight = tracked;
     try {
-      return await task;
+      return await tracked;
     } finally {
-      if (this.maintenanceInFlight === task) this.maintenanceInFlight = null;
+      if (this.maintenanceInFlight === tracked) this.maintenanceInFlight = null;
     }
+  }
+
+  get recoveryEvidenceMaintenanceDiagnostics(): ThermalEvidenceMaintenanceDiagnostics {
+    return {
+      totalRuns: this.maintenanceRunId,
+      completedRuns: this.maintenanceCompletedRuns,
+      skippedRuns: this.maintenanceSkippedRuns,
+      failedRuns: this.maintenanceFailedRuns,
+      leaseLosses: this.maintenanceLeaseLosses,
+      consecutiveFailures: this.maintenanceConsecutiveFailures,
+      lastSuccessAtUnixMs: this.maintenanceLastSuccessAtUnixMs,
+      history: this.maintenanceHistory.map(entry => ({ ...entry, result: { ...entry.result } })),
+    };
   }
 
   async tick(input: {

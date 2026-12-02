@@ -32,7 +32,7 @@ class MemoryConfigurationStore implements PlanetaryPhysicalEventModelConfigurati
   close() { this.closed = true; }
 }
 
-function createRegistry(parameter = 12.5) {
+function createRegistry(parameter = 12.5, version = "1.2.0") {
   const registry = new PlanetaryPhysicalEventModelRegistry("42", {
     scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
     maxSourceEvents: 8,
@@ -41,7 +41,7 @@ function createRegistry(parameter = 12.5) {
   assert.deepEqual(registry.register({
     descriptor: {
       modelId: "atmospheric-storms",
-      version: "1.2.0",
+      version,
       supportedScopes: ["global", "regional"],
       parameters: [{ key: "heatTransfer", type: "number", unit: "W/K", required: true, minimum: 0 }],
       events: [{
@@ -151,4 +151,27 @@ test("configuration service closes its underlying durable store", () => {
   const persistence = new PlanetaryPhysicalEventModelPersistence("earth", store, createRegistry());
   persistence.close();
   assert.equal(store.closed, true);
+});
+
+
+test("model version migration is explicit, revision-guarded and replaces the pinned version", async () => {
+  const store = new MemoryConfigurationStore();
+  const original = new PlanetaryPhysicalEventModelPersistence("earth", store, createRegistry());
+  assert.equal((await original.save(null, [globalBinding])).ok, true);
+
+  const updatedBinding = {
+    scope: { kind: "global" } as const,
+    selections: [{ modelId: "atmospheric-storms", version: "2.0.0" }],
+  };
+  const migrated = new PlanetaryPhysicalEventModelPersistence("earth", store, createRegistry(15, "2.0.0"));
+  const result = await migrated.migrate("1", [updatedBinding]);
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.configuration.revision, "2");
+    assert.equal(result.configuration.models[0]?.version, "2.0.0");
+    assert.deepEqual(result.configuration.models[0]?.parameterValues, { heatTransfer: 15 });
+  }
+  assert.deepEqual(await migrated.migrate("1", [updatedBinding]), {
+    ok: false, error: "revisionConflict",
+  });
 });

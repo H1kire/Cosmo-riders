@@ -2,7 +2,6 @@ import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal
 import { PlanetaryThermalPersistenceRuntimeAdapter, type RecoveredThermalScope, type ThermalPersistenceRuntimeAdapterOptions } from "./thermal-persistence-runtime-adapter";
 import type { PlanetaryThermalEventModel, PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
 import type { ThermalScheduledJob } from "./contracts/thermal-scheduler";
-import type { ResolvedPhysicalEventModel } from "./contracts/physical-event-model";
 import type { PhysicalEventModelConfigurationSelection, PhysicalEventModelConfigurationResult } from "./physical-event-model-persistence";
 import { PlanetaryPhysicalEventModelPersistence } from "./physical-event-model-persistence";
 import { PlanetaryPhysicalEventModelRegistry } from "./physical-event-model-registry";
@@ -168,7 +167,7 @@ export class PlanetaryThermalApplicationLifecycle {
           if (!resolved.ok) {
             throw new Error(`physicalEventModelRegistryRejected:${resolved.error}${resolved.detail ? `:${resolved.detail}` : ""}`);
           }
-          return resolved.model as ResolvedPhysicalEventModel & PlanetaryThermalEventModel;
+          return resolved.model;
         };
       }
       const global = await this.loadOrInitialize(persistence, { kind: "global" });

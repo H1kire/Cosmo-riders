@@ -179,3 +179,101 @@ test("adapter restores source event identities and preserves them through checkp
     },
   }), false);
 });
+
+
+test("multi-scope runtime commits each scope's event identity and cursor with its own recovered snapshot", async () => {
+  const scopes: ThermalScope[] = [
+    { kind: "global" },
+    { kind: "regional", regionId: 2 },
+    { kind: "regional", regionId: 9 },
+  ];
+  const adapters = new Map<string, PlanetaryThermalPersistenceRuntimeAdapter>();
+  const key = (target: ThermalScope) => target.kind === "global" ? "global" : `regional:${target.regionId}`;
+  for (const target of scopes) {
+    const store = new MemoryStore();
+    const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
+      createTransactionId: () => `tx-${key(target)}`,
+    });
+    await adapter.initialize(target, { scope: target, accountedAtGameMicros: "0", reservoirs: [] });
+    adapters.set(key(target), adapter);
+  }
+  const persistence = {
+    async loadRecovered(target: ThermalScope) {
+      const adapter = adapters.get(key(target));
+      assert.ok(adapter);
+      return adapter.loadRecovered(target);
+    },
+    async readRevision(target: ThermalScope, opening: ThermalReservoirSnapshot) {
+      const adapter = adapters.get(key(target));
+      assert.ok(adapter);
+      return adapter.readRevision(target, opening);
+    },
+    async compareAndCommit(input: Parameters<PlanetaryThermalPersistenceRuntimeAdapter["compareAndCommit"]>[0]) {
+      const adapter = adapters.get(key(input.scope));
+      assert.ok(adapter);
+      return adapter.compareAndCommit(input);
+    },
+  };
+  const runtime = createPlanetaryThermalRuntime({
+    policy: { maxStepGameMicros: "10", maxRegionsPerTick: 2, maxEventsPerJob: 4, maxReservoirsPerJob: 2 },
+    persistence,
+    async prepareBatch(job) {
+      return batch(job.intervalStartGameMicros, job.intervalEndGameMicros);
+    },
+    eventModelForScope(job) {
+      const id = key(job.scope);
+      return {
+        planetSeed: "44",
+        definitions: [{ eventTypeId: `event-${id}`, cadenceGameMicros: "1", importance: "significant" }],
+        schedulingBudget: { maxDefinitions: 1, maxSignificantEventsPerDefinition: 1 },
+        maxSourceEvents: 1,
+        maxTransferEvents: 1,
+        resolveEffects() {
+          return [{
+            process: "other",
+            sourceReservoirId: "reservoir-a",
+            destinationReservoirId: "reservoir-b",
+            energyJ: 1,
+          }];
+        },
+      };
+    },
+    executor: {
+      async submit({ job, openingSnapshot }) {
+        return { ...openingSnapshot, accountedAtGameMicros: job.intervalEndGameMicros };
+      },
+    },
+    async validateCandidate() {},
+  });
+
+  try {
+    const opening = (target: ThermalScope): ThermalReservoirSnapshot => ({
+      scope: target, accountedAtGameMicros: "0", reservoirs: [],
+    });
+    const result = await runtime.tick({
+      global: opening(scopes[0]!),
+      regional: [opening(scopes[1]!), opening(scopes[2]!)],
+      activeRegionIds: [2, 9],
+      targetGameMicros: "10",
+      previousRegionCursor: null,
+    });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(result.value.results.map(item => item.status), ["committed", "committed", "committed"]);
+
+    const recovered = await Promise.all(scopes.map(async target => {
+      const adapter = adapters.get(key(target))!;
+      return adapter.loadRecovered(target);
+    }));
+    assert.deepEqual(recovered.map(item => item.revision), ["1", "1", "1"]);
+    assert.deepEqual(recovered.map(item => item.snapshot.accountedAtGameMicros), ["10", "10", "10"]);
+    for (const item of recovered) {
+      assert.equal(item.appliedEventIds.length, 1);
+      assert.equal(item.eventCursors.length, 1);
+    }
+    assert.equal(new Set(recovered.map(item => item.appliedEventIds[0])).size, 3);
+  } finally {
+    runtime.dispose();
+    for (const adapter of adapters.values()) adapter.close();
+  }
+});

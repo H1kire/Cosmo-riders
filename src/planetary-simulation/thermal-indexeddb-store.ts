@@ -9,6 +9,7 @@ import type {
   ThermalLeaseStatus,
   ThermalLeaseToken,
   ThermalQuarantineRecord,
+  ThermalPersistenceRawEvidence,
 } from "./contracts/thermal-persistence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
 
@@ -261,6 +262,35 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         eventCursors: checkpoint.eventCursors ?? [],
       } : null,
       journal: (journal as StoredJournalEntry[]).map(({ scopeKey: _key, ...entry }) => entry),
+    };
+  }
+
+  /** Returns untouched structured-clone records using one readonly IndexedDB transaction. */
+  async readEvidence(scope: ThermalScope): Promise<ThermalPersistenceRawEvidence> {
+    const key = scopeKey(scope);
+    const stores = scope.kind === "regional"
+      ? [HEADS, CHECKPOINTS, JOURNAL, QUARANTINES]
+      : [HEADS, CHECKPOINTS, JOURNAL];
+    const transaction = this.database.transaction(stores, "readonly");
+    const done = transactionDone(transaction);
+    const headRequest = transaction.objectStore(HEADS).get(key);
+    const checkpointRequest = transaction.objectStore(CHECKPOINTS).get(key);
+    const journalRequest = transaction.objectStore(JOURNAL).index("byScope").getAll(key);
+    const quarantineRequest = scope.kind === "regional"
+      ? transaction.objectStore(QUARANTINES).get(key)
+      : null;
+    const [head, checkpoint, journal, quarantine] = await Promise.all([
+      requestValue(headRequest),
+      requestValue(checkpointRequest),
+      requestValue(journalRequest),
+      quarantineRequest ? requestValue(quarantineRequest) : Promise.resolve(null),
+    ]);
+    await done;
+    return {
+      head: head ?? null,
+      checkpoint: checkpoint ?? null,
+      journal: journal ?? [],
+      quarantine: quarantine ?? null,
     };
   }
 

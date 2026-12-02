@@ -812,15 +812,17 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const request = scope ? objectStore.index("byScope").getAll(scopeKey(scope)) : objectStore.getAll();
     const stored = await requestValue(request) as Array<ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string }>;
     await done;
-    return stored.map(({ scopeKey: storedKey, ...record }) => {
+    const records: ThermalRecoveryEvidenceArchiveRecord[] = [];
+    for (const { scopeKey: storedKey, ...record } of stored) {
       if (!sameScope(record.scope, record.bundle.scope) || storedKey !== scopeKey(record.scope)
           || record.digestHex !== record.bundle.integrity?.digestHex
           || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
           || !await verifyThermalRecoveryEvidence(record.bundle)) {
         throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");
       }
-      return record;
-    }).sort((left, right) => left.capturedAtUnixMs - right.capturedAtUnixMs
+      records.push(record);
+    }
+    return records.sort((left, right) => left.capturedAtUnixMs - right.capturedAtUnixMs
       || left.evidenceId.localeCompare(right.evidenceId));
   }
 

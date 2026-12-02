@@ -236,6 +236,78 @@ test("expired lease fencing rejects a stale tab commit after ownership takeover"
 });
 
 
+
+test("IndexedDB v5 to v6 migration preserves existing thermal records and adds the evidence archive", { skip: !available }, async () => {
+  const databaseName = `thermal-v5-migration-${++databaseCounter}`;
+  const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName, 5);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore("thermalHeads", { keyPath: "scopeKey" });
+      db.createObjectStore("thermalCheckpoints", { keyPath: "scopeKey" });
+      const journal = db.createObjectStore("thermalJournal", { keyPath: ["scopeKey", "sequence"] });
+      journal.createIndex("byScope", "scopeKey", { unique: false });
+      db.createObjectStore("thermalTransactions", { keyPath: "transactionId" });
+      db.createObjectStore("thermalLeases", { keyPath: "key" });
+      db.createObjectStore("thermalQuarantines", { keyPath: "scopeKey" });
+      db.createObjectStore("thermalRepairAudits", { keyPath: "repairId" });
+      db.createObjectStore("thermalRepairBackups", { keyPath: "repairId" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const seed = legacy.transaction(["thermalHeads", "thermalCheckpoints"], "readwrite");
+  seed.objectStore("thermalHeads").put({
+    scope, scopeKey: "global", revision: "7", snapshot: snapshot("700"), lastSequence: "9",
+  });
+  seed.objectStore("thermalCheckpoints").put({
+    scope, scopeKey: "global", revision: "7", snapshot: snapshot("700"),
+    checkpointSequence: "9", createdAtUnixMs: 6000, appliedEventIds: [], eventCursors: [],
+  });
+  await new Promise<void>((resolve, reject) => {
+    seed.oncomplete = () => resolve();
+    seed.onabort = () => reject(seed.error);
+    seed.onerror = () => reject(seed.error);
+  });
+  legacy.close();
+
+  const migrated = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 9000 });
+  try {
+    const loaded = await migrated.load(scope);
+    assert.equal(loaded.head?.revision, "7");
+    assert.equal(loaded.head?.snapshot.accountedAtGameMicros, "700");
+    assert.equal(loaded.checkpoint?.checkpointSequence, "9");
+    const bundle = await createThermalRecoveryEvidence(scope, await migrated.readEvidence(scope), 9000);
+    assert.equal(await migrated.putRecoveryEvidence({
+      evidenceId: "v5-upgrade-evidence", scope, capturedAtUnixMs: 9000,
+      digestHex: bundle.integrity.digestHex, bundle,
+    }), true);
+    assert.ok(await migrated.readRecoveryEvidence("v5-upgrade-evidence"));
+  } finally {
+    migrated.close();
+  }
+});
+
+test("IndexedDB archive rejects a bundle whose payload was changed after sealing", { skip: !available }, async () => {
+  const store = await createStore();
+  try {
+    const bundle = await createThermalRecoveryEvidence(scope, await store.readEvidence(scope), 9100);
+    const corrupted = {
+      ...bundle,
+      records: {
+        ...bundle.records,
+        head: { ...(bundle.records.head as object), revision: "tampered" },
+      },
+    };
+    await assert.rejects(() => store.putRecoveryEvidence({
+      evidenceId: "tampered-before-write", scope, capturedAtUnixMs: 9100,
+      digestHex: bundle.integrity.digestHex, bundle: corrupted,
+    }), /Invalid recovery evidence archive record/);
+  } finally {
+    store.close();
+  }
+});
+
 test("recovery evidence archive survives store restart and is idempotent by evidence id and digest", { skip: !available }, async () => {
   const databaseName = `thermal-evidence-archive-${++databaseCounter}`;
   const regional = { kind: "regional", regionId: 44 } as const;

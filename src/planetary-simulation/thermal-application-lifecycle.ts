@@ -69,6 +69,12 @@ export interface PlanetaryThermalApplicationLifecycleOptions {
   readonly recoveryEvidenceMaintenance?: {
     readonly intervalMs: number;
     readonly policy: ThermalRecoveryEvidenceRetentionPolicy;
+    /** Consecutive failed passes required to open the circuit. Defaults to 3. */
+    readonly failureThreshold?: number;
+    /** Upper bound for exponential retry delay. Defaults to 15 minutes. */
+    readonly maxBackoffMs?: number;
+    /** Minimum open-circuit cooldown before one half-open probe. Defaults to 60 seconds. */
+    readonly circuitCooldownMs?: number;
   };
 }
 
@@ -529,6 +535,9 @@ export interface ThermalEvidenceMaintenanceDiagnostics {
   readonly leaseLosses: number;
   readonly consecutiveFailures: number;
   readonly lastSuccessAtUnixMs: number | null;
+  readonly nextEligibleAtUnixMs: number | null;
+  readonly circuitState: "closed" | "open" | "half-open";
+  readonly circuitOpenUntilUnixMs: number | null;
   readonly history: readonly ThermalEvidenceMaintenanceDiagnostic[];
 }
 
@@ -552,6 +561,9 @@ export class PlanetaryThermalApplicationSession {
   private maintenanceLeaseLosses = 0;
   private maintenanceConsecutiveFailures = 0;
   private maintenanceLastSuccessAtUnixMs: number | null = null;
+  private maintenanceNextEligibleAtUnixMs: number | null = null;
+  private maintenanceCircuitState: "closed" | "open" | "half-open" = "closed";
+  private maintenanceCircuitOpenUntilUnixMs: number | null = null;
   private readonly maintenanceHistory: ThermalEvidenceMaintenanceDiagnostic[] = [];
   private readonly leaseToken: ThermalLeaseToken;
   private readonly leaseCoordinator: ThermalLeaseCoordinator;
@@ -583,8 +595,14 @@ export class PlanetaryThermalApplicationSession {
     this.leaseCoordinator.subscribe(notice => { void this.verifyLeaseAfterNotice(notice); });
     this.heartbeatTimer = setInterval(() => { void this.renewLeaseHeartbeat(); }, leaseOptions.heartbeatIntervalMs);
     if (recoveryEvidenceMaintenance) {
-      if (!Number.isSafeInteger(recoveryEvidenceMaintenance.intervalMs) || recoveryEvidenceMaintenance.intervalMs < 1_000) {
-        throw new Error("thermalEvidenceMaintenanceIntervalInvalid");
+      if (!Number.isSafeInteger(recoveryEvidenceMaintenance.intervalMs) || recoveryEvidenceMaintenance.intervalMs < 1_000
+          || (recoveryEvidenceMaintenance.failureThreshold !== undefined
+            && (!Number.isSafeInteger(recoveryEvidenceMaintenance.failureThreshold) || recoveryEvidenceMaintenance.failureThreshold < 1))
+          || (recoveryEvidenceMaintenance.maxBackoffMs !== undefined
+            && (!Number.isSafeInteger(recoveryEvidenceMaintenance.maxBackoffMs) || recoveryEvidenceMaintenance.maxBackoffMs < recoveryEvidenceMaintenance.intervalMs))
+          || (recoveryEvidenceMaintenance.circuitCooldownMs !== undefined
+            && (!Number.isSafeInteger(recoveryEvidenceMaintenance.circuitCooldownMs) || recoveryEvidenceMaintenance.circuitCooldownMs < 1_000))) {
+        throw new Error("thermalEvidenceMaintenanceConfigurationInvalid");
       }
       this.maintenanceTimer = setInterval(() => { void this.runRecoveryEvidenceMaintenance(); }, recoveryEvidenceMaintenance.intervalMs);
     }
@@ -687,6 +705,9 @@ export class PlanetaryThermalApplicationSession {
         this.maintenanceCompletedRuns++;
         this.maintenanceConsecutiveFailures = 0;
         this.maintenanceLastSuccessAtUnixMs = finishedAtUnixMs;
+        this.maintenanceNextEligibleAtUnixMs = null;
+        this.maintenanceCircuitState = "closed";
+        this.maintenanceCircuitOpenUntilUnixMs = null;
       } else if (result.status === "skipped") {
         this.maintenanceSkippedRuns++;
       } else if (result.status === "lease-lost") {
@@ -695,6 +716,20 @@ export class PlanetaryThermalApplicationSession {
       } else {
         this.maintenanceFailedRuns++;
         this.maintenanceConsecutiveFailures++;
+        const config = this.recoveryEvidenceMaintenance;
+        if (config) {
+          const maxBackoffMs = config.maxBackoffMs ?? 15 * 60_000;
+          const exponent = Math.min(this.maintenanceConsecutiveFailures - 1, 30);
+          const delayMs = Math.min(config.intervalMs * (2 ** exponent), maxBackoffMs);
+          this.maintenanceNextEligibleAtUnixMs = finishedAtUnixMs + delayMs;
+          const failureThreshold = config.failureThreshold ?? 3;
+          if (this.maintenanceConsecutiveFailures >= failureThreshold) {
+            const cooldownMs = config.circuitCooldownMs ?? 60_000;
+            this.maintenanceCircuitState = "open";
+            this.maintenanceCircuitOpenUntilUnixMs = finishedAtUnixMs + Math.max(delayMs, cooldownMs);
+            this.maintenanceNextEligibleAtUnixMs = this.maintenanceCircuitOpenUntilUnixMs;
+          }
+        }
       }
       this.maintenanceHistory.push({
         runId, startedAtUnixMs, finishedAtUnixMs,
@@ -708,6 +743,16 @@ export class PlanetaryThermalApplicationSession {
     if (this.ticking) return record({ status: "skipped", reason: "tick-running" });
     if (!this.recoveryEvidenceMaintenance || !this.persistence.pruneRecoveryEvidence) {
       return record({ status: "skipped", reason: "unsupported" });
+    }
+    const now = Date.now();
+    if (this.maintenanceCircuitState === "open") {
+      if (this.maintenanceCircuitOpenUntilUnixMs === null || now < this.maintenanceCircuitOpenUntilUnixMs) {
+        return record({ status: "skipped", reason: "circuit-open" });
+      }
+      this.maintenanceCircuitState = "half-open";
+    }
+    if (this.maintenanceNextEligibleAtUnixMs !== null && now < this.maintenanceNextEligibleAtUnixMs) {
+      return record({ status: "skipped", reason: "backoff" });
     }
     const task = (async (): Promise<ThermalEvidenceMaintenanceResult> => {
       try {
@@ -749,6 +794,9 @@ export class PlanetaryThermalApplicationSession {
       leaseLosses: this.maintenanceLeaseLosses,
       consecutiveFailures: this.maintenanceConsecutiveFailures,
       lastSuccessAtUnixMs: this.maintenanceLastSuccessAtUnixMs,
+      nextEligibleAtUnixMs: this.maintenanceNextEligibleAtUnixMs,
+      circuitState: this.maintenanceCircuitState,
+      circuitOpenUntilUnixMs: this.maintenanceCircuitOpenUntilUnixMs,
       history: this.maintenanceHistory.map(entry => ({
         ...entry,
         result: entry.result.status === "completed"

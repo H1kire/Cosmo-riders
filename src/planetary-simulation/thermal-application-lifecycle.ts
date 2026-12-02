@@ -113,6 +113,13 @@ function validateBodyId(bodyId: string): void {
   if (!bodyId.trim()) throw new Error("thermalBodyIdRequired");
 }
 
+function isThermalScopeCorruption(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.message.startsWith("thermalPersistenceRecoveryFailed:")
+    || error.message === "thermalPersistenceHeadDoesNotMatchJournal"
+    || error.message === "thermalAuthoritativeRecoveryResultInvalid";
+}
+
 function validateRegionIds(ids: readonly number[]): void {
   if (new Set(ids).size !== ids.length
       || ids.some(id => !Number.isSafeInteger(id) || id < 0 || id > 0xffff_ffff)) {
@@ -277,8 +284,15 @@ export class PlanetaryThermalApplicationLifecycle {
       const global = await this.loadOrInitialize(persistence, { kind: "global" });
       assertActivationLease();
       const regions = new Map<number, ThermalReservoirSnapshot>();
+      const quarantinedRegions = new Map<number, string>();
       for (const id of input.activeRegionIds) {
-        regions.set(id, await this.loadOrInitialize(persistence, { kind: "regional", regionId: id }));
+        const scope = { kind: "regional" as const, regionId: id };
+        try {
+          regions.set(id, await this.loadOrInitialize(persistence, scope));
+        } catch (error) {
+          if (!isThermalScopeCorruption(error)) throw error;
+          quarantinedRegions.set(id, error instanceof Error ? error.message : String(error));
+        }
         assertActivationLease();
       }
       assertActivationLease();
@@ -294,6 +308,7 @@ export class PlanetaryThermalApplicationLifecycle {
           }
           return this.loadOrInitialize(persistence!, scope);
         },
+        quarantinedRegions,
         () => this.sessions.delete(input.bodyId),
         leaseOptions,
         modelConfiguration,
@@ -304,11 +319,21 @@ export class PlanetaryThermalApplicationLifecycle {
       this.sessions.set(input.bodyId, session);
       await session.refreshAuthoritativeState(input.activeRegionIds);
       if (input.currentGameMicros !== undefined) {
-        const catchUp = await session.catchUp({
-          targetGameMicros: input.currentGameMicros,
-          activeRegionIds: input.activeRegionIds,
-          budget: input.catchUpBudget ?? { maxSteps: 8, maxWallClockMs: 12 },
-        });
+        const healthyRegionIds = input.activeRegionIds.filter(id => !quarantinedRegions.has(id));
+        const catchUp = quarantinedRegions.size > 0
+          ? {
+              status: "blocked" as const,
+              steps: 0,
+              elapsedWallClockMs: 0,
+              targetGameMicros: input.currentGameMicros,
+              remainingScopes: ["global", ...[...quarantinedRegions.keys()].sort((a, b) => a - b).map(id => `regional:${id}`)],
+              reason: `thermalRegionalScopesQuarantined:${[...quarantinedRegions.keys()].sort((a, b) => a - b).join(",")}`,
+            }
+          : await session.catchUp({
+              targetGameMicros: input.currentGameMicros,
+              activeRegionIds: healthyRegionIds,
+              budget: input.catchUpBudget ?? { maxSteps: 8, maxWallClockMs: 12 },
+            });
         session.setLastCatchUpResult(catchUp);
       }
       return session;
@@ -406,6 +431,7 @@ export class PlanetaryThermalApplicationSession {
     private globalSnapshot: ThermalReservoirSnapshot,
     private readonly regionalSnapshots: Map<number, ThermalReservoirSnapshot>,
     private readonly loadRegion: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>,
+    private readonly quarantinedRegions: Map<number, string>,
     private readonly onClose: () => void,
     private readonly leaseOptions: ResolvedThermalLeaseOptions,
     private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null,
@@ -488,6 +514,8 @@ export class PlanetaryThermalApplicationSession {
     if (this.closed) throw new Error("thermalPlanetSessionClosed");
     if (this.ticking) throw new Error("thermalTickAlreadyRunning");
     validateRegionIds(input.activeRegionIds);
+    const blockedRegion = input.activeRegionIds.find(id => this.quarantinedRegions.has(id));
+    if (blockedRegion !== undefined) throw new Error(`thermalRegionalScopeQuarantined:${blockedRegion}`);
     this.ticking = true;
     this.activeTickFinished = new Promise(resolve => { this.finishActiveTick = resolve; });
     const controller = new AbortController();
@@ -559,6 +587,12 @@ export class PlanetaryThermalApplicationSession {
       try {
         state = await this.persistence.loadRecovered(scope);
       } catch (error) {
+        if (scope.kind === "regional" && isThermalScopeCorruption(error)) {
+          this.quarantinedRegions.set(scope.regionId, error instanceof Error ? error.message : String(error));
+          this.regionalSnapshots.delete(scope.regionId);
+          this.recoveredScopes.delete(scopeKey(scope));
+          continue;
+        }
         this.scheduleLeaseLoss();
         throw new Error(`thermalAuthoritativeRecoveryFailed:${error instanceof Error ? error.message : String(error)}`);
       }
@@ -586,6 +620,34 @@ export class PlanetaryThermalApplicationSession {
     return this.recoveredScopes.get(scopeKey(scope)) ?? null;
   }
 
+  get quarantinedRegionalIds(): readonly number[] {
+    return [...this.quarantinedRegions.keys()].sort((a, b) => a - b);
+  }
+
+  getRegionalQuarantineReason(regionId: number): string | null {
+    return this.quarantinedRegions.get(regionId) ?? null;
+  }
+
+  /** Explicit retry after external repair or migration; source records are never rewritten here. */
+  async retryQuarantinedRegion(regionId: number): Promise<boolean> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (this.ticking) throw new Error("thermalRegionalRecoveryDuringTick");
+    if (!this.quarantinedRegions.has(regionId)) return this.regionalSnapshots.has(regionId);
+    validateRegionIds([regionId]);
+    try {
+      const snapshot = await this.loadRegion({ kind: "regional", regionId });
+      this.regionalSnapshots.set(regionId, snapshot);
+      this.quarantinedRegions.delete(regionId);
+      await this.refreshAuthoritativeState([regionId]);
+      return !this.quarantinedRegions.has(regionId);
+    } catch (error) {
+      this.quarantinedRegions.set(regionId, error instanceof Error ? error.message : String(error));
+      this.regionalSnapshots.delete(regionId);
+      this.recoveredScopes.delete(`regional:${regionId}`);
+      return false;
+    }
+  }
+
   async catchUp(input: {
     readonly targetGameMicros: string;
     readonly activeRegionIds: readonly number[];
@@ -599,6 +661,17 @@ export class PlanetaryThermalApplicationSession {
       throw new Error("thermalCatchUpBudgetInvalid");
     }
     validateRegionIds(input.activeRegionIds);
+    const quarantined = input.activeRegionIds.filter(id => this.quarantinedRegions.has(id));
+    if (quarantined.length) {
+      return {
+        status: "blocked",
+        steps: 0,
+        elapsedWallClockMs: 0,
+        targetGameMicros: input.targetGameMicros,
+        remainingScopes: ["global", ...quarantined.map(id => `regional:${id}`)],
+        reason: `thermalRegionalScopesQuarantined:${quarantined.join(",")}`,
+      };
+    }
     for (const id of input.activeRegionIds) {
       if (!this.regionalSnapshots.has(id)) {
         const snapshot = await this.loadRegion({ kind: "regional", regionId: id });

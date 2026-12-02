@@ -140,6 +140,7 @@ export class PlanetaryThermalApplicationLifecycle {
     let leaseAcquired = false;
     const leaseOptions = resolveLeaseOptions(this.options.crossTabLease);
     let runtime: ThermalApplicationRuntime | null = null;
+    let session: PlanetaryThermalApplicationSession | null = null;
     let modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null;
     let modelProvider: ((job: ThermalScheduledJob, opening: ThermalReservoirSnapshot) => Promise<PlanetaryThermalEventModel | null>) | undefined;
     let ensureModelScope: ((scope: ThermalScope) => Promise<void>) | null = null;
@@ -221,7 +222,7 @@ export class PlanetaryThermalApplicationLifecycle {
       }
       if (this.disposed) throw new Error("thermalApplicationLifecycleDisposed");
       runtime = this.options.createRuntime(persistence, modelProvider);
-      const session = new PlanetaryThermalApplicationSession(
+      session = new PlanetaryThermalApplicationSession(
         input.bodyId, persistence, runtime, global, regions,
         async (scope) => {
           if (modelConfiguration && scope.kind === "regional") {
@@ -231,8 +232,8 @@ export class PlanetaryThermalApplicationLifecycle {
           return this.loadOrInitialize(persistence!, scope);
         },
         () => this.sessions.delete(input.bodyId),
-        modelConfiguration,
         leaseOptions,
+        modelConfiguration,
       );
       this.sessions.set(input.bodyId, session);
       if (input.currentGameMicros !== undefined) {
@@ -246,10 +247,16 @@ export class PlanetaryThermalApplicationLifecycle {
       return session;
     } catch (error) {
       this.sessions.delete(input.bodyId);
-      runtime?.dispose();
-      if (leaseAcquired) await persistence?.releaseLease();
-      persistence?.close();
-      modelConfiguration?.close();
+      if (session) {
+        await session.close();
+      } else {
+        runtime?.dispose();
+        try { if (leaseAcquired) await persistence?.releaseLease(); }
+        finally {
+          persistence?.close();
+          modelConfiguration?.close();
+        }
+      }
       throw error;
     } finally {
       this.activating.delete(input.bodyId);
@@ -316,8 +323,8 @@ export class PlanetaryThermalApplicationSession {
     private readonly regionalSnapshots: Map<number, ThermalReservoirSnapshot>,
     private readonly loadRegion: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>,
     private readonly onClose: () => void,
-    private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null,
     private readonly leaseOptions: ResolvedThermalLeaseOptions,
+    private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null,
   ) {
     this.heartbeatTimer = setInterval(() => { void this.renewLeaseHeartbeat(); }, leaseOptions.heartbeatIntervalMs);
   }
@@ -512,11 +519,14 @@ export class PlanetaryThermalApplicationSession {
     this.activeAbort?.abort();
     this.closing = (async () => {
       await this.activeTickFinished;
-      await this.persistence.releaseLease();
-      this.runtime.dispose();
-      this.persistence.close();
-      this.modelConfiguration?.close();
-      this.onClose();
+      try {
+        await this.persistence.releaseLease();
+      } finally {
+        this.runtime.dispose();
+        this.persistence.close();
+        this.modelConfiguration?.close();
+        this.onClose();
+      }
     })();
     return this.closing;
   }

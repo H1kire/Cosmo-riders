@@ -174,6 +174,7 @@ export class PlanetaryThermalApplicationLifecycle {
         modelConfiguration = await (modelOptions.openConfiguration
           ? modelOptions.openConfiguration(input.bodyId, registry)
           : PlanetaryPhysicalEventModelPersistence.open(input.bodyId, registry));
+        assertActivationLease();
         let restored = await modelConfiguration.loadAndValidate();
         assertActivationLease();
         if (!restored.ok && restored.error === "invalidConfiguration"
@@ -194,15 +195,18 @@ export class PlanetaryThermalApplicationLifecycle {
         }
         const ensureScope = async (scope: ThermalScope): Promise<void> => {
           const current = await modelConfiguration!.selectionsForScope(scope);
+          assertActivationLease();
           if (current.ok) return;
           if (scope.kind !== "regional" || !modelOptions.defaultRegionalSelections) {
             throw new Error(`physicalEventModelScopeConfigurationMissing:${scope.kind === "global" ? "global" : `regional:${scope.regionId}`}`);
           }
           const configuration = await modelConfiguration!.loadAndValidate();
+          assertActivationLease();
           if (!configuration.ok) {
             throw new Error(`physicalEventModelConfigurationRejected:${configuration.error}`);
           }
           const defaults = await modelOptions.defaultRegionalSelections(input.bodyId, scope.regionId);
+          assertActivationLease();
           const saved = await modelConfiguration!.save(configuration.configuration.revision, [
             ...configuration.configuration.scopeBindings.map(binding => ({
               scope: binding.scope,
@@ -210,6 +214,7 @@ export class PlanetaryThermalApplicationLifecycle {
             })),
             { scope, selections: defaults },
           ]);
+          assertActivationLease();
           if (!saved.ok) throw new Error(`physicalEventModelRegionalBindingRejected:${saved.error}`);
         };
         ensureModelScope = ensureScope;
@@ -553,10 +558,16 @@ export class PlanetaryThermalApplicationSession {
       try {
         await this.persistence.releaseLease();
       } finally {
-        this.runtime.dispose();
-        this.persistence.close();
-        this.modelConfiguration?.close();
-        this.onClose();
+        try {
+          this.runtime.dispose();
+        } finally {
+          try {
+            this.persistence.close();
+          } finally {
+            try { this.modelConfiguration?.close(); }
+            finally { this.onClose(); }
+          }
+        }
       }
     })();
     return this.closing;

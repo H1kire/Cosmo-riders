@@ -61,6 +61,7 @@ export async function createThermalRecoveryEvidence(
   scope: ThermalScope,
   records: ThermalPersistenceRawEvidence,
   exportedAtUnixMs = Date.now(),
+  diagnostic?: import("./contracts/thermal-recovery-evidence").ThermalRecoveryEvidenceDiagnostic,
 ): Promise<ThermalRecoveryEvidenceBundle> {
   if (!Number.isSafeInteger(exportedAtUnixMs) || exportedAtUnixMs < 0) {
     throw new Error("thermalEvidenceInvalidExportTimestamp");
@@ -71,6 +72,7 @@ export async function createThermalRecoveryEvidence(
     exportedAtUnixMs,
     scope: { ...scope },
     records: structuredClone(records),
+    ...(diagnostic ? { diagnostic: structuredClone(diagnostic) } : {}),
   };
   const digestHex = await sha256(payload);
   return freezeDeep({

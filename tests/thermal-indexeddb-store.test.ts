@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbFaultPoint } from "../src/planetary-simulation/thermal-indexeddb-store.ts";
+import { PlanetaryThermalIndexedDbStore, THERMAL_INDEXEDDB_SCHEMA_VERSION, type ThermalIndexedDbFaultPoint } from "../src/planetary-simulation/thermal-indexeddb-store.ts";
 import type { ThermalPersistenceCommit } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
 import type { ThermalTransferEvent } from "../src/planetary-simulation/contracts/thermal-transfer.ts";
 import { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence } from "../src/planetary-simulation/thermal-recovery-evidence.ts";
@@ -237,7 +237,7 @@ test("expired lease fencing rejects a stale tab commit after ownership takeover"
 
 
 
-test("IndexedDB v5 to v6 migration preserves existing thermal records and adds the evidence archive", { skip: !available }, async () => {
+test("IndexedDB v5 to current schema migration preserves records and writes the migration ledger", { skip: !available }, async () => {
   const databaseName = `thermal-v5-migration-${++databaseCounter}`;
   const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = globalThis.indexedDB.open(databaseName, 5);
@@ -273,6 +273,18 @@ test("IndexedDB v5 to v6 migration preserves existing thermal records and adds t
 
   const migrated = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 9000 });
   try {
+    assert.equal(THERMAL_INDEXEDDB_SCHEMA_VERSION, 7);
+    assert.equal(migrated["database"].version, THERMAL_INDEXEDDB_SCHEMA_VERSION);
+    const metadataTransaction = migrated["database"].transaction(["thermalSchemaMetadata"], "readonly");
+    const metadata = await new Promise<any>((resolve, reject) => {
+      const request = metadataTransaction.objectStore("thermalSchemaMetadata").get("current");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    assert.deepEqual(metadata, {
+      key: "current", schemaVersion: THERMAL_INDEXEDDB_SCHEMA_VERSION,
+      upgradedAtUnixMs: 9000, previousVersion: 5,
+    });
     const loaded = await migrated.load(scope);
     assert.equal(loaded.head?.revision, "7");
     assert.equal(loaded.head?.snapshot.accountedAtGameMicros, "700");

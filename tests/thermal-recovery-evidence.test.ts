@@ -114,6 +114,29 @@ test("adapter archives exported evidence and exposes verified durable retrieval"
 });
 
 
+test("adapter classifies archive snapshot and evidence-id conflicts", async () => {
+  for (const [storeCode, expected] of [
+    ["evidenceSnapshotConflict", "thermalPersistenceEvidenceSnapshotConflict"],
+    ["evidenceIdConflict", "thermalPersistenceEvidenceIdConflict"],
+  ] as const) {
+    const store: PlanetaryThermalPersistenceStore = {
+      async initialize() { return false; },
+      async load() { return { head: null, checkpoint: null, journal: [] }; },
+      async readEvidence() { return structuredClone(records); },
+      async putRecoveryEvidence() {
+        throw Object.assign(new Error("archive conflict"), { code: storeCode });
+      },
+      async commit() { return false; },
+      async checkpoint() { return false; },
+    };
+    const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
+      createTransactionId: () => "unused",
+      now: () => 504,
+    });
+    await assert.rejects(adapter.exportRecoveryEvidence(scope), new RegExp(expected));
+  }
+});
+
 test("evidence export rejects integrity diagnostics captured across a changed source snapshot", async () => {
   let evidenceReads = 0;
   let archiveWrites = 0;

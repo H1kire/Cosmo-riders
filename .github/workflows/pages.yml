@@ -43,6 +43,8 @@ jobs:
         run: node --input-type=module -e "import { access, stat } from 'node:fs/promises'; const base='src/wasm/pkg/'; for (const file of ['cosmo_core.js','cosmo_core.d.ts','cosmo_core_bg.wasm']) await access(base+file); const wasm=await stat(base+'cosmo_core_bg.wasm'); if (wasm.size===0) throw new Error('Generated WASM module is empty');"
       - name: Install dependencies
         run: npm install --strict-allow-scripts --no-audit --no-fund
+      - name: Install Chromium for real IndexedDB lifecycle tests
+        run: npx playwright install --with-deps chromium
       - name: Run complete quality audit
         run: npm run audit
       - name: Upload Pages artifact

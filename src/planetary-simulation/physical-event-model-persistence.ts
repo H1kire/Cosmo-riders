@@ -53,6 +53,7 @@ function validateSelections(
     const key = scopeKey(binding.scope);
     if (scopes.has(key)) return "duplicateScopeBinding";
     scopes.add(key);
+    if (binding.selections.length === 0) return "invalidConfiguration";
     const models = new Set<string>();
     for (const selection of binding.selections) {
       const modelKey = `${selection.modelId}@${selection.version}`;
@@ -102,7 +103,8 @@ export class PlanetaryPhysicalEventModelPersistence {
         const key = `${selection.modelId}@${selection.version}`;
         const registration = this.registry.getPersistedRegistration(selection.modelId, selection.version);
         if (!registration) return { ok: false, error: "missingModelRegistration", detail: key };
-        if (!registration.descriptor.supportedScopes.includes(binding.scope.kind)) {
+        if (!registration.descriptor.supportedScopes.includes(binding.scope.kind)
+            || !registration.descriptor.events.some(event => event.supportedScopes.includes(binding.scope.kind))) {
           return { ok: false, error: "scopeMismatch", detail: key };
         }
         modelsByKey.set(key, {
@@ -190,7 +192,8 @@ export class PlanetaryPhysicalEventModelPersistence {
         const key = `${selection.modelId}@${selection.version}`;
         if (!models.has(key)) return { ok: false, error: "invalidConfiguration", detail: key };
         const installed = this.registry.getPersistedRegistration(selection.modelId, selection.version);
-        if (!installed || !installed.descriptor.supportedScopes.includes(binding.scope.kind)) {
+        if (!installed || !installed.descriptor.supportedScopes.includes(binding.scope.kind)
+            || !installed.descriptor.events.some(event => event.supportedScopes.includes(binding.scope.kind))) {
           return { ok: false, error: "scopeMismatch", detail: key };
         }
       }

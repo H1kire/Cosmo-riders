@@ -19,6 +19,7 @@ class FakePersistence implements ThermalApplicationPersistence {
   closed = 0;
   lease: ThermalLeaseRecord | null = null;
   failRenewal = false;
+  renewals = 0;
   private key(scope: ThermalScope): string {
     return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
   }
@@ -39,6 +40,7 @@ class FakePersistence implements ThermalApplicationPersistence {
     return this.lease;
   }
   async renewLease(ttlMs: number): Promise<ThermalLeaseRecord | null> {
+    this.renewals++;
     if (!this.lease || this.failRenewal) return null;
     this.lease = { ...this.lease, heartbeatAtUnixMs: Date.now(), expiresAtUnixMs: Date.now() + ttlMs };
     return this.lease;
@@ -562,4 +564,20 @@ test("lease heartbeat loss aborts the session and releases runtime resources", a
   assert.equal(session.isClosed, true);
   assert.equal(runtimeDisposed, 1);
   assert.equal(persistence.lease, null);
+});
+
+test("activation heartbeat protects the lease while slow initial state loads are pending", async () => {
+  const persistence = new FakePersistence();
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    async createInitialSnapshot(scope) {
+      await new Promise(resolve => setTimeout(resolve, 260));
+      return snapshot(scope);
+    },
+    crossTabLease: { ttlMs: 1_000, heartbeatIntervalMs: 100, createOwnerId: () => "slow-activation-tab" },
+    createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} }; },
+  });
+  const session = await lifecycle.activate({ bodyId: "saturn", activeRegionIds: [] });
+  assert.ok(persistence.renewals >= 1);
+  await session.close();
 });

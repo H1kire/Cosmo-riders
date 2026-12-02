@@ -138,6 +138,9 @@ export class PlanetaryThermalApplicationLifecycle {
 
     let persistence: ThermalApplicationPersistence | null = null;
     let leaseAcquired = false;
+    let activationHeartbeat: ReturnType<typeof setInterval> | null = null;
+    let activationHeartbeatInFlight = false;
+    let activationLeaseLost = false;
     const leaseOptions = resolveLeaseOptions(this.options.crossTabLease);
     let runtime: ThermalApplicationRuntime | null = null;
     let session: PlanetaryThermalApplicationSession | null = null;
@@ -151,6 +154,20 @@ export class PlanetaryThermalApplicationLifecycle {
       const lease = await persistence.acquireLease(ownerId, leaseOptions.ttlMs);
       if (!lease) throw new Error("thermalPlanetAlreadyOwnedByAnotherTab");
       leaseAcquired = true;
+      const assertActivationLease = () => {
+        if (activationLeaseLost) throw new Error("thermalPlanetLeaseLostDuringActivation");
+      };
+      activationHeartbeat = setInterval(() => {
+        if (activationHeartbeatInFlight || activationLeaseLost) return;
+        activationHeartbeatInFlight = true;
+        void persistence!.renewLease(leaseOptions.ttlMs).then(renewed => {
+          if (!renewed) activationLeaseLost = true;
+        }).catch(() => {
+          activationLeaseLost = true;
+        }).finally(() => {
+          activationHeartbeatInFlight = false;
+        });
+      }, leaseOptions.heartbeatIntervalMs);
       if (this.options.physicalEventModels) {
         const modelOptions = this.options.physicalEventModels;
         const registry = modelOptions.createRegistry(input.bodyId);
@@ -158,9 +175,11 @@ export class PlanetaryThermalApplicationLifecycle {
           ? modelOptions.openConfiguration(input.bodyId, registry)
           : PlanetaryPhysicalEventModelPersistence.open(input.bodyId, registry));
         let restored = await modelConfiguration.loadAndValidate();
+        assertActivationLease();
         if (!restored.ok && restored.error === "invalidConfiguration"
             && restored.detail === "configurationNotFound") {
           const initialSelections = await modelOptions.initialSelections(input.bodyId);
+          assertActivationLease();
           const saved = await modelConfiguration.save(null, initialSelections);
           // A second tab may have initialized the same planet after our first read.
           // On CAS conflict, validate and adopt that durable configuration instead.
@@ -168,6 +187,7 @@ export class PlanetaryThermalApplicationLifecycle {
             throw new Error(`physicalEventModelInitialConfigurationRejected:${saved.error}`);
           }
           restored = await modelConfiguration.loadAndValidate();
+          assertActivationLease();
         }
         if (!restored.ok) {
           throw new Error(`physicalEventModelConfigurationRejected:${restored.error}${restored.detail ? `:${restored.detail}` : ""}`);
@@ -199,6 +219,7 @@ export class PlanetaryThermalApplicationLifecycle {
         ];
         for (const scope of requiredScopes) {
           await ensureScope(scope);
+          assertActivationLease();
         }
         modelProvider = async (job) => {
           const selected = await modelConfiguration!.selectionsForScope(job.scope);
@@ -215,12 +236,17 @@ export class PlanetaryThermalApplicationLifecycle {
           return resolved.model;
         };
       }
+      assertActivationLease();
       const global = await this.loadOrInitialize(persistence, { kind: "global" });
+      assertActivationLease();
       const regions = new Map<number, ThermalReservoirSnapshot>();
       for (const id of input.activeRegionIds) {
         regions.set(id, await this.loadOrInitialize(persistence, { kind: "regional", regionId: id }));
+        assertActivationLease();
       }
+      assertActivationLease();
       if (this.disposed) throw new Error("thermalApplicationLifecycleDisposed");
+      if (activationHeartbeat !== null) { clearInterval(activationHeartbeat); activationHeartbeat = null; }
       runtime = this.options.createRuntime(persistence, modelProvider);
       session = new PlanetaryThermalApplicationSession(
         input.bodyId, persistence, runtime, global, regions,
@@ -246,6 +272,7 @@ export class PlanetaryThermalApplicationLifecycle {
       }
       return session;
     } catch (error) {
+      if (activationHeartbeat !== null) { clearInterval(activationHeartbeat); activationHeartbeat = null; }
       this.sessions.delete(input.bodyId);
       if (session) {
         await session.close();
@@ -314,6 +341,7 @@ export class PlanetaryThermalApplicationSession {
   private lastCatchUpResult: PlanetaryThermalCatchUpResult | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private closing: Promise<void> | null = null;
+  private heartbeatInFlight = false;
 
   constructor(
     readonly bodyId: string,
@@ -330,14 +358,17 @@ export class PlanetaryThermalApplicationSession {
   }
 
   private async renewLeaseHeartbeat(): Promise<void> {
-    if (this.closed) return;
+    if (this.closed || this.heartbeatInFlight) return;
+    this.heartbeatInFlight = true;
+    let renewed = false;
     try {
-      const renewed = await this.persistence.renewLease(this.leaseOptions.ttlMs);
-      if (renewed) return;
+      renewed = (await this.persistence.renewLease(this.leaseOptions.ttlMs)) !== null;
     } catch {
       // Losing certainty about ownership is treated as losing the lease.
+    } finally {
+      this.heartbeatInFlight = false;
     }
-    await this.close();
+    if (!renewed) await this.close();
   }
 
   async loadPhysicalEventModelConfiguration(): Promise<PhysicalEventModelConfigurationResult> {

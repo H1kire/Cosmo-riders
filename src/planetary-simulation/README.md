@@ -50,3 +50,6 @@ The application lifecycle acquires one IndexedDB lease per planet before activat
 - `getLeaseStatus(ownerId)` reads the lease record directly from IndexedDB and distinguishes free, expired, locally owned, and remotely owned states.
 - `ThermalLeaseCoordinator` provides optional BroadcastChannel notifications for lease acquired/renewed/released/lost events. Notifications are hints only; consumers must re-read IndexedDB before changing ownership or reusing state.
 - Environments without BroadcastChannel continue to work through IndexedDB polling/status reads.
+
+
+- cross-tab lifecycle notification integration: per-planet BroadcastChannel notices are emitted on lease acquire/heartbeat/release/loss; foreign notices trigger an authoritative IndexedDB status check and stale sessions stop before further work.

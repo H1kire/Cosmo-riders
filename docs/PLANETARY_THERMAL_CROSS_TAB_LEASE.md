@@ -27,3 +27,10 @@ The read is performed against the authoritative `thermalLeases` object store. It
 `ThermalLeaseCoordinator` optionally broadcasts typed `acquired`, `renewed`, `released`, and `lost` notices on a body-specific channel. The channel is an acceleration mechanism for UI/session awareness only: a notice can be delayed, duplicated, or missed, and must never authorize a commit or recovery. After receiving a notice, callers must query `getLeaseStatus`; commit fencing remains enforced atomically by IndexedDB.
 
 If BroadcastChannel is absent or construction fails, the coordinator degrades to local notifications and IndexedDB status polling. It does not introduce another simulation scale or change Global/Regional state.
+
+
+## Lifecycle notification integration
+
+The application lifecycle creates one coordinator per activated planet. It publishes `acquired` after IndexedDB grants the lease, `renewed` after successful heartbeat, and `released` or `lost` during shutdown. Activation and active sessions subscribe to foreign-tab notices.
+
+A foreign notice triggers an authoritative IndexedDB lease-status read. The session is closed only when the durable record no longer matches its exact owner and fencing generation, or when that check fails and ownership becomes uncertain. The notification itself never closes a session or grants ownership. Session shutdown aborts and awaits the active tick before releasing resources.

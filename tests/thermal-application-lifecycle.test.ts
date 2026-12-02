@@ -8,7 +8,8 @@ import {
 } from "../src/planetary-simulation/thermal-application-lifecycle.ts";
 import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
 import type { RecoveredThermalScope } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
-import type { ThermalLeaseRecord } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+import type { ThermalLeaseRecord, ThermalLeaseStatus } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+import { ThermalLeaseCoordinator, type ThermalLeaseChannel, type ThermalLeaseChannelFactory } from "../src/planetary-simulation/thermal-lease-coordination.ts";
 
 function snapshot(scope: ThermalScope, time = "0"): ThermalReservoirSnapshot {
   return { scope, accountedAtGameMicros: time, reservoirs: [] };
@@ -38,6 +39,11 @@ class FakePersistence implements ThermalApplicationPersistence {
     if (this.lease) return null;
     this.lease = { ownerId, generation: "1", heartbeatAtUnixMs: Date.now(), expiresAtUnixMs: Date.now() + ttlMs };
     return this.lease;
+  }
+  async getLeaseStatus(ownerId: string): Promise<ThermalLeaseStatus> {
+    if (!this.lease) return { state: "free", lease: null };
+    if (this.lease.expiresAtUnixMs <= Date.now()) return { state: "expired", lease: this.lease };
+    return this.lease.ownerId === ownerId ? { state: "ownedByThisTab", lease: this.lease } : { state: "ownedByAnotherTab", lease: this.lease };
   }
   async renewLease(ttlMs: number): Promise<ThermalLeaseRecord | null> {
     this.renewals++;
@@ -580,4 +586,38 @@ test("activation heartbeat protects the lease while slow initial state loads are
   const session = await lifecycle.activate({ bodyId: "saturn", activeRegionIds: [] });
   assert.ok(persistence.renewals >= 1);
   await session.close();
+});
+
+
+class LifecycleFakeChannel implements ThermalLeaseChannel {
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  peer: LifecycleFakeChannel | null = null;
+  closed = false;
+  postMessage(message: unknown): void { this.peer?.onmessage?.({ data: structuredClone(message) } as MessageEvent<unknown>); }
+  close(): void { this.closed = true; }
+}
+
+test("foreign lease notice is verified against IndexedDB before closing stale session", async () => {
+  const persistence = new FakePersistence();
+  const firstChannel = new LifecycleFakeChannel();
+  const secondChannel = new LifecycleFakeChannel();
+  firstChannel.peer = secondChannel;
+  secondChannel.peer = firstChannel;
+  const factory: ThermalLeaseChannelFactory = () => firstChannel;
+  let runtimeDisposed = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 60_000, createOwnerId: () => "tab-a", channelFactory: factory },
+    createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() { runtimeDisposed++; } }; },
+  });
+  const session = await lifecycle.activate({ bodyId: "earth", activeRegionIds: [] });
+  persistence.lease = { ownerId: "tab-b", generation: "2", heartbeatAtUnixMs: Date.now(), expiresAtUnixMs: Date.now() + 120_000 };
+  const remote = new ThermalLeaseCoordinator("earth", "tab-b", { channelFactory: () => secondChannel });
+  remote.publish("acquired", { ownerId: "tab-b", generation: "2" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(session.isClosed, true);
+  assert.equal(runtimeDisposed, 1);
+  assert.equal(persistence.closed, 1);
+  remote.close();
 });

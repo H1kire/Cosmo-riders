@@ -1039,14 +1039,15 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       throw new ThermalIndexedDbError("Invalid controlled repair request", "invalidInput");
     }
     const stores = input.scope.kind === "regional"
-      ? [HEADS, CHECKPOINTS, JOURNAL, LEASES, QUARANTINES, REPAIR_AUDITS, REPAIR_BACKUPS]
-      : [HEADS, CHECKPOINTS, JOURNAL, LEASES, REPAIR_AUDITS, REPAIR_BACKUPS];
+      ? [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS, LEASES, QUARANTINES, REPAIR_AUDITS, REPAIR_BACKUPS]
+      : [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS, LEASES, REPAIR_AUDITS, REPAIR_BACKUPS];
     const transaction = this.database.transaction(stores, "readwrite");
     const done = transactionDone(transaction);
     const requests: IDBRequest<unknown>[] = [
       transaction.objectStore(HEADS).get(key),
       transaction.objectStore(CHECKPOINTS).get(key),
       transaction.objectStore(JOURNAL).index("byScope").getAll(key),
+      transaction.objectStore(TRANSACTIONS).getAll(),
       transaction.objectStore(LEASES).get("planet"),
       transaction.objectStore(REPAIR_AUDITS).get(input.audit.repairId),
       transaction.objectStore(REPAIR_BACKUPS).get(input.audit.repairId),
@@ -1058,13 +1059,14 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const values: unknown[] = [];
     const finish = () => {
       if (ready !== requests.length) return;
-      const [head, checkpoint, journal, lease, existingAudit, existingBackup, quarantine] = values as [
-        StoredHead | undefined, StoredCheckpoint | undefined, StoredJournalEntry[],
+      const [head, checkpoint, journal, identities, lease, existingAudit, existingBackup, quarantine] = values as [
+        StoredHead | undefined, StoredCheckpoint | undefined, StoredJournalEntry[], StoredTransaction[],
         StoredLease | undefined, unknown, unknown, StoredQuarantine | undefined,
       ];
       const currentRecords: ThermalPersistenceRawEvidence = {
         head: head ?? null, checkpoint: checkpoint ?? null, journal: journal ?? [],
         quarantine: input.scope.kind === "regional" ? quarantine ?? null : null,
+        transactionIdentities: identities.filter(identity => identity.scopeKey === key),
       };
       const leaseValid = !!lease && lease.ownerId === input.leaseToken.ownerId
         && lease.generation === input.leaseToken.generation && lease.expiresAtUnixMs > this.now();

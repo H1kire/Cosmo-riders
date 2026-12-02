@@ -151,9 +151,12 @@ test("corruption matrix classifies checkpoint and journal failures without mutat
       expectedStatus: "corruptJournal", expectedCode: "snapshotTimeMismatch",
     },
     {
-      name: "journal time regression", checkpoint, journal: [{
-        ...validEntry, batch: { ...validEntry.batch, intervalEndGameMicros: "0" },
-        snapshot: { ...snapshot, accountedAtGameMicros: "0" },
+      name: "journal time regression",
+      checkpoint: { ...checkpoint, snapshot: { ...snapshot, accountedAtGameMicros: "10" } },
+      journal: [{
+        ...validEntry,
+        batch: { ...validEntry.batch, intervalStartGameMicros: "10", intervalEndGameMicros: "9" },
+        snapshot: { ...snapshot, accountedAtGameMicros: "9" },
       }],
       expectedStatus: "corruptJournal", expectedCode: "snapshotTimeRegression",
     },

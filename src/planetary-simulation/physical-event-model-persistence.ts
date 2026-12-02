@@ -119,6 +119,25 @@ export class PlanetaryPhysicalEventModelPersistence {
     return { ok: true, configuration: saved };
   }
 
+  /**
+   * Explicit configuration migration. The caller supplies the complete target
+   * model selections and exact current revision; no implicit version mapping
+   * or parameter conversion is attempted.
+   */
+  async migrate(
+    expectedRevision: string,
+    targetSelections: readonly PhysicalEventModelConfigurationSelection[],
+  ): Promise<PhysicalEventModelConfigurationResult> {
+    const current = await this.store.load(this.bodyId);
+    if (!current || current.revision !== expectedRevision) {
+      return { ok: false, error: "revisionConflict" };
+    }
+    if (current.schemaVersion !== 1) {
+      return { ok: false, error: "unsupportedSchemaVersion" };
+    }
+    return this.save(expectedRevision, targetSelections);
+  }
+
   async loadAndValidate(): Promise<PhysicalEventModelConfigurationResult> {
     const configuration = await this.store.load(this.bodyId);
     if (!configuration) return { ok: false, error: "invalidConfiguration", detail: "configurationNotFound" };

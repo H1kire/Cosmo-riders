@@ -32,9 +32,9 @@ class MemoryConfigurationStore implements PlanetaryPhysicalEventModelConfigurati
   close() { this.closed = true; }
 }
 
-function createRegistry(parameter = 12.5, version = "1.2.0", cadence = "1000000") {
+function createRegistry(parameter = 12.5, version = "1.2.0", cadence = "1000000", maxDefinitions = 8) {
   const registry = new PlanetaryPhysicalEventModelRegistry("42", {
-    scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
+    scheduling: { maxDefinitions, maxSignificantEventsPerDefinition: 4 },
     maxSourceEvents: 8,
     maxTransferEvents: 16,
   });
@@ -274,5 +274,18 @@ test("rejects a changed descriptor even when model ID and version remain the sam
   );
   assert.deepEqual(await changedDescriptor.loadAndValidate(), {
     ok: false, error: "modelDescriptorMismatch", detail: "atmospheric-storms@1.2.0",
+  });
+});
+
+
+test("rejects changed scheduler and execution budgets on restore", async () => {
+  const store = new MemoryConfigurationStore();
+  const writer = new PlanetaryPhysicalEventModelPersistence("earth", store, createRegistry());
+  assert.equal((await writer.save(null, [globalBinding])).ok, true);
+  const changedBudget = new PlanetaryPhysicalEventModelPersistence(
+    "earth", store, createRegistry(12.5, "1.2.0", "1000000", 9),
+  );
+  assert.deepEqual(await changedBudget.loadAndValidate(), {
+    ok: false, error: "invalidConfiguration",
   });
 });

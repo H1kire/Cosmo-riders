@@ -61,6 +61,8 @@ test("only the matching owner and generation can release a lease", { skip: !avai
     assert.ok(lease);
     assert.equal(await store.releaseLease({ ownerId: "tab-b", generation: lease.generation }), false);
     assert.equal(await store.releaseLease({ ownerId: lease.ownerId, generation: lease.generation }), true);
-    assert.ok(await store.acquireLease("tab-b", 5000));
+    const next = await store.acquireLease("tab-b", 5000);
+    assert.ok(next);
+    assert.equal(BigInt(next.generation) > BigInt(lease.generation), true);
   } finally { store.close(); }
 });

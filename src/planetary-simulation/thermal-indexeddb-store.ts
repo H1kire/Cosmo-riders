@@ -160,7 +160,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     request.onsuccess = () => {
       const current = request.result as StoredLease | undefined;
       if (!current || current.ownerId !== token.ownerId || current.generation !== token.generation) { tx.abort(); return; }
-      store.delete("planet"); released = true;
+      store.put({ ...current, expiresAtUnixMs: this.now() } satisfies StoredLease);
+      released = true;
     };
     try { await done; return released; } catch { return false; }
   }

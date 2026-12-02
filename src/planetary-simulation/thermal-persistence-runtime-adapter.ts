@@ -113,6 +113,18 @@ function sameSnapshot(a: ThermalReservoirSnapshot, b: ThermalReservoirSnapshot):
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function canonicalEvidenceValue(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "undefined";
+  if (Array.isArray(value)) return "[" + value.map(canonicalEvidenceValue).join(",") + "]";
+  const record = value as Record<string, unknown>;
+  return "{" + Object.keys(record).sort().map(key =>
+    JSON.stringify(key) + ":" + canonicalEvidenceValue(record[key])).join(",") + "}";
+}
+
+function sameEvidenceSnapshot(a: ThermalPersistenceRawEvidence, b: ThermalPersistenceRawEvidence): boolean {
+  return canonicalEvidenceValue(a) === canonicalEvidenceValue(b);
+}
+
 function sameScope(a: ThermalScope, b: ThermalScope): boolean {
   return a.kind === b.kind && (a.kind === "global"
     || (b.kind === "regional" && a.regionId === b.regionId));
@@ -542,6 +554,12 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     const integrity = this.store.verifyDataIntegrity
       ? await this.store.verifyDataIntegrity(scope)
       : null;
+    if (integrity) {
+      const verifiedRecords = await this.store.readEvidence(scope);
+      if (!sameEvidenceSnapshot(records, verifiedRecords)) {
+        throw new Error("thermalPersistenceEvidenceSnapshotChangedDuringIntegrityScan");
+      }
+    }
     const diagnostic = integrity ? createEvidenceDiagnostic(scope, records, integrity) : undefined;
     const bundle = await createThermalRecoveryEvidence(
       scope, records, this.options.now?.() ?? Date.now(), diagnostic,

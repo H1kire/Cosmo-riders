@@ -556,7 +556,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     const archived = await this.store.putRecoveryEvidence({
       evidenceId, scope: { ...scope }, capturedAtUnixMs: bundle.exportedAtUnixMs,
       digestHex: bundle.integrity.digestHex, bundle,
-    });
+    }, records);
     if (!archived) throw new Error("thermalPersistenceEvidenceArchiveConflict");
     return bundle;
   }

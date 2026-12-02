@@ -271,9 +271,79 @@ test("post-commit verification recovers a committed repair when the adapter lose
     });
     assert.equal(attempted.status, "failed");
     assert.equal(attempted.audit, null);
+    const retried = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-lost-response-retry",
+      leaseTtlMs: 5000, repairId: "repair-lost-response",
+    });
+    assert.equal(retried.status, "alreadyCommitted");
+    assert.equal(retried.audit?.repairId, "repair-lost-response");
     const verification = await adapter.verifyRepairCommit("repair-lost-response");
     assert.equal(verification.status, "verified");
     assert.equal(verification.recoveredRevision, "1");
+  } finally {
+    await adapter.releaseLease().catch(() => false);
+    adapter.close();
+  }
+});
+
+
+test("controlled repair retry is idempotent and rejects repairId reuse for another operation", { skip: !available }, async () => {
+  const databaseName = `thermal-controlled-repair-idempotent-${++counter}`;
+  const regional = { kind: "regional", regionId: 91 } as const;
+  const global = { kind: "global" } as const;
+  const snapshot = (scope: typeof regional | typeof global, time: string) => ({
+    scope, accountedAtGameMicros: time, reservoirs: [],
+  });
+  const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+    databaseName, createTransactionId: () => `repair-idempotent-seed-${counter}`, now: () => 9600,
+  });
+  try {
+    await adapter.initialize(regional, snapshot(regional, "0"));
+    assert.equal(await adapter.compareAndCommit({
+      scope: regional, expectedRevision: "0",
+      opening: snapshot(regional, "0"), candidate: snapshot(regional, "40"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "40", events: [] },
+    }), true);
+    const lease = await adapter.acquireLease("repair-idempotent-quarantine", 5000);
+    assert.ok(lease);
+    await adapter.putQuarantine({
+      schemaVersion: 1, scope: regional, reason: "test:repair-idempotent", detectedAtUnixMs: 9500,
+    });
+    await adapter.releaseLease();
+    await corruptHead(databaseName, "regional:91", "99");
+    const evidence = await adapter.exportRecoveryEvidence(regional);
+    const preflight = await adapter.prepareRepairPreflight(regional, evidence);
+    const request = {
+      scope: regional, evidence, preflight, ownerId: "repair-idempotent-first",
+      leaseTtlMs: 5000, repairId: "stable-repair-id-91",
+    };
+    const first = await adapter.executeControlledRepair(request);
+    assert.equal(first.status, "committed");
+    const retry = await adapter.executeControlledRepair({
+      ...request, ownerId: "repair-idempotent-second",
+    });
+    assert.equal(retry.status, "alreadyCommitted");
+    assert.equal(retry.audit?.leaseOwnerId, first.audit?.leaseOwnerId);
+    assert.equal((await adapter.listRepairAudits()).filter(item => item.repairId === request.repairId).length, 1);
+    assert.equal((await adapter.loadRecovered(regional)).revision, "1");
+
+    await adapter.initialize(global, snapshot(global, "0"));
+    assert.equal(await adapter.compareAndCommit({
+      scope: global, expectedRevision: "0",
+      opening: snapshot(global, "0"), candidate: snapshot(global, "50"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "50", events: [] },
+    }), true);
+    await corruptHead(databaseName, "global", "77");
+    const otherEvidence = await adapter.exportRecoveryEvidence(global);
+    const otherPreflight = await adapter.prepareRepairPreflight(global, otherEvidence);
+    const collision = await adapter.executeControlledRepair({
+      scope: global, evidence: otherEvidence, preflight: otherPreflight,
+      ownerId: "repair-id-collision", leaseTtlMs: 5000, repairId: request.repairId,
+    });
+    assert.equal(collision.status, "rejected");
+    assert.equal(collision.failureCode, "thermalControlledRepairRepairIdConflictOrIntegrityFailure");
+    assert.equal((await adapter.listRepairAudits()).filter(item => item.repairId === request.repairId).length, 1);
+    assert.equal((await adapter.loadRecovered(global)).revision, "1");
   } finally {
     await adapter.releaseLease().catch(() => false);
     adapter.close();

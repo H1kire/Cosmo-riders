@@ -472,3 +472,46 @@ test("controlled repair fault injection rolls back Head, quarantine, backup and 
     store.close();
   }
 });
+
+test("recovery evidence archive rejects malformed persisted records without leaking TypeErrors", { skip: !available }, async () => {
+  const databaseName = `thermal-evidence-corruption-${++databaseCounter}`;
+  const initial = await PlanetaryThermalIndexedDbStore.open({ databaseName });
+  assert.equal(await initial.initialize(scope, snapshot("0")), true);
+  initial.close();
+
+  const raw = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const transaction = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+  const archive = transaction.objectStore("thermalRecoveryEvidence");
+  archive.put({
+    evidenceId: "malformed-read", scope, scopeKey: "global",
+    capturedAtUnixMs: 1, digestHex: "0".repeat(64), bundle: null,
+  });
+  archive.put({
+    evidenceId: "malformed-list", scope, scopeKey: "global",
+    capturedAtUnixMs: 2, digestHex: "0".repeat(64), bundle: { scope },
+  });
+  await new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    transaction.onerror = () => reject(transaction.error);
+  });
+  raw.close();
+
+  const reopened = await PlanetaryThermalIndexedDbStore.open({ databaseName });
+  try {
+    await assert.rejects(
+      () => reopened.readRecoveryEvidence("malformed-read"),
+      error => error instanceof Error && error.message === "Corrupt recovery evidence archive metadata",
+    );
+    await assert.rejects(
+      () => reopened.listRecoveryEvidence(scope),
+      error => error instanceof Error && error.message === "Corrupt recovery evidence archive metadata",
+    );
+  } finally {
+    reopened.close();
+  }
+});

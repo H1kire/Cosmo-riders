@@ -133,7 +133,8 @@ export interface PlanetaryThermalPersistenceStore {
   /** Optional read-only forensic snapshot. Implementations must preserve stored record fields verbatim. */
   readEvidence?(scope: ThermalScope): Promise<ThermalPersistenceRawEvidence>;
   /** Optional database-wide, read-only integrity scan included in forensic exports when available. */
-  verifyDataIntegrity?(): Promise<ThermalRecoveryEvidenceDiagnostic["integrity"]>;
+  /** Optional read-only integrity scan; when scope is supplied, every store is filtered to that scope. */
+  verifyDataIntegrity?(scope?: ThermalScope): Promise<ThermalRecoveryEvidenceDiagnostic["integrity"]>;
   checkpoint(input: {
     readonly scope: ThermalScope;
     readonly expectedRevision: string;

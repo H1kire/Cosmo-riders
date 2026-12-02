@@ -270,7 +270,7 @@ async function runBrowserIntegrityScenario(page) {
         candidate: makeSnapshot(globalScope, "10"),
         batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
       });
-    } catch (error) { injectedAbort = String(error).includes("transactionFailed"); }
+    } catch (error) { injectedAbort = (typeof error === "object" && error !== null && "code" in error && error.code === "transactionFailed") || String(error).includes("transactionFailed"); }
     const afterAbort = await faulted.loadRecovered(globalScope);
     faulted.close();
 

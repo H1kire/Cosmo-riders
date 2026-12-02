@@ -23,6 +23,13 @@ export interface ThermalApplicationPersistence {
   clearQuarantine(expected: ThermalQuarantineRecord): Promise<boolean>;
   inspectRecovery?(scope: ThermalScope): Promise<ThermalRecoveryDiagnosticReport>;
   exportRecoveryEvidence?(scope: ThermalScope): Promise<ThermalRecoveryEvidenceBundle>;
+  readRecoveryEvidence?(evidenceId: string): Promise<ThermalRecoveryEvidenceBundle | null>;
+  listRecoveryEvidence?(scope?: ThermalScope): Promise<readonly {
+    readonly evidenceId: string;
+    readonly scope: ThermalScope;
+    readonly capturedAtUnixMs: number;
+    readonly digestHex: string;
+  }[]>;
   close(): void;
 }
 
@@ -568,6 +575,25 @@ export class PlanetaryThermalApplicationSession {
 
   getRecoveryEvidence(scope: ThermalScope): ThermalRecoveryEvidenceBundle | null {
     return this.recoveryEvidence.get(scopeKey(scope)) ?? null;
+  }
+
+  /** Durable archive index; remains available after the in-memory session is recreated. */
+  async listArchivedRecoveryEvidence(scope?: ThermalScope): Promise<readonly {
+    readonly evidenceId: string;
+    readonly scope: ThermalScope;
+    readonly capturedAtUnixMs: number;
+    readonly digestHex: string;
+  }[]> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (!this.persistence.listRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
+    return this.persistence.listRecoveryEvidence(scope);
+  }
+
+  /** Loads a durable evidence bundle and verifies its digest in the persistence adapter. */
+  async readArchivedRecoveryEvidence(evidenceId: string): Promise<ThermalRecoveryEvidenceBundle | null> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (!this.persistence.readRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
+    return this.persistence.readRecoveryEvidence(evidenceId);
   }
 
   async handleLeaseLoss(): Promise<void> {

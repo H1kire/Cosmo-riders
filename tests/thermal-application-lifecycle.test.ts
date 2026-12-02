@@ -8,6 +8,7 @@ import {
 } from "../src/planetary-simulation/thermal-application-lifecycle.ts";
 import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
 import type { RecoveredThermalScope } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
+import type { ThermalLeaseRecord } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
 
 function snapshot(scope: ThermalScope, time = "0"): ThermalReservoirSnapshot {
   return { scope, accountedAtGameMicros: time, reservoirs: [] };
@@ -16,6 +17,8 @@ function snapshot(scope: ThermalScope, time = "0"): ThermalReservoirSnapshot {
 class FakePersistence implements ThermalApplicationPersistence {
   readonly values = new Map<string, ThermalReservoirSnapshot>();
   closed = 0;
+  lease: ThermalLeaseRecord | null = null;
+  failRenewal = false;
   private key(scope: ThermalScope): string {
     return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
   }
@@ -29,6 +32,21 @@ class FakePersistence implements ThermalApplicationPersistence {
     const value = this.values.get(this.key(scope));
     if (!value) throw new Error("thermalPersistenceNotInitialized");
     return { snapshot: value, revision: "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: [], eventCursors: [] };
+  }
+  async acquireLease(ownerId: string, ttlMs: number): Promise<ThermalLeaseRecord | null> {
+    if (this.lease) return null;
+    this.lease = { ownerId, generation: "1", heartbeatAtUnixMs: Date.now(), expiresAtUnixMs: Date.now() + ttlMs };
+    return this.lease;
+  }
+  async renewLease(ttlMs: number): Promise<ThermalLeaseRecord | null> {
+    if (!this.lease || this.failRenewal) return null;
+    this.lease = { ...this.lease, heartbeatAtUnixMs: Date.now(), expiresAtUnixMs: Date.now() + ttlMs };
+    return this.lease;
+  }
+  async releaseLease(): Promise<boolean> {
+    if (!this.lease) return false;
+    this.lease = null;
+    return true;
   }
   close(): void { this.closed++; }
 }
@@ -504,4 +522,44 @@ test("session configuration updates cannot remove Global or already-loaded Regio
   }]), { ok: false, error: "scopeMismatch", detail: "activeScopeBindingRequired" });
   assert.equal(modelStore.value?.revision, "1");
   await session.close();
+});
+
+test("cross-tab lifecycle ownership rejects a second tab and allows it after the first closes", async () => {
+  const persistence = new FakePersistence();
+  const firstLifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 60_000, createOwnerId: () => "tab-one" },
+    createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} }; },
+  });
+  const secondLifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    crossTabLease: { ttlMs: 120_000, heartbeatIntervalMs: 60_000, createOwnerId: () => "tab-two" },
+    createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} }; },
+  });
+  const first = await firstLifecycle.activate({ bodyId: "earth", activeRegionIds: [] });
+  await assert.rejects(() => secondLifecycle.activate({ bodyId: "earth", activeRegionIds: [] }), /thermalPlanetAlreadyOwnedByAnotherTab/);
+  assert.equal(persistence.lease?.ownerId, "tab-one");
+  await first.close();
+  const second = await secondLifecycle.activate({ bodyId: "earth", activeRegionIds: [] });
+  assert.equal(persistence.lease?.ownerId, "tab-two");
+  await second.close();
+});
+
+test("lease heartbeat loss aborts the session and releases runtime resources", async () => {
+  const persistence = new FakePersistence();
+  let runtimeDisposed = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    crossTabLease: { ttlMs: 1_000, heartbeatIntervalMs: 100, createOwnerId: () => "heartbeat-tab" },
+    createRuntime() { return { async tick() { return { ok: false, error: "unused" }; }, dispose() { runtimeDisposed++; } }; },
+  });
+  const session = await lifecycle.activate({ bodyId: "mars", activeRegionIds: [] });
+  persistence.failRenewal = true;
+  await new Promise(resolve => setTimeout(resolve, 160));
+  assert.equal(session.isClosed, true);
+  assert.equal(runtimeDisposed, 1);
+  assert.equal(persistence.lease, null);
 });

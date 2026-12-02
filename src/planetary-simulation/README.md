@@ -39,3 +39,8 @@ Rules:
 - every commit must atomically compare the revision associated with its exact opening snapshot;
 - Rust validation is authoritative; TypeScript only transports contracts and formats diagnostics;
 - rendering, mesh/LOD, texture pages and GPU caches are derived presentation data, not authoritative planetary state.
+
+
+## Cross-tab ownership
+
+The application lifecycle acquires one IndexedDB lease per planet before activation, renews it with a bounded heartbeat, and stops the session if ownership is lost. The lease fencing generation is checked atomically on every thermal persistence commit. See `docs/PLANETARY_THERMAL_CROSS_TAB_LEASE.md`.

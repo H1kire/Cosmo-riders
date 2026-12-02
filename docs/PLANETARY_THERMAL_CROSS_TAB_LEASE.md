@@ -1,20 +1,15 @@
-# Planetary Thermal Cross-Tab Lease & Fencing Foundation
+# Planetary Thermal Cross-Tab Lease & Lifecycle Integration
 
-The per-planet thermal IndexedDB database now owns one durable lease record. A lease contains an owner ID, monotonically increasing fencing generation, heartbeat timestamp, and expiry timestamp.
+The application lifecycle now acquires a per-planet IndexedDB lease before loading or initializing thermal state. A competing tab is rejected with `thermalPlanetAlreadyOwnedByAnotherTab` while another owner has a live lease.
 
-## Rules
-- One active owner per planet database; Global and Regional jobs therefore cannot be independently owned by competing tabs.
-- Acquisition rejects a different owner while the lease is unexpired.
-- An expired lease may be taken over; takeover increments the fencing generation.
-- Renewal and release require an exact owner ID + generation match. Renewal rejects an already-expired lease.
-- A thermal commit carrying a lease token reads the lease record inside the same IndexedDB readwrite transaction that updates the head, journal, and transaction identity. A stale tab cannot pass a preflight check and then write after takeover.
-- A commit that omits a token retains legacy behavior. Production lifecycle integration must acquire a lease and pass the token on every commit; the next integration step wires this requirement automatically.
-- IndexedDB is authoritative. BroadcastChannel may later provide notifications, but is not a correctness dependency.
+## Runtime behavior
+- Default lease TTL is 15 seconds; heartbeat runs every 5 seconds. Both values are configurable through `crossTabLease` and validated so the heartbeat interval is less than half the TTL.
+- Every active session renews its lease periodically. A failed renewal or uncertain ownership closes the session, aborts an in-flight tick, waits for it to settle, then releases the lease and disposes runtime/persistence resources.
+- Normal deactivation stops the heartbeat, aborts and awaits active work, releases the exact owner+generation lease, and then closes persistence.
+- A crash cannot run release; the lease expires and another tab may acquire it. IndexedDB fencing remains the final protection against writes from the stale owner.
+- A fresh owner ID is generated per activation by default; hosts/tests may inject `createOwnerId`.
 
-## API
-PlanetaryThermalIndexedDbStore exposes acquireLease(ownerId, ttlMs), renewLease(token, ttlMs), and releaseLease(token). ThermalPersistenceCommit.leaseToken enables atomic fencing.
+## Scope and limitations
+One lease covers the entire planet database, so Global and all Regional scopes share a single owner. This prevents duplicate cross-tab scheduling without introducing a Local scale. IndexedDB remains authoritative; BroadcastChannel is not required.
 
-The database schema defaults to version 2 and creates the lease store during upgrade. Existing version-1 thermal data remains in its original stores.
-
-## Boundaries
-This stage supplies persistence-level ownership and fencing primitives. Automatic heartbeat scheduling, lifecycle activation rejection, abort-on-lease-loss, and guaranteed release on session close are wired in the next integration step. No Local simulation scale is introduced.
+Heartbeat failure is handled conservatively: the session stops rather than continuing with uncertain ownership. A future refinement may add visibility-aware heartbeat tuning and cross-tab status notifications, but correctness does not depend on either.

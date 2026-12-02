@@ -1,4 +1,5 @@
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
+import type { ThermalLeaseRecord } from "./contracts/thermal-persistence";
 import { PlanetaryThermalPersistenceRuntimeAdapter, type RecoveredThermalScope, type ThermalPersistenceRuntimeAdapterOptions } from "./thermal-persistence-runtime-adapter";
 import type { PlanetaryThermalEventModel, PlanetaryThermalRuntime, PlanetaryThermalTickInput } from "./thermal-runtime";
 import type { ThermalScheduledJob } from "./contracts/thermal-scheduler";
@@ -9,6 +10,9 @@ import { PlanetaryPhysicalEventModelRegistry } from "./physical-event-model-regi
 export interface ThermalApplicationPersistence {
   initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean>;
   loadRecovered(scope: ThermalScope): Promise<RecoveredThermalScope>;
+  acquireLease(ownerId: string, ttlMs: number): Promise<ThermalLeaseRecord | null>;
+  renewLease(ttlMs: number): Promise<ThermalLeaseRecord | null>;
+  releaseLease(): Promise<boolean>;
   close(): void;
 }
 
@@ -37,6 +41,11 @@ export interface PlanetaryThermalApplicationLifecycleOptions {
     ) => Promise<PlanetaryPhysicalEventModelPersistence>;
   };
   readonly createInitialSnapshot: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>;
+  readonly crossTabLease?: {
+    readonly ttlMs?: number;
+    readonly heartbeatIntervalMs?: number;
+    readonly createOwnerId?: (bodyId: string) => string;
+  };
 }
 
 export interface PlanetaryThermalCatchUpBudget {
@@ -73,6 +82,30 @@ export function openPlanetaryThermalPersistenceForBody(
   });
 }
 
+interface ResolvedThermalLeaseOptions {
+  readonly ttlMs: number;
+  readonly heartbeatIntervalMs: number;
+  readonly createOwnerId: (bodyId: string) => string;
+}
+
+function resolveLeaseOptions(input: PlanetaryThermalApplicationLifecycleOptions["crossTabLease"]): ResolvedThermalLeaseOptions {
+  const ttlMs = input?.ttlMs ?? 15_000;
+  const heartbeatIntervalMs = input?.heartbeatIntervalMs ?? 5_000;
+  if (!Number.isSafeInteger(ttlMs) || ttlMs < 1_000
+      || !Number.isSafeInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 100
+      || heartbeatIntervalMs * 2 >= ttlMs) {
+    throw new Error("thermalLeaseTimingConfigurationInvalid");
+  }
+  return {
+    ttlMs,
+    heartbeatIntervalMs,
+    createOwnerId: input?.createOwnerId ?? (() => {
+      const randomId = globalThis.crypto?.randomUUID?.();
+      return randomId ?? `thermal-tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }),
+  };
+}
+
 function validateBodyId(bodyId: string): void {
   if (!bodyId.trim()) throw new Error("thermalBodyIdRequired");
 }
@@ -104,12 +137,19 @@ export class PlanetaryThermalApplicationLifecycle {
     this.activating.add(input.bodyId);
 
     let persistence: ThermalApplicationPersistence | null = null;
+    let leaseAcquired = false;
+    const leaseOptions = resolveLeaseOptions(this.options.crossTabLease);
     let runtime: ThermalApplicationRuntime | null = null;
     let modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null;
     let modelProvider: ((job: ThermalScheduledJob, opening: ThermalReservoirSnapshot) => Promise<PlanetaryThermalEventModel | null>) | undefined;
     let ensureModelScope: ((scope: ThermalScope) => Promise<void>) | null = null;
     try {
       persistence = await this.options.openPersistence(input.bodyId);
+      const ownerId = leaseOptions.createOwnerId(input.bodyId);
+      if (!ownerId.trim()) throw new Error("thermalLeaseOwnerIdInvalid");
+      const lease = await persistence.acquireLease(ownerId, leaseOptions.ttlMs);
+      if (!lease) throw new Error("thermalPlanetAlreadyOwnedByAnotherTab");
+      leaseAcquired = true;
       if (this.options.physicalEventModels) {
         const modelOptions = this.options.physicalEventModels;
         const registry = modelOptions.createRegistry(input.bodyId);
@@ -192,6 +232,7 @@ export class PlanetaryThermalApplicationLifecycle {
         },
         () => this.sessions.delete(input.bodyId),
         modelConfiguration,
+        leaseOptions,
       );
       this.sessions.set(input.bodyId, session);
       if (input.currentGameMicros !== undefined) {
@@ -206,6 +247,7 @@ export class PlanetaryThermalApplicationLifecycle {
     } catch (error) {
       this.sessions.delete(input.bodyId);
       runtime?.dispose();
+      if (leaseAcquired) await persistence?.releaseLease();
       persistence?.close();
       modelConfiguration?.close();
       throw error;
@@ -263,6 +305,8 @@ export class PlanetaryThermalApplicationSession {
   private finishActiveTick: (() => void) | null = null;
   private regionCursor: number | null = null;
   private lastCatchUpResult: PlanetaryThermalCatchUpResult | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private closing: Promise<void> | null = null;
 
   constructor(
     readonly bodyId: string,
@@ -273,7 +317,21 @@ export class PlanetaryThermalApplicationSession {
     private readonly loadRegion: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>,
     private readonly onClose: () => void,
     private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null,
-  ) {}
+    private readonly leaseOptions: ResolvedThermalLeaseOptions,
+  ) {
+    this.heartbeatTimer = setInterval(() => { void this.renewLeaseHeartbeat(); }, leaseOptions.heartbeatIntervalMs);
+  }
+
+  private async renewLeaseHeartbeat(): Promise<void> {
+    if (this.closed) return;
+    try {
+      const renewed = await this.persistence.renewLease(this.leaseOptions.ttlMs);
+      if (renewed) return;
+    } catch {
+      // Losing certainty about ownership is treated as losing the lease.
+    }
+    await this.close();
+  }
 
   async loadPhysicalEventModelConfiguration(): Promise<PhysicalEventModelConfigurationResult> {
     if (this.closed) throw new Error("thermalPlanetSessionClosed");
@@ -444,14 +502,23 @@ export class PlanetaryThermalApplicationSession {
   }
 
   async close(): Promise<void> {
+    if (this.closing) return this.closing;
     if (this.closed) return;
     this.closed = true;
+    if (this.heartbeatTimer !== null) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     this.activeAbort?.abort();
-    await this.activeTickFinished;
-    this.runtime.dispose();
-    this.persistence.close();
-    this.modelConfiguration?.close();
-    this.onClose();
+    this.closing = (async () => {
+      await this.activeTickFinished;
+      await this.persistence.releaseLease();
+      this.runtime.dispose();
+      this.persistence.close();
+      this.modelConfiguration?.close();
+      this.onClose();
+    })();
+    return this.closing;
   }
 
   get isClosed(): boolean { return this.closed; }

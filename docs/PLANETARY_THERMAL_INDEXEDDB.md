@@ -2,7 +2,7 @@
 
 ## Storage layout
 
-Database: `cosmo-riders-planetary-thermal`, schema version 1.
+Database: `cosmo-riders-planetary-thermal`, schema version 5.
 
 | Object store | Key | Purpose |
 |---|---|---|
@@ -10,6 +10,10 @@ Database: `cosmo-riders-planetary-thermal`, schema version 1.
 | `thermalCheckpoints` | `scopeKey` | Recovery anchor for one scope |
 | `thermalJournal` | `[scopeKey, sequence]` | Ordered committed snapshots and transfer batches |
 | `thermalTransactions` | `transactionId` | Global idempotency reservation |
+| `thermalLeases` | `key` | Cross-tab lease and fencing generation |
+| `thermalQuarantines` | `scopeKey` | Durable Regional recovery quarantine |
+| `thermalRepairAudits` | `repairId` | Immutable metadata for completed controlled repairs |
+| `thermalRepairBackups` | `repairId` | SHA-256-verifiable raw evidence backup for each repair |
 
 Scopes are stored independently as `global` or `regional:<u32>`. There is no Local scope.
 
@@ -42,7 +46,7 @@ Call `initialize(scope, snapshot)` once for each scope to create revision 0 and 
 - Browser IndexedDB is the durable store; it is subject to browser quota, eviction and user-cleared site data.
 - This backend is host-side only. Workers never receive the database handle.
 - Global and Regional records remain separate; cross-scope thermal boundary reconciliation is not implicit.
-- Offline catch-up, automatic schema migrations and cross-device synchronization are outside this backend.
+- Offline catch-up and cross-device synchronization are outside this backend. IndexedDB schema upgrades create newly introduced stores without replacing existing scope records.
 - Tests use Node's built-in IndexedDB implementation when available and skip only when the runtime does not expose it.
 
 
@@ -53,3 +57,12 @@ The store exposes an optional deterministic `faultInjector` test seam. Productio
 The IndexedDB tests inject faults after each individual commit write (journal, transaction identity, head) and during checkpoint compaction (after checkpoint write and after the first journal deletion). Each test reloads the durable view and verifies IndexedDB rolled the entire transaction back: no partial head, journal, transaction identity, checkpoint, or journal pruning is visible. Commit retries also prove that an aborted transaction ID remains reusable.
 
 A fencing test expires one tab's lease, acquires a higher-generation lease in another tab, verifies the stale owner cannot commit, and confirms the new owner can commit. These tests exercise transactional rollback and lease fencing, not actual browser-process termination or power-loss behavior; browser-level crash testing remains a separate integration task.
+
+
+## Controlled recovery repair
+
+Schema version 5 adds durable repair audit and backup stores. The controlled repair path is deliberately narrow: it can reconstruct a missing or mismatched authoritative Head only when the existing checkpoint and journal form a valid recovery chain.
+
+The adapter verifies the preflight evidence and backup, acquires the exclusive cross-tab lease, then asks the store to perform a single read-write transaction. That transaction rechecks the exact raw source records and lease fencing token, writes the recovered Head, persists the verified raw backup and audit metadata, and removes Regional quarantine. The checkpoint and journal are not rewritten.
+
+If the source changed, the lease expired, a repair ID was already used, or any write fails, the transaction is rejected or rolled back as a unit. `readRepairBackup(repairId)` verifies the persisted evidence digest before returning it. Corrupt checkpoints and journals remain quarantined; this Head-only repair operation never fabricates a replacement chain.

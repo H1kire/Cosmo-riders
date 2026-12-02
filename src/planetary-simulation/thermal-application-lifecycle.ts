@@ -111,7 +111,6 @@ export class PlanetaryThermalApplicationLifecycle {
     let ensureModelScope: ((scope: ThermalScope) => Promise<void>) | null = null;
     try {
       persistence = await this.options.openPersistence(input.bodyId);
-      const global = await this.loadOrInitialize(persistence, { kind: "global" });
       if (this.options.physicalEventModels) {
         const modelOptions = this.options.physicalEventModels;
         const registry = modelOptions.createRegistry(input.bodyId);
@@ -172,6 +171,7 @@ export class PlanetaryThermalApplicationLifecycle {
           return resolved.model as ResolvedPhysicalEventModel & PlanetaryThermalEventModel;
         };
       }
+      const global = await this.loadOrInitialize(persistence, { kind: "global" });
       const regions = new Map<number, ThermalReservoirSnapshot>();
       for (const id of input.activeRegionIds) {
         regions.set(id, await this.loadOrInitialize(persistence, { kind: "regional", regionId: id }));
@@ -280,6 +280,11 @@ export class PlanetaryThermalApplicationSession {
     if (this.closed) throw new Error("thermalPlanetSessionClosed");
     if (this.ticking) throw new Error("thermalModelConfigurationUpdateDuringTick");
     if (!this.modelConfiguration) return { ok: false, error: "invalidConfiguration", detail: "physicalEventModelsNotConfigured" };
+    const hasScope = (scope: ThermalScope) => selections.some(binding => sameScope(binding.scope, scope));
+    if (!hasScope({ kind: "global" })
+        || [...this.regionalSnapshots.keys()].some(regionId => !hasScope({ kind: "regional", regionId }))) {
+      return { ok: false, error: "scopeMismatch", detail: "activeScopeBindingRequired" };
+    }
     return this.modelConfiguration.save(expectedRevision, selections);
   }
 

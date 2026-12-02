@@ -91,7 +91,7 @@ export function inspectThermalRecovery(
       const source = recoveryFailureSource(recovered.error);
       return {
         ...base,
-        status: source === "checkpoint" ? "corruptCheckpoint" : "corruptJournal",
+        status: recovered.error === "missingCheckpoint" ? "missingCheckpoint" : source === "checkpoint" ? "corruptCheckpoint" : "corruptJournal",
         failure: {
           source,
           code: recovered.error,

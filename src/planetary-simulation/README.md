@@ -13,6 +13,7 @@ Implemented layers:
 - browser IndexedDB persistence with per-scope heads, atomic head+journal+idempotency commits, abort rollback and checkpoint compaction;
 - runtime persistence adapter that verifies checkpoint+journal recovery before exposing revisions, forwards transfer batches into atomic CAS commits, and supports recovered-state loading and checkpoint creation;
 - application lifecycle manager with per-planet IndexedDB isolation, one live runtime per planet, Global startup recovery, lazy Regional loading, tick snapshot refresh, and orderly Worker/connection shutdown;
+- physical event model lifecycle integration: exact configuration restore/validation, first-run explicit configuration, scope-bound provider injection into Thermal Runtime, lazy Regional default binding persistence, guarded configuration updates, and orderly configuration-store shutdown;
 - bounded, resumable offline thermal catch-up on activation, with per-step validation and transactional commits, max-step/event/reservoir budgets, and wall-clock pause limits;
 - pure deterministic Global/Regional event scheduling from planet seed, scope, event cadence and game-time interval, with stable event IDs, resumable significant-event cursors, and arithmetic aggregation of background occurrences;
 - bounded significant-event execution planning that maps domain events to validated thermal transfer proposals without inventing physical coefficients;

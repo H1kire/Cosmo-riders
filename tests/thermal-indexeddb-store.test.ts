@@ -805,3 +805,60 @@ test("IndexedDB refuses a migration with an incompatible legacy object-store key
     error => error instanceof Error && "code" in error && error.code === "incompatibleSchema",
   );
 });
+
+test("IndexedDB integrity audit validates commit and checkpoint chains across persistence stores", { skip: !available }, async () => {
+  const store = await createStore();
+  try {
+    let report = await store.verifyDataIntegrity();
+    assert.equal(report.valid, true);
+    assert.equal(report.scopesExamined, 1);
+    assert.equal(report.headsExamined, 1);
+    assert.equal(report.checkpointsExamined, 1);
+
+    assert.equal(await store.commit(commitInput()), true);
+    report = await store.verifyDataIntegrity();
+    assert.equal(report.valid, true);
+    assert.equal(report.journalEntriesExamined, 1);
+    assert.equal(report.transactionIdentitiesExamined, 1);
+
+    assert.equal(await store.checkpoint({
+      scope, expectedRevision: "1", expectedSequence: "1", createdAtUnixMs: 2000,
+    }), true);
+    report = await store.verifyDataIntegrity();
+    assert.equal(report.valid, true);
+    assert.equal(report.journalEntriesExamined, 0);
+    assert.equal(report.transactionIdentitiesExamined, 1);
+  } finally {
+    store.close();
+  }
+});
+
+test("IndexedDB integrity audit reports journal transaction identity corruption without mutating data", { skip: !available }, async () => {
+  const store = await createStore();
+  try {
+    assert.equal(await store.commit(commitInput()), true);
+    const database = store["database"];
+    const transaction = database.transaction(["thermalTransactions"], "readwrite");
+    const identities = transaction.objectStore("thermalTransactions");
+    const current = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const request = identities.get("thermal-tx-1");
+      request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error("identity missing"));
+      request.onerror = () => reject(request.error);
+    });
+    identities.put({ ...current, sequence: "9" });
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+      transaction.onerror = () => reject(transaction.error);
+    });
+
+    const report = await store.verifyDataIntegrity();
+    assert.equal(report.valid, false);
+    assert.ok(report.issues.includes("journal-identity-mismatch:thermal-tx-1"));
+    const loaded = await store.load(scope);
+    assert.equal(loaded.head?.revision, "1");
+    assert.equal(loaded.journal.length, 1);
+  } finally {
+    store.close();
+  }
+});

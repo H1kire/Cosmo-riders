@@ -7,6 +7,7 @@ import type {
 } from "./contracts/physical-event-model-persistence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
 import { PlanetaryPhysicalEventModelRegistry } from "./physical-event-model-registry";
+import { PlanetaryPhysicalEventModelIndexedDbStore, type PhysicalEventModelIndexedDbOptions } from "./physical-event-model-indexeddb-store";
 
 export interface PhysicalEventModelConfigurationSelection {
   readonly scope: ThermalScope;
@@ -67,6 +68,15 @@ function validateSelections(
  * selections. Executable resolvers must be supplied by the installed code.
  */
 export class PlanetaryPhysicalEventModelPersistence {
+  static async open(
+    bodyId: string,
+    registry: PlanetaryPhysicalEventModelRegistry,
+    options: PhysicalEventModelIndexedDbOptions = {},
+  ): Promise<PlanetaryPhysicalEventModelPersistence> {
+    const store = await PlanetaryPhysicalEventModelIndexedDbStore.open(bodyId, options);
+    return new PlanetaryPhysicalEventModelPersistence(bodyId, store, registry);
+  }
+
   constructor(
     private readonly bodyId: string,
     private readonly store: PlanetaryPhysicalEventModelConfigurationStore,

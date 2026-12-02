@@ -65,3 +65,27 @@ This stage wires lifecycle and runtime contracts but does not:
 - add continuous background simulation for inactive planets.
 
 Concrete model implementations and their scientific parameter provenance remain host-provided.
+
+
+## Concrete Runtime Factory Integration
+
+```ts
+import { createPlanetaryThermalApplicationRuntimeFactory } from "../src/planetary-simulation/thermal-application-runtime-factory";
+
+const lifecycle = new PlanetaryThermalApplicationLifecycle({
+  openPersistence: openPlanetThermalPersistence,
+  createRuntime: createPlanetaryThermalApplicationRuntimeFactory({
+    policy: thermalSchedulerPolicy,
+    prepareBatch: prepareHostThermalBatch,
+    // Production defaults to the bounded Rust/WASM Worker pool and Rust validator.
+  }),
+  physicalEventModels: physicalEventModelOptions,
+  createInitialSnapshot,
+});
+```
+
+The factory is the concrete composition point: it receives the lifecycle's per-planet persistence adapter and the asynchronous `eventModelForScope` provider, then forwards both to `createPlanetaryThermalRuntime`. It checks that the persistence object exposes both `readRevision` and atomic `compareAndCommit`; a lightweight lifecycle-only fake or read-only adapter is rejected rather than running without CAS.
+
+The runtime requests the model separately for every scheduled job. Global and each Regional scope therefore resolve their own persisted `modelId@version` bindings. The provider reads the current validated configuration for each job. Since the application session rejects configuration updates while a tick is in progress, a configuration change cannot split one tick across model versions; the next tick sees the new persisted selections.
+
+`tests/thermal-application-runtime-factory.test.ts` covers a single tick containing Global and two Regional jobs, verifies that each scope resolves its own event stream, and checks that each resulting transfer batch is committed through the persistence adapter.

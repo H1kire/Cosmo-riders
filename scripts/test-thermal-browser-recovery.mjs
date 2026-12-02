@@ -291,7 +291,7 @@ async function runBrowserIntegrityScenario(page) {
     durable.close();
 
     const raw = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(dbName + ":corruption", 2);
+      const request = indexedDB.open(dbName + ":corruption", 3);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });
@@ -329,7 +329,7 @@ async function runBrowserIntegrityScenario(page) {
     await checkpointDb.initialize(globalScope, makeSnapshot(globalScope, "0"));
     checkpointDb.close();
     const checkpointRaw = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(dbName + ":checkpoint-corruption", 2);
+      const request = indexedDB.open(dbName + ":checkpoint-corruption", 3);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });
@@ -357,6 +357,41 @@ async function runBrowserIntegrityScenario(page) {
     catch (error) { checkpointRejected = true; checkpointError = String(error); }
     checkpointVerify.close();
 
+    const quarantineDbName = dbName + ":quarantine-registry";
+    const quarantineScope = { kind: "regional", regionId: 31 };
+    const quarantineDb = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: quarantineDbName,
+      createTransactionId: () => "quarantine-" + crypto.randomUUID(),
+    });
+    await quarantineDb.initialize(quarantineScope, makeSnapshot(quarantineScope, "7"));
+    const beforeQuarantine = await quarantineDb.loadRecovered(quarantineScope);
+    const firstLease = await quarantineDb.acquireLease("quarantine-writer-a", 5000);
+    if (!firstLease) throw new Error("quarantine registry lease acquisition failed");
+    const quarantineRecord = {
+      schemaVersion: 1,
+      scope: quarantineScope,
+      reason: "thermalPersistenceRecoveryFailed:revisionChainMismatch",
+      detectedAtUnixMs: Date.now(),
+    };
+    await quarantineDb.putQuarantine(quarantineRecord);
+    await quarantineDb.releaseLease();
+    quarantineDb.close();
+
+    const quarantineRestart = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: quarantineDbName,
+      createTransactionId: () => "quarantine-restart-" + crypto.randomUUID(),
+    });
+    const persistedQuarantines = await quarantineRestart.listQuarantines();
+    const secondLease = await quarantineRestart.acquireLease("quarantine-writer-b", 5000);
+    if (!secondLease) throw new Error("quarantine registry restart lease acquisition failed");
+    const staleClearAccepted = await quarantineRestart.clearQuarantine({ ...quarantineRecord, reason: "stale-reason" });
+    const stillQuarantined = await quarantineRestart.listQuarantines();
+    const matchingClearAccepted = await quarantineRestart.clearQuarantine(quarantineRecord);
+    const clearedQuarantines = await quarantineRestart.listQuarantines();
+    const afterQuarantine = await quarantineRestart.loadRecovered(quarantineScope);
+    await quarantineRestart.releaseLease();
+    quarantineRestart.close();
+
     return {
       injectedAbort,
       afterAbortRevision: afterAbort.revision,
@@ -367,6 +402,15 @@ async function runBrowserIntegrityScenario(page) {
       regionalRevision,
       checkpointRejected,
       checkpointError,
+      persistedQuarantines,
+      staleClearAccepted,
+      stillQuarantined,
+      matchingClearAccepted,
+      clearedQuarantines,
+      quarantineSourceRevisionBefore: beforeQuarantine.revision,
+      quarantineSourceRevisionAfter: afterQuarantine.revision,
+      quarantineSourceTimeBefore: beforeQuarantine.snapshot.accountedAtGameMicros,
+      quarantineSourceTimeAfter: afterQuarantine.snapshot.accountedAtGameMicros,
     };
   `);
   assert.equal(result.injectedAbort, true, "injected IndexedDB abort was not surfaced");
@@ -378,7 +422,15 @@ async function runBrowserIntegrityScenario(page) {
   assert.equal(result.regionalRevision, null, "readRevision exposed a partially recovered Regional state");
   assert.equal(result.checkpointRejected, true, "corrupt checkpoint was accepted");
   assert.match(result.checkpointError, /invalidCheckpoint/);
-  console.log("PASS Chromium IndexedDB abort, checkpoint/journal corruption rejection and scope isolation");
+  assert.equal(result.persistedQuarantines.length, 1, "quarantine metadata did not survive adapter restart");
+  assert.equal(result.persistedQuarantines[0].scope.regionId, 31);
+  assert.equal(result.staleClearAccepted, false, "stale quarantine metadata cleared a newer record");
+  assert.equal(result.stillQuarantined.length, 1, "failed compare-and-clear removed quarantine metadata");
+  assert.equal(result.matchingClearAccepted, true, "matching verified recovery could not clear quarantine");
+  assert.equal(result.clearedQuarantines.length, 0, "quarantine metadata remained after successful clear");
+  assert.equal(result.quarantineSourceRevisionBefore, result.quarantineSourceRevisionAfter, "quarantine operations changed source revision");
+  assert.equal(result.quarantineSourceTimeBefore, result.quarantineSourceTimeAfter, "quarantine operations changed source snapshot");
+  console.log("PASS Chromium IndexedDB abort, corruption isolation and durable quarantine registry");
 }
 
 async function stopChromiumGracefully() {

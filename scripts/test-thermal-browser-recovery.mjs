@@ -878,12 +878,15 @@ async function runEvidenceRetentionPolicyScenario(page) {
         if (!accepted) throw new Error("retention policy archive seed rejected");
       }
     }
+    const quarantineLease = await seed.acquireLease("retention-policy-seeder", 5000);
+    if (!quarantineLease) throw new Error("retention policy quarantine lease acquisition failed");
     await seed.putQuarantine({
       schemaVersion: 1,
       scope: { kind: "regional", regionId: 701 },
       reason: "retention-policy-protection-test",
       detectedAtUnixMs: 30,
-    });
+    }, quarantineLease);
+    await seed.releaseLease(quarantineLease);
     seed.close();
 
     const store = await PlanetaryThermalIndexedDbStore.open({ databaseName });

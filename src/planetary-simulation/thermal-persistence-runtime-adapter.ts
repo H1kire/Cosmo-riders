@@ -85,13 +85,14 @@ function createEvidenceDiagnostic(
   }
   if (records.quarantine !== null) add("thermalQuarantines", { scopeKey: key }, key);
 
-  const transactionIds = new Set<string>();
-  for (const issue of integrity.issues) {
-    const match = /^(?:orphan-transaction-identity|journal-identity-mismatch|duplicate-transaction-id|duplicate-journal-transaction):(.+)$/.exec(issue);
-    if (match?.[1]) transactionIds.add(match[1]);
-  }
-  for (const transactionId of transactionIds) {
-    add("thermalTransactions", { transactionId, scopeKey: key }, transactionId);
+  for (const identity of records.transactionIdentities ?? []) {
+    if (!identity || typeof identity !== "object") continue;
+    const value = identity as Record<string, unknown>;
+    if (value.scopeKey !== key || typeof value.transactionId !== "string"
+        || typeof value.sequence !== "string") continue;
+    add("thermalTransactions", {
+      transactionId: value.transactionId, scopeKey: key, sequence: value.sequence,
+    }, value.transactionId);
   }
   const unique = new Map<string, ThermalRecoveryEvidenceRecordReference>();
   for (const reference of references) {

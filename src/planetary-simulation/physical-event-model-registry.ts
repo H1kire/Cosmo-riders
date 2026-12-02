@@ -253,6 +253,8 @@ export class PlanetaryPhysicalEventModelRegistry {
     };
   }
 
+  getPlanetSeed(): string { return this.planetSeed; }
+
   get size(): number { return this.registrations.size; }
 }
 

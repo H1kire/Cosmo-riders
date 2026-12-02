@@ -15,6 +15,7 @@ Implemented layers:
 - application lifecycle manager with per-planet IndexedDB isolation, one live runtime per planet, Global startup recovery, lazy Regional loading, tick snapshot refresh, and orderly Worker/connection shutdown;
 - physical event model lifecycle integration: exact configuration restore/validation, first-run explicit configuration, scope-bound provider injection into Thermal Runtime, lazy Regional default binding persistence, guarded configuration updates, and orderly configuration-store shutdown;
 - production lifecycle runtime factory (`thermal-application-runtime-factory.ts`) that forwards the restored per-scope model provider into `createPlanetaryThermalRuntime` and refuses persistence adapters without transactional revision reads and atomic compare-and-commit;
+- live tick consistency: per-scope Global/Regional commits, partial-failure isolation, retry from committed snapshots, durable source-event identity/cursor recovery, and multi-scope event integration tests;
 - bounded, resumable offline thermal catch-up on activation, with per-step validation and transactional commits, max-step/event/reservoir budgets, and wall-clock pause limits;
 - pure deterministic Global/Regional event scheduling from planet seed, scope, event cadence and game-time interval, with stable event IDs, resumable significant-event cursors, and arithmetic aggregation of background occurrences;
 - bounded significant-event execution planning that maps domain events to validated thermal transfer proposals without inventing physical coefficients;

@@ -163,7 +163,7 @@ Activation is fail-closed for Global state and scope-isolated for Regional state
 4. The session exposes `quarantinedRegionalIds`, `getRegionalQuarantineReason(regionId)`, and `retryQuarantinedRegion(regionId)`. Retry is explicit and read-only: it re-runs verified recovery after an external repair or migration. The quarantine is cleared only after recovery succeeds.
 5. A failed retry preserves quarantine. Transient storage/lease failures are not silently interpreted as an empty scope; only recognized persisted-state integrity failures are Regional-quarantined. Unknown failures still abort activation or the current operation.
 
-Quarantine metadata is currently session-local, not a new authoritative IndexedDB record. The original corrupt checkpoint/journal bytes remain available for diagnostics and a later repair workflow. A subsequent stage may add durable quarantine metadata with its own versioned transactional contract; it must not rewrite or delete the source records.
+The initial quarantine implementation was session-local. The durable IndexedDB registry described below supersedes that temporary stage; the original corrupt checkpoint/journal bytes remain available for diagnostics and repair.
 ## Durable Regional quarantine registry
 
 IndexedDB schema version 3 adds the `thermalQuarantines` object store. It is separate from `thermalHeads`, `thermalCheckpoints`, and `thermalJournal`; quarantine operations never rewrite, compact, or delete authoritative thermal history.

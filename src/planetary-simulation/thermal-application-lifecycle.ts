@@ -342,7 +342,7 @@ export class PlanetaryThermalApplicationLifecycle {
           activeRegionIds: healthyRegionIds,
           budget: input.catchUpBudget ?? { maxSteps: 8, maxWallClockMs: 12 },
         });
-        const quarantinedIds = [...quarantinedRegions.keys()].sort((a, b) => a - b);
+        const quarantinedIds = input.activeRegionIds.filter(id => quarantinedRegions.has(id)).sort((a, b) => a - b);
         session.setLastCatchUpResult(quarantinedIds.length > 0 ? {
           ...catchUp,
           status: "blocked",

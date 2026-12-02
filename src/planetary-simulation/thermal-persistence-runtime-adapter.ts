@@ -478,7 +478,12 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     if (!this.store.putRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
     const records = await this.store.readEvidence(scope);
     const bundle = await createThermalRecoveryEvidence(scope, records, this.options.now?.() ?? Date.now());
-    const evidenceId = globalThis.crypto?.randomUUID?.();
+    const cryptoApi = globalThis.crypto;
+    const evidenceId = cryptoApi?.randomUUID?.()
+      ?? (cryptoApi?.getRandomValues
+        ? [...cryptoApi.getRandomValues(new Uint8Array(16))]
+            .map(byte => byte.toString(16).padStart(2, "0")).join("")
+        : null);
     if (!evidenceId) throw new Error("thermalPersistenceEvidenceIdUnavailable");
     const archived = await this.store.putRecoveryEvidence({
       evidenceId, scope: { ...scope }, capturedAtUnixMs: bundle.exportedAtUnixMs,

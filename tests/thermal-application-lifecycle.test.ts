@@ -1027,3 +1027,69 @@ test("evidence maintenance diagnostics retain bounded failure history and reset 
   if (retained?.status === "completed") assert.deepEqual(retained.report.deletedEvidenceIds, ["kept-evidence"]);
   await session.close();
 });
+
+test("evidence maintenance applies exponential backoff and a single half-open circuit probe", async () => {
+  const persistence = new FakePersistence();
+  const originalNow = Date.now;
+  let now = 1_800_000_000_000;
+  Date.now = () => now;
+  try {
+    const lifecycle = new PlanetaryThermalApplicationLifecycle({
+      async openPersistence() { return persistence; },
+      createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+      recoveryEvidenceMaintenance: {
+        intervalMs: 1_000,
+        failureThreshold: 2,
+        maxBackoffMs: 10_000,
+        circuitCooldownMs: 5_000,
+        policy: {
+          maxEntries: 50, maxBytes: 500_000, minRetainedPerScope: 1,
+          olderThanUnixMs: 1, maxDeletesPerRun: 3,
+        },
+      },
+      createRuntime() {
+        return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+      },
+    });
+    const session = await lifecycle.activate({ bodyId: "maintenance-circuit-breaker", activeRegionIds: [] });
+    persistence.retentionFailure = "temporaryStorageFailure";
+    assert.deepEqual(await session.runRecoveryEvidenceMaintenance(), {
+      status: "failed", reason: "temporaryStorageFailure",
+    });
+    let diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+    assert.equal(diagnostics.consecutiveFailures, 1);
+    assert.equal(diagnostics.circuitState, "closed");
+    assert.equal(diagnostics.nextEligibleAtUnixMs, now + 1_000);
+    assert.deepEqual(await session.runRecoveryEvidenceMaintenance(), {
+      status: "skipped", reason: "backoff",
+    });
+
+    now += 1_001;
+    assert.deepEqual(await session.runRecoveryEvidenceMaintenance(), {
+      status: "failed", reason: "temporaryStorageFailure",
+    });
+    diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+    assert.equal(diagnostics.circuitState, "open");
+    assert.equal(diagnostics.circuitOpenUntilUnixMs, now + 5_000);
+    assert.deepEqual(await session.runRecoveryEvidenceMaintenance(), {
+      status: "skipped", reason: "circuit-open",
+    });
+
+    now += 5_001;
+    persistence.retentionFailure = null;
+    persistence.retentionGate = Promise.resolve({
+      examinedEntries: 1, remainingEntries: 1, estimatedBytesBefore: 10, estimatedBytesAfter: 10,
+      deletedEvidenceIds: [], protectedQuarantinedScopes: [], overBudget: false,
+    });
+    const probe = await session.runRecoveryEvidenceMaintenance();
+    assert.equal(probe.status, "completed");
+    diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+    assert.equal(diagnostics.circuitState, "closed");
+    assert.equal(diagnostics.circuitOpenUntilUnixMs, null);
+    assert.equal(diagnostics.nextEligibleAtUnixMs, null);
+    assert.equal(diagnostics.consecutiveFailures, 0);
+    await session.close();
+  } finally {
+    Date.now = originalNow;
+  }
+});

@@ -116,10 +116,13 @@ export class PlanetaryThermalCoordinator {
         if (!committed) throw new Error("authoritativeRevisionChanged");
         return { scopeKey, status: "committed" as const, expectedRevision: revision, snapshot: candidate };
       } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") throw error;
+        // Preserve successful sibling commits in the result even when this job is aborted.
+        // The application session must publish every committed snapshot before a retry.
         return {
           scopeKey, status: "rejected" as const,
-          reason: error instanceof Error ? error.message : String(error),
+          reason: error instanceof DOMException && error.name === "AbortError"
+            ? "aborted"
+            : error instanceof Error ? error.message : String(error),
         };
       }
     }));

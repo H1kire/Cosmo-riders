@@ -25,7 +25,6 @@ Implemented layers:
 
 Responsibilities reserved for later stages:
 - concrete physical event model implementations, calibrated parameter values and their provenance (the registry validates contracts but does not invent or scientifically validate coefficients);
-- host/application wiring that opens the per-planet model configuration store and supplies its restored selections to the thermal runtime on activation;
 - concrete thermal forcing and exchange-proposal generation;
 - complete planetary snapshot and transition validation through WASM;
 - automatic IndexedDB schema migration policy;

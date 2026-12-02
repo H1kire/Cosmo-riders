@@ -85,7 +85,7 @@ test("application lifecycle loads Global at activation and Regional lazily on de
                 { scopeKey: "regional:7", status: "committed", expectedRevision: "0", snapshot: snapshot({ kind: "regional", regionId: 7 }, "10") },
               ],
             },
-          } as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
+          } as unknown as Awaited<ReturnType<ThermalApplicationRuntime["tick"]>>;
         },
         dispose() { runtimeDisposed++; },
       };

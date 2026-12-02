@@ -27,7 +27,7 @@ class MemoryStore implements PlanetaryThermalPersistenceStore {
     return true;
   }
 
-  async load() {
+  async load(_scope?: ThermalScope) {
     return { head: this.head, checkpoint: this.checkpointValue, journal: [...this.journal] };
   }
 

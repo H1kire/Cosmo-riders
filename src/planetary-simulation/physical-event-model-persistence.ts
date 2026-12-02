@@ -207,7 +207,7 @@ export class PlanetaryPhysicalEventModelPersistence {
     Promise<{ readonly ok: true; readonly selections: readonly { readonly modelId: string; readonly version: string }[] }
       | { readonly ok: false; readonly error: PhysicalEventModelConfigurationError; readonly detail?: string }> {
     const loaded = await this.loadAndValidate();
-    if (!loaded.ok) return loaded;
+    if (loaded.ok === false) return loaded;
     const binding = loaded.configuration.scopeBindings.find(item => sameScope(item.scope, scope));
     if (!binding) return { ok: false, error: "scopeMismatch", detail: scopeKey(scope) };
     return { ok: true, selections: binding.selections };

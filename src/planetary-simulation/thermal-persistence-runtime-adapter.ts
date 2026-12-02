@@ -88,7 +88,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     const stored = await this.store.load(scope);
     if (!stored.head || !stored.checkpoint) throw new Error("thermalPersistenceNotInitialized");
     const recovered = recoverThermalPersistence(stored.checkpoint, stored.journal, scope);
-    if (!recovered.ok) throw new Error(`thermalPersistenceRecoveryFailed:${recovered.error}`);
+    if (recovered.ok === false) throw new Error(`thermalPersistenceRecoveryFailed:${recovered.error}`);
     if (!sameScope(stored.head.scope, scope)
         || stored.head.revision !== recovered.head.revision
         || !sameSnapshot(stored.head.snapshot, recovered.head.snapshot)) {

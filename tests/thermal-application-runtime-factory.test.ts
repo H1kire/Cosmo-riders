@@ -33,6 +33,10 @@ test("lifecycle runtime factory executes distinct pinned models for Global and e
   const persistence: PlanetaryThermalPersistence & { initialize: (scope: ThermalScope, snapshot: ThermalReservoirSnapshot) => Promise<boolean>; close: () => void } = {
     async initialize() { return true; },
     close() {},
+    async acquireLease() { return null; },
+    async renewLease() { return null; },
+    async releaseLease() { return false; },
+    async getLeaseStatus() { return { state: "free" as const, lease: null }; },
     async loadRecovered(scope) {
       const value = heads.get(scopeKey(scope));
       assert.ok(value);
@@ -133,7 +137,7 @@ test("runtime factory requires transactional persistence instead of silently omi
   });
 
   assert.throws(
-    () => createRuntime({ initialize: async () => true, loadRecovered: async () => { throw new Error("unused"); }, close() {} }, undefined),
+    () => createRuntime({ initialize: async () => true, loadRecovered: async () => { throw new Error("unused"); }, acquireLease: async () => null, renewLease: async () => null, releaseLease: async () => false, getLeaseStatus: async () => ({ state: "free" as const, lease: null }), close() {} }, undefined),
     /thermalApplicationRuntimeRequiresTransactionalPersistence/,
   );
 });

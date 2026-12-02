@@ -152,7 +152,7 @@ export function createPlanetaryThermalRuntime(options: PlanetaryThermalRuntimeOp
       cursors: recovered.eventCursors,
       budget: model.schedulingBudget,
     });
-    if (!scheduled.ok) throw new Error(`thermalEventScheduleRejected:${scheduled.error}`);
+    if (scheduled.ok === false) throw new Error(`thermalEventScheduleRejected:${scheduled.error}`);
     if (base.events.length > job.integrationBudget.maxEvents) {
       throw new Error("thermalBaseBatchEventBudgetExceeded");
     }
@@ -168,7 +168,7 @@ export function createPlanetaryThermalRuntime(options: PlanetaryThermalRuntimeOp
       maxTransferEvents: Math.max(1, Math.min(model.maxTransferEvents, remainingTransferBudget || 1)),
       resolveEffects: model.resolveEffects,
     });
-    if (!execution.ok) throw new Error(`thermalEventExecutionRejected:${execution.error}`);
+    if (execution.ok === false) throw new Error(`thermalEventExecutionRejected:${execution.error}`);
     const sourceIds = new Set([...(base.sourceEventIds ?? []), ...execution.plan.appliedSourceEventIds]);
     const combinedEvents: readonly ThermalTransferEvent[] = [...base.events, ...execution.plan.batch.events];
     if (combinedEvents.length > job.integrationBudget.maxEvents) {

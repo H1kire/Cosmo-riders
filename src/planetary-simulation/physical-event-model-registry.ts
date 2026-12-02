@@ -274,7 +274,7 @@ export function createPhysicalEventModelProvider(
 ) => ResolvedPhysicalEventModel {
   return (job, opening) => {
     const result = registry.resolveForScope(job.scope, selectionsForScope(job, opening));
-    if (!result.ok) {
+    if (result.ok === false) {
       throw new Error(`physicalEventModelRegistryRejected:${result.error}${result.detail ? `:${result.detail}` : ""}`);
     }
     return result.model;

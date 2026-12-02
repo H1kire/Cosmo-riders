@@ -209,20 +209,20 @@ export class PlanetaryThermalApplicationLifecycle {
         assertActivationLease();
         let restored = await modelConfiguration.loadAndValidate();
         assertActivationLease();
-        if (!restored.ok && restored.error === "invalidConfiguration"
+        if (restored.ok === false && restored.error === "invalidConfiguration"
             && restored.detail === "configurationNotFound") {
           const initialSelections = await modelOptions.initialSelections(input.bodyId);
           assertActivationLease();
           const saved = await modelConfiguration.save(null, initialSelections);
           // A second tab may have initialized the same planet after our first read.
           // On CAS conflict, validate and adopt that durable configuration instead.
-          if (!saved.ok && saved.error !== "revisionConflict") {
+          if (saved.ok === false && saved.error !== "revisionConflict") {
             throw new Error(`physicalEventModelInitialConfigurationRejected:${saved.error}`);
           }
           restored = await modelConfiguration.loadAndValidate();
           assertActivationLease();
         }
-        if (!restored.ok) {
+        if (restored.ok === false) {
           throw new Error(`physicalEventModelConfigurationRejected:${restored.error}${restored.detail ? `:${restored.detail}` : ""}`);
         }
         const ensureScope = async (scope: ThermalScope): Promise<void> => {
@@ -234,7 +234,7 @@ export class PlanetaryThermalApplicationLifecycle {
           }
           const configuration = await modelConfiguration!.loadAndValidate();
           assertActivationLease();
-          if (!configuration.ok) {
+          if (configuration.ok === false) {
             throw new Error(`physicalEventModelConfigurationRejected:${configuration.error}`);
           }
           const defaults = await modelOptions.defaultRegionalSelections(input.bodyId, scope.regionId);
@@ -247,7 +247,7 @@ export class PlanetaryThermalApplicationLifecycle {
             { scope, selections: defaults },
           ]);
           assertActivationLease();
-          if (!saved.ok) throw new Error(`physicalEventModelRegionalBindingRejected:${saved.error}`);
+          if (saved.ok === false) throw new Error(`physicalEventModelRegionalBindingRejected:${saved.error}`);
         };
         ensureModelScope = ensureScope;
         const requiredScopes: ThermalScope[] = [
@@ -260,14 +260,14 @@ export class PlanetaryThermalApplicationLifecycle {
         }
         modelProvider = async (job) => {
           const selected = await modelConfiguration!.selectionsForScope(job.scope);
-          if (!selected.ok) {
+          if (selected.ok === false) {
             throw new Error(`physicalEventModelScopeConfigurationMissing:${selected.detail ?? selected.error}`);
           }
           const resolved = registry.resolveForScope(job.scope, selected.selections.map(selection => ({
             ...selection,
             scope: job.scope,
           })));
-          if (!resolved.ok) {
+          if (resolved.ok === false) {
             throw new Error(`physicalEventModelRegistryRejected:${resolved.error}${resolved.detail ? `:${resolved.detail}` : ""}`);
           }
           return resolved.model;
@@ -637,7 +637,7 @@ export class PlanetaryThermalApplicationSession {
           targetGameMicros: input.targetGameMicros,
           signal: input.signal,
         });
-        if (!result.ok) {
+        if (result.ok === false) {
           status = "blocked";
           reason = result.error;
           break;

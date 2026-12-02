@@ -79,7 +79,7 @@ export class PlanetaryThermalCoordinator {
       input.global, input.regional, input.activeRegionIds,
       input.targetGameMicros, input.previousRegionCursor, this.policy,
     );
-    if (!scheduled.ok) return { ok: false, error: "scheduleRejected", detail: scheduled.error };
+    if (scheduled.ok === false) return { ok: false, error: "scheduleRejected", detail: scheduled.error };
 
     const snapshots = new Map<string, ThermalReservoirSnapshot>();
     for (const snapshot of [input.global, ...input.regional]) {

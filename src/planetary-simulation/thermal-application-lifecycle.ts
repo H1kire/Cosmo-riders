@@ -326,7 +326,7 @@ export class PlanetaryThermalApplicationLifecycle {
               steps: 0,
               elapsedWallClockMs: 0,
               targetGameMicros: input.currentGameMicros,
-              remainingScopes: ["global", ...[...quarantinedRegions.keys()].sort((a, b) => a - b).map(id => `regional:${id}`)],
+              remainingScopes: [...quarantinedRegions.keys()].sort((a, b) => a - b).map(id => `regional:${id}`),
               reason: `thermalRegionalScopesQuarantined:${[...quarantinedRegions.keys()].sort((a, b) => a - b).join(",")}`,
             }
           : await session.catchUp({
@@ -527,12 +527,22 @@ export class PlanetaryThermalApplicationSession {
     try {
       for (const id of input.activeRegionIds) {
         if (!this.regionalSnapshots.has(id)) {
-          const snapshot = await this.loadRegion({ kind: "regional", regionId: id });
-          this.regionalSnapshots.set(id, snapshot);
+          try {
+            const snapshot = await this.loadRegion({ kind: "regional", regionId: id });
+            this.regionalSnapshots.set(id, snapshot);
+          } catch (error) {
+            if (isThermalScopeCorruption(error)) {
+              this.quarantinedRegions.set(id, error instanceof Error ? error.message : String(error));
+              throw new Error(`thermalRegionalScopeQuarantined:${id}`);
+            }
+            throw error;
+          }
         }
       }
       if (controller.signal.aborted) throw new DOMException("Thermal tick aborted.", "AbortError");
       await this.refreshAuthoritativeState(input.activeRegionIds);
+      const newlyQuarantined = input.activeRegionIds.find(id => this.quarantinedRegions.has(id));
+      if (newlyQuarantined !== undefined) throw new Error(`thermalRegionalScopeQuarantined:${newlyQuarantined}`);
       if (controller.signal.aborted) throw new DOMException("Thermal tick aborted.", "AbortError");
       const result = await this.runtime.tick({
         global: this.globalSnapshot,
@@ -600,6 +610,12 @@ export class PlanetaryThermalApplicationSession {
           || !/^(0|[1-9][0-9]*)$/.test(state.revision)
           || !/^(0|[1-9][0-9]*)$/.test(state.lastSequence)
           || !Array.isArray(state.appliedEventIds) || !Array.isArray(state.eventCursors)) {
+        if (scope.kind === "regional") {
+          this.quarantinedRegions.set(scope.regionId, "thermalAuthoritativeRecoveryResultInvalid");
+          this.regionalSnapshots.delete(scope.regionId);
+          this.recoveredScopes.delete(scopeKey(scope));
+          continue;
+        }
         this.scheduleLeaseLoss();
         throw new Error("thermalAuthoritativeRecoveryResultInvalid");
       }
@@ -668,14 +684,29 @@ export class PlanetaryThermalApplicationSession {
         steps: 0,
         elapsedWallClockMs: 0,
         targetGameMicros: input.targetGameMicros,
-        remainingScopes: ["global", ...quarantined.map(id => `regional:${id}`)],
+        remainingScopes: quarantined.map(id => `regional:${id}`),
         reason: `thermalRegionalScopesQuarantined:${quarantined.join(",")}`,
       };
     }
     for (const id of input.activeRegionIds) {
       if (!this.regionalSnapshots.has(id)) {
-        const snapshot = await this.loadRegion({ kind: "regional", regionId: id });
-        this.regionalSnapshots.set(id, snapshot);
+        try {
+          const snapshot = await this.loadRegion({ kind: "regional", regionId: id });
+          this.regionalSnapshots.set(id, snapshot);
+        } catch (error) {
+          if (isThermalScopeCorruption(error)) {
+            this.quarantinedRegions.set(id, error instanceof Error ? error.message : String(error));
+            return {
+              status: "blocked",
+              steps: 0,
+              elapsedWallClockMs: 0,
+              targetGameMicros: input.targetGameMicros,
+              remainingScopes: [`regional:${id}`],
+              reason: `thermalRegionalScopeQuarantined:${id}`,
+            };
+          }
+          throw error;
+        }
       }
     }
     const startedAt = Date.now();

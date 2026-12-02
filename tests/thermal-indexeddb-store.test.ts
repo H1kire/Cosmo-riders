@@ -515,3 +515,61 @@ test("recovery evidence archive rejects malformed persisted records without leak
     reopened.close();
   }
 });
+
+test("prunes only expired evidence while pinning quarantined scopes and bounding each run", { skip: !available }, async () => {
+  const databaseName = `thermal-evidence-retention-${++databaseCounter}`;
+  const regional = { kind: "regional", regionId: 7 } as const;
+  const regionalSnapshot = { scope: regional, accountedAtGameMicros: "0", reservoirs: [] };
+  const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 1000 });
+  const addEvidence = async (evidenceId: string, targetScope: typeof scope | typeof regional, timestamp: number) => {
+    const bundle = await createThermalRecoveryEvidence(targetScope, {
+      head: null, checkpoint: null, journal: [], quarantine: null,
+    }, timestamp);
+    assert.equal(await store.putRecoveryEvidence({
+      evidenceId, scope: targetScope, capturedAtUnixMs: timestamp,
+      digestHex: bundle.integrity.digestHex, bundle,
+    }), true);
+  };
+  try {
+    assert.equal(await store.initialize(scope, snapshot("0")), true);
+    assert.equal(await store.initialize(regional, regionalSnapshot), true);
+    await addEvidence("global-oldest", scope, 10);
+    await addEvidence("global-middle", scope, 20);
+    await addEvidence("global-newest", scope, 30);
+    await addEvidence("regional-old", regional, 10);
+    await addEvidence("regional-new", regional, 20);
+
+    const lease = await store.acquireLease("retention-test", 5000);
+    assert.ok(lease);
+    await store.putQuarantine({
+      schemaVersion: 1, scope: regional, reason: "test:retention-pin", detectedAtUnixMs: 40,
+    }, { ownerId: lease.ownerId, generation: lease.generation });
+
+    const policy = {
+      maxEntries: 3, maxBytes: Number.MAX_SAFE_INTEGER,
+      minRetainedPerScope: 1, olderThanUnixMs: 25, maxDeletesPerRun: 1,
+    };
+    const first = await store.pruneRecoveryEvidence(policy);
+    assert.deepEqual(first.deletedEvidenceIds, ["global-oldest"]);
+    assert.equal(first.remainingEntries, 4);
+    assert.equal(first.overBudget, true);
+    assert.deepEqual(first.protectedQuarantinedScopes, ["regional:7"]);
+
+    const second = await store.pruneRecoveryEvidence(policy);
+    assert.deepEqual(second.deletedEvidenceIds, ["global-middle"]);
+    assert.equal(second.remainingEntries, 3);
+    assert.equal(second.overBudget, false);
+
+    assert.equal(await store.readRecoveryEvidence("global-oldest"), null);
+    assert.equal(await store.readRecoveryEvidence("global-middle"), null);
+    assert.ok(await store.readRecoveryEvidence("global-newest"));
+    assert.ok(await store.readRecoveryEvidence("regional-old"));
+    assert.ok(await store.readRecoveryEvidence("regional-new"));
+    await assert.rejects(() => store.pruneRecoveryEvidence({
+      ...policy, maxDeletesPerRun: 1001,
+    }));
+  } finally {
+    store.close();
+  }
+});
+

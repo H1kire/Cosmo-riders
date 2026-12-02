@@ -139,6 +139,7 @@ test("activation refuses a corrupt Global scope without initializing over stored
 
 test("activation quarantines only corrupt Regional scopes and requires explicit successful retry", async () => {
   const persistence = new FakePersistence();
+  persistence.values.set("regional:5", snapshot({ kind: "regional", regionId: 5 }, "77"));
   persistence.failures.set("regional:5", "thermalPersistenceRecoveryFailed:revisionChainMismatch");
   let runtimeTicks = 0;
   const lifecycle = new PlanetaryThermalApplicationLifecycle({

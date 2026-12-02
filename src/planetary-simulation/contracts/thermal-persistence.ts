@@ -75,6 +75,14 @@ export interface ThermalPersistenceCommit {
   readonly signal?: AbortSignal;
 }
 
+/** Raw IndexedDB records captured for forensic export; storage metadata is intentionally retained. */
+export interface ThermalPersistenceRawEvidence {
+  readonly head: unknown | null;
+  readonly checkpoint: unknown | null;
+  readonly journal: readonly unknown[];
+  readonly quarantine: unknown | null;
+}
+
 /**
  * Backend contract. commit() MUST atomically append the journal entry and
  * advance the authoritative head. checkpoint() MUST atomically publish the
@@ -90,6 +98,8 @@ export interface PlanetaryThermalPersistenceStore {
     readonly journal: readonly ThermalPersistenceJournalEntry[];
   }>;
   commit(input: ThermalPersistenceCommit): Promise<boolean>;
+  /** Optional read-only forensic snapshot. Implementations must preserve stored record fields verbatim. */
+  readEvidence?(scope: ThermalScope): Promise<ThermalPersistenceRawEvidence>;
   checkpoint(input: {
     readonly scope: ThermalScope;
     readonly expectedRevision: string;

@@ -191,6 +191,24 @@ function verifyThermalDatabaseLayout(database: IDBDatabase): void {
   }
 }
 
+export interface ThermalIndexedDbIntegrityReport {
+  readonly valid: boolean;
+  readonly scopesExamined: number;
+  readonly headsExamined: number;
+  readonly checkpointsExamined: number;
+  readonly journalEntriesExamined: number;
+  readonly transactionIdentitiesExamined: number;
+  readonly issues: readonly string[];
+}
+
+function isStoredSnapshot(value: unknown, scope: ThermalScope): boolean {
+  return isPlainRecord(value) && isThermalScope(value.scope)
+    && sameScope(value.scope, scope)
+    && typeof value.accountedAtGameMicros === "string"
+    && isDecimal(value.accountedAtGameMicros)
+    && Array.isArray(value.reservoirs);
+}
+
 /** Host-owned durable checkpoint/journal storage. Never pass this object to a Worker. */
 export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersistenceStore {
   private constructor(
@@ -420,6 +438,166 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         eventCursors: checkpoint.eventCursors ?? [],
       } : null,
       journal: (journal as StoredJournalEntry[]).map(({ scopeKey: _key, ...entry }) => entry),
+    };
+  }
+
+  /**
+   * Audits cross-store persistence invariants without mutating or repairing records.
+   * Callers can quarantine a scope using the returned diagnostics.
+   */
+  async verifyDataIntegrity(): Promise<ThermalIndexedDbIntegrityReport> {
+    const stores = [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS];
+    const transaction = this.database.transaction(stores, "readonly");
+    const done = transactionDone(transaction);
+    const [heads, checkpoints, journal, identities] = await Promise.all([
+      requestValue(transaction.objectStore(HEADS).getAll()) as Promise<StoredHead[]>,
+      requestValue(transaction.objectStore(CHECKPOINTS).getAll()) as Promise<StoredCheckpoint[]>,
+      requestValue(transaction.objectStore(JOURNAL).getAll()) as Promise<StoredJournalEntry[]>,
+      requestValue(transaction.objectStore(TRANSACTIONS).getAll()) as Promise<StoredTransaction[]>,
+    ]);
+    await done;
+
+    const issues: string[] = [];
+    const headByScope = new Map<string, StoredHead>();
+    const checkpointByScope = new Map<string, StoredCheckpoint>();
+    const journalByScope = new Map<string, StoredJournalEntry[]>();
+    const identityById = new Map<string, StoredTransaction>();
+    const scopes = new Set<string>();
+
+    for (const head of heads) {
+      if (!isPlainRecord(head) || !isThermalScope(head.scope)
+          || typeof head.scopeKey !== "string" || head.scopeKey !== scopeKey(head.scope)
+          || !isDecimal(head.revision) || !isDecimal(head.lastSequence)
+          || !isStoredSnapshot(head.snapshot, head.scope)) {
+        issues.push("invalid-head-record");
+        continue;
+      }
+      if (headByScope.has(head.scopeKey)) issues.push(`duplicate-head:${head.scopeKey}`);
+      headByScope.set(head.scopeKey, head);
+      scopes.add(head.scopeKey);
+    }
+
+    for (const checkpoint of checkpoints) {
+      if (!isPlainRecord(checkpoint) || !isThermalScope(checkpoint.scope)
+          || typeof checkpoint.scopeKey !== "string" || checkpoint.scopeKey !== scopeKey(checkpoint.scope)
+          || !isDecimal(checkpoint.revision) || !isDecimal(checkpoint.checkpointSequence)
+          || !Number.isSafeInteger(checkpoint.createdAtUnixMs) || checkpoint.createdAtUnixMs < 0
+          || !isStoredSnapshot(checkpoint.snapshot, checkpoint.scope)
+          || (checkpoint.appliedEventIds !== undefined && (!Array.isArray(checkpoint.appliedEventIds)
+            || checkpoint.appliedEventIds.some(id => typeof id !== "string" || !id.trim())))
+          || (checkpoint.eventCursors !== undefined && !Array.isArray(checkpoint.eventCursors))) {
+        issues.push("invalid-checkpoint-record");
+        continue;
+      }
+      if (checkpointByScope.has(checkpoint.scopeKey)) issues.push(`duplicate-checkpoint:${checkpoint.scopeKey}`);
+      checkpointByScope.set(checkpoint.scopeKey, checkpoint);
+      scopes.add(checkpoint.scopeKey);
+    }
+
+    for (const entry of journal) {
+      if (!isPlainRecord(entry) || !isThermalScope(entry.scope)
+          || typeof entry.scopeKey !== "string" || entry.scopeKey !== scopeKey(entry.scope)
+          || typeof entry.transactionId !== "string" || !entry.transactionId.trim()
+          || !isDecimal(entry.sequence) || !isDecimal(entry.previousRevision)
+          || !isDecimal(entry.nextRevision)
+          || BigInt(entry.nextRevision) !== BigInt(entry.previousRevision) + 1n
+          || !isStoredSnapshot(entry.snapshot, entry.scope)
+          || !isPlainRecord(entry.batch)
+          || typeof entry.batch.intervalStartGameMicros !== "string"
+          || typeof entry.batch.intervalEndGameMicros !== "string"
+          || !isDecimal(entry.batch.intervalStartGameMicros)
+          || !isDecimal(entry.batch.intervalEndGameMicros)
+          || entry.batch.intervalEndGameMicros !== entry.snapshot.accountedAtGameMicros
+          || !Number.isSafeInteger(entry.committedAtUnixMs) || entry.committedAtUnixMs < 0) {
+        issues.push("invalid-journal-record");
+        continue;
+      }
+      const bucket = journalByScope.get(entry.scopeKey) ?? [];
+      bucket.push(entry);
+      journalByScope.set(entry.scopeKey, bucket);
+      scopes.add(entry.scopeKey);
+    }
+
+    for (const identity of identities) {
+      if (!isPlainRecord(identity) || typeof identity.transactionId !== "string"
+          || !identity.transactionId.trim() || typeof identity.scopeKey !== "string"
+          || !isDecimal(identity.sequence)) {
+        issues.push("invalid-transaction-identity");
+        continue;
+      }
+      if (identityById.has(identity.transactionId)) issues.push(`duplicate-transaction-id:${identity.transactionId}`);
+      identityById.set(identity.transactionId, identity);
+    }
+
+    for (const [key, entries] of journalByScope) {
+      entries.sort((a, b) => BigInt(a.sequence) < BigInt(b.sequence) ? -1 : BigInt(a.sequence) > BigInt(b.sequence) ? 1 : 0);
+      const seenSequences = new Set<string>();
+      const seenTransactions = new Set<string>();
+      for (const entry of entries) {
+        if (seenSequences.has(entry.sequence)) issues.push(`duplicate-journal-sequence:${key}:${entry.sequence}`);
+        seenSequences.add(entry.sequence);
+        if (seenTransactions.has(entry.transactionId)) issues.push(`duplicate-journal-transaction:${entry.transactionId}`);
+        seenTransactions.add(entry.transactionId);
+        const identity = identityById.get(entry.transactionId);
+        if (!identity || identity.scopeKey !== key || identity.sequence !== entry.sequence) {
+          issues.push(`journal-identity-mismatch:${entry.transactionId}`);
+        }
+      }
+    }
+
+    for (const key of scopes) {
+      const head = headByScope.get(key);
+      const checkpoint = checkpointByScope.get(key);
+      const entries = journalByScope.get(key) ?? [];
+      if (!head || !checkpoint) {
+        issues.push(`missing-authoritative-pair:${key}`);
+        continue;
+      }
+      if (head.scopeKey !== checkpoint.scopeKey
+          || BigInt(checkpoint.checkpointSequence) > BigInt(head.lastSequence)
+          || BigInt(checkpoint.revision) > BigInt(head.revision)) {
+        issues.push(`checkpoint-head-order-mismatch:${key}`);
+        continue;
+      }
+      if (BigInt(checkpoint.checkpointSequence) === BigInt(head.lastSequence)) {
+        if (checkpoint.revision !== head.revision || !sameSnapshot(checkpoint.snapshot, head.snapshot)
+            || entries.some(entry => BigInt(entry.sequence) <= BigInt(head.lastSequence))) {
+          issues.push(`checkpoint-head-content-mismatch:${key}`);
+        }
+        continue;
+      }
+      let expectedSequence = BigInt(checkpoint.checkpointSequence) + 1n;
+      let expectedRevision = BigInt(checkpoint.revision);
+      let expectedSnapshot: unknown = checkpoint.snapshot;
+      for (const entry of entries.filter(item => BigInt(item.sequence) > BigInt(checkpoint.checkpointSequence))) {
+        if (BigInt(entry.sequence) !== expectedSequence
+            || BigInt(entry.previousRevision) !== expectedRevision
+            || BigInt(entry.nextRevision) !== expectedRevision + 1n) {
+          issues.push(`journal-chain-gap:${key}:${entry.sequence}`);
+          break;
+        }
+        expectedSequence += 1n;
+        expectedRevision += 1n;
+        expectedSnapshot = entry.snapshot;
+      }
+      if (expectedSequence - 1n !== BigInt(head.lastSequence)
+          || expectedRevision !== BigInt(head.revision)
+          || !sameSnapshot(expectedSnapshot, head.snapshot)) {
+        issues.push(`head-journal-chain-mismatch:${key}`);
+      }
+      if (entries.some(entry => BigInt(entry.sequence) <= BigInt(checkpoint.checkpointSequence))) {
+        issues.push(`journal-before-checkpoint:${key}`);
+      }
+    }
+
+    return {
+      valid: issues.length === 0,
+      scopesExamined: scopes.size,
+      headsExamined: heads.length,
+      checkpointsExamined: checkpoints.length,
+      journalEntriesExamined: journal.length,
+      transactionIdentitiesExamined: identities.length,
+      issues,
     };
   }
 

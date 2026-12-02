@@ -31,6 +31,7 @@ class FakePersistence implements ThermalApplicationPersistence {
   quarantines = new Map<number, ThermalQuarantineRecord>();
   retentionCalls = 0;
   retentionGate: Promise<ThermalRecoveryEvidenceRetentionReport> | null = null;
+  retentionFailure: string | null = null;
   private key(scope: ThermalScope): string {
     return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
   }
@@ -84,6 +85,7 @@ class FakePersistence implements ThermalApplicationPersistence {
   }
   async pruneRecoveryEvidence(_policy: ThermalRecoveryEvidenceRetentionPolicy): Promise<ThermalRecoveryEvidenceRetentionReport> {
     this.retentionCalls++;
+    if (this.retentionFailure) throw new Error(this.retentionFailure);
     return this.retentionGate ?? {
       examinedEntries: 0, remainingEntries: 0, estimatedBytesBefore: 0, estimatedBytesAfter: 0,
       deletedEvidenceIds: [], protectedQuarantinedScopes: [], overBudget: false,
@@ -975,4 +977,43 @@ test("idle evidence maintenance is coalesced, excluded from ticks, and awaited d
   await closing;
   assert.equal(persistence.closed, 1);
   assert.equal(session.isClosed, true);
+});
+
+test("evidence maintenance diagnostics retain bounded failure history and reset after success", async () => {
+  const persistence = new FakePersistence();
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    recoveryEvidenceMaintenance: {
+      intervalMs: 60_000,
+      policy: {
+        maxEntries: 50, maxBytes: 500_000, minRetainedPerScope: 1,
+        olderThanUnixMs: 1, maxDeletesPerRun: 3,
+      },
+    },
+    createRuntime() {
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+  const session = await lifecycle.activate({ bodyId: "maintenance-diagnostics", activeRegionIds: [] });
+  persistence.retentionFailure = "indexedDbQuotaExceeded";
+  assert.deepEqual(await session.runRecoveryEvidenceMaintenance(), {
+    status: "failed", reason: "indexedDbQuotaExceeded",
+  });
+  let diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+  assert.equal(diagnostics.totalRuns, 1);
+  assert.equal(diagnostics.failedRuns, 1);
+  assert.equal(diagnostics.consecutiveFailures, 1);
+  assert.equal(diagnostics.history[0]?.result.status, "failed");
+
+  persistence.retentionFailure = null;
+  const success = await session.runRecoveryEvidenceMaintenance();
+  assert.equal(success.status, "completed");
+  diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+  assert.equal(diagnostics.totalRuns, 2);
+  assert.equal(diagnostics.completedRuns, 1);
+  assert.equal(diagnostics.consecutiveFailures, 0);
+  assert.ok(diagnostics.lastSuccessAtUnixMs !== null);
+  assert.equal(diagnostics.history.length, 2);
+  await session.close();
 });

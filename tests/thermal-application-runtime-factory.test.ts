@@ -36,7 +36,7 @@ test("lifecycle runtime factory executes distinct pinned models for Global and e
     async loadRecovered(scope) {
       const value = heads.get(scopeKey(scope));
       assert.ok(value);
-      return { snapshot: value, revision: "0", lastSequence: "0", appliedEventIds: [], eventCursors: [] };
+      return { snapshot: value, revision: "0", lastSequence: "0", replayedEntries: 0, appliedEventIds: [], eventCursors: [] };
     },
     async readRevision(scope) {
       return heads.has(scopeKey(scope)) ? "0" : null;

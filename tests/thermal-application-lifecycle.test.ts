@@ -112,6 +112,31 @@ test("application lifecycle loads Global at activation and Regional lazily on de
   assert.deepEqual(lifecycle.activePlanetIds, []);
 });
 
+test("activation refuses a corrupt Global scope without initializing over stored data", async () => {
+  const persistence = new FakePersistence();
+  const existingGlobal = snapshot({ kind: "global" }, "123");
+  persistence.values.set("global", existingGlobal);
+  persistence.failures.set("global", "thermalPersistenceRecoveryFailed:invalidCheckpoint");
+  let runtimeCreated = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return persistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope, "0")); },
+    createRuntime() {
+      runtimeCreated++;
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+
+  await assert.rejects(
+    () => lifecycle.activate({ bodyId: "global-corruption", activeRegionIds: [2] }),
+    /thermalPersistenceRecoveryFailed:invalidCheckpoint/,
+  );
+  assert.equal(runtimeCreated, 0);
+  assert.equal(persistence.values.get("global")?.accountedAtGameMicros, "123");
+  assert.equal(persistence.values.has("regional:2"), false);
+  assert.equal(persistence.closed, 1);
+});
+
 test("activation quarantines only corrupt Regional scopes and requires explicit successful retry", async () => {
   const persistence = new FakePersistence();
   persistence.failures.set("regional:5", "thermalPersistenceRecoveryFailed:revisionChainMismatch");

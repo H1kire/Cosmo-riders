@@ -149,3 +149,86 @@ test("controlled repair supports Global scope without Regional quarantine metada
     adapter.close();
   }
 });
+
+
+test("post-commit verification independently validates Head, chain, backup, audit and quarantine", { skip: !available }, async () => {
+  const databaseName = `thermal-repair-verify-${++counter}`;
+  const scope = { kind: "regional", regionId: 81 } as const;
+  const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+  const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+    databaseName, createTransactionId: () => `repair-verify-seed-${counter}`, now: () => 9300,
+  });
+  try {
+    await adapter.initialize(scope, snapshot("0"));
+    assert.equal(await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("10"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
+    }), true);
+    const lease = await adapter.acquireLease("repair-verify-quarantine", 5000);
+    assert.ok(lease);
+    await adapter.putQuarantine({
+      schemaVersion: 1, scope, reason: "test:head-mismatch", detectedAtUnixMs: 9200,
+    });
+    await adapter.releaseLease();
+    await corruptHead(databaseName, "regional:81", "99");
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    const preflight = await adapter.prepareRepairPreflight(scope, evidence);
+    assert.equal(preflight.status, "ready");
+    assert.equal(preflight.backup?.integrity.digestHex, evidence.integrity.digestHex);
+    const result = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-verify-executor",
+      leaseTtlMs: 5000, repairId: "repair-verify-81",
+    });
+    assert.equal(result.status, "committed");
+    const verification = await adapter.verifyRepairCommit("repair-verify-81");
+    assert.equal(verification.status, "verified");
+    assert.equal(verification.recoveredRevision, "1");
+    assert.equal(verification.recoveredSequence, "1");
+  } finally {
+    await adapter.releaseLease().catch(() => false);
+    adapter.close();
+  }
+});
+
+test("post-commit verification detects a missing durable backup without mutating the repaired scope", { skip: !available }, async () => {
+  const databaseName = `thermal-repair-verify-missing-backup-${++counter}`;
+  const scope = { kind: "global" } as const;
+  const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+  const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+    databaseName, createTransactionId: () => `repair-verify-global-${counter}`, now: () => 9400,
+  });
+  try {
+    await adapter.initialize(scope, snapshot("0"));
+    assert.equal(await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("20"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "20", events: [] },
+    }), true);
+    await corruptHead(databaseName, "global", "50");
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    const preflight = await adapter.prepareRepairPreflight(scope, evidence);
+    const result = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-verify-global-executor",
+      leaseTtlMs: 5000, repairId: "repair-verify-global",
+    });
+    assert.equal(result.status, "committed");
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["thermalRepairBackups"], "readwrite");
+      tx.objectStore("thermalRepairBackups").delete("repair-verify-global");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    const verification = await adapter.verifyRepairCommit("repair-verify-global");
+    assert.equal(verification.status, "backupMissing");
+    assert.equal((await adapter.loadRecovered(scope)).revision, "1");
+  } finally {
+    await adapter.releaseLease().catch(() => false);
+    adapter.close();
+  }
+});

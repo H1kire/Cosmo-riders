@@ -4,6 +4,7 @@ import {
   PlanetaryThermalApplicationLifecycle,
   type ThermalApplicationPersistence,
   type ThermalApplicationRuntime,
+  type PlanetaryThermalApplicationLifecycleOptions,
 } from "../src/planetary-simulation/thermal-application-lifecycle.ts";
 import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
 import type { RecoveredThermalScope } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";

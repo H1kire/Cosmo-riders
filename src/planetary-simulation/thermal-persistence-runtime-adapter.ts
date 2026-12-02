@@ -1,7 +1,7 @@
 import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
-import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord, ThermalPersistenceRawEvidence, ThermalPersistenceHead, ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry, ThermalRecoveryRepairAuditRecord } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord, ThermalPersistenceRawEvidence, ThermalPersistenceHead, ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry, ThermalRecoveryRepairAuditRecord, ThermalRecoveryEvidenceRetentionPolicy, ThermalRecoveryEvidenceRetentionReport } from "./contracts/thermal-persistence";
 import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
@@ -528,6 +528,16 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
         capturedAtUnixMs: record.capturedAtUnixMs, digestHex: record.digestHex });
     }
     return summaries;
+  }
+
+  /** Applies bounded archive retention without pruning quarantined Regional evidence. */
+  async pruneRecoveryEvidence(
+    policy: ThermalRecoveryEvidenceRetentionPolicy,
+  ): Promise<ThermalRecoveryEvidenceRetentionReport> {
+    if (!this.store.pruneRecoveryEvidence) {
+      throw new Error("thermalPersistenceEvidenceRetentionUnsupported");
+    }
+    return this.store.pruneRecoveryEvidence(policy);
   }
 
   async readRevision(scope: ThermalScope, opening: ThermalReservoirSnapshot): Promise<string | null> {

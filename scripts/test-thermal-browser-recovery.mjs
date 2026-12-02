@@ -919,6 +919,46 @@ async function runEvidenceRetentionPolicyScenario(page) {
 }
 
 
+async function runEvidenceRetentionByteBudgetScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-byte-budget";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const raw = await store.readEvidence(scope);
+    for (const [suffix, timestamp] of [["old", 10], ["middle", 20], ["new", 30]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, raw, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId: "byte-budget-" + suffix, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, raw);
+      if (!accepted) throw new Error("byte budget archive seed rejected");
+    }
+    const report = await store.pruneRecoveryEvidence({
+      maxEntries: 10, maxBytes: 1, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 2,
+    });
+    const ids = (await store.listRecoveryEvidence()).map(record => record.evidenceId).sort();
+    store.close();
+    return { report, ids };
+  `);
+  assert.deepEqual(result.report.deletedEvidenceIds, ["byte-budget-old", "byte-budget-middle"],
+    "byte budget did not prune eligible entries in deterministic oldest-first order");
+  assert.equal(result.report.examinedEntries, 3);
+  assert.equal(result.report.remainingEntries, 1);
+  assert.ok(result.report.estimatedBytesAfter < result.report.estimatedBytesBefore,
+    "byte budget pruning did not reduce the estimated archive size");
+  assert.equal(result.report.overBudget, true,
+    "retention should report over-budget when the protected per-scope minimum alone exceeds the byte budget");
+  assert.deepEqual(result.ids, ["byte-budget-new"],
+    "byte budget pruning did not preserve the newest per-scope evidence");
+  console.log("PASS Chromium evidence retention byte budget, deterministic pruning and protected minimum");
+}
+
+
 async function runEvidenceRetentionConcurrentMutationScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1215,6 +1255,7 @@ try {
   await runEvidenceExportScenario(page);
   await runEvidenceRetentionAbortScenario(page);
   await runEvidenceRetentionPolicyScenario(page);
+  await runEvidenceRetentionByteBudgetScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);

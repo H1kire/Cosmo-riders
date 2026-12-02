@@ -582,18 +582,26 @@ async function runEvidenceExportScenario(page) {
       tx.onerror = () => reject(tx.error ?? new Error("concurrent mutation transaction failed"));
     });
     mutationDb.close();
-    const staleAccepted = await concurrencyStore.putRecoveryEvidence({
-      evidenceId: "stale-snapshot-must-not-archive",
-      scope,
-      capturedAtUnixMs: staleBundle.exportedAtUnixMs,
-      digestHex: staleBundle.integrity.digestHex,
-      bundle: staleBundle,
-    }, capturedRecords);
+    let staleAccepted = true;
+    let staleConflictCode = null;
+    try {
+      staleAccepted = await concurrencyStore.putRecoveryEvidence({
+        evidenceId: "stale-snapshot-must-not-archive",
+        scope,
+        capturedAtUnixMs: staleBundle.exportedAtUnixMs,
+        digestHex: staleBundle.integrity.digestHex,
+        bundle: staleBundle,
+      }, capturedRecords);
+    } catch (error) {
+      staleAccepted = false;
+      staleConflictCode = error?.code ?? null;
+    }
     const staleArchive = await concurrencyStore.readRecoveryEvidence("stale-snapshot-must-not-archive");
     concurrencyStore.close();
 
     const output = {
       staleAccepted,
+      staleConflictCode,
       staleArchivePresent: staleArchive !== null,
       validDigest,
       tamperedAccepted,
@@ -610,6 +618,7 @@ async function runEvidenceExportScenario(page) {
     return output;
   `);
   assert.equal(result.staleAccepted, false, "stale evidence snapshot was archived after a concurrent source mutation");
+  assert.equal(result.staleConflictCode, "evidenceSnapshotConflict", "stale evidence conflict was not classified");
   assert.equal(result.staleArchivePresent, false, "conflicted evidence archive entry was persisted");
   assert.equal(result.validDigest, true, "SHA-256 evidence digest did not verify");
   assert.equal(result.tamperedAccepted, false, "tampered evidence bundle passed SHA-256 verification");

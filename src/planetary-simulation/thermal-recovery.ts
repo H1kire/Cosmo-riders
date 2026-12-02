@@ -165,7 +165,7 @@ export function recoverThermalPersistence(
 
   let revision = checkpoint.revision;
   let sequence = checkpointSequence;
-  let snapshot = checkpoint.snapshot;
+  let snapshot: ThermalReservoirSnapshot = checkpoint.snapshot;
   for (const entry of entries) {
     const nextSequence = decimal(entry.sequence)!;
     if (nextSequence !== sequence + 1n) return { ok: false, error: "journalGap", detail: entry.sequence };

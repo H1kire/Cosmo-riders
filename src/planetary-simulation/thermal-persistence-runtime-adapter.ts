@@ -71,7 +71,7 @@ function createEvidenceDiagnostic(
     selector: Readonly<Record<string, string>>,
     identity: string,
   ) => {
-    const issueCodes = integrity.issues.filter(issue => issue.includes(identity) || issue.includes(key));
+    const issueCodes = integrity.issues.filter(issue => issue.includes(identity) || (identity === key && issue.includes(key)));
     references.push({ store, selector, issueCodes });
   };
   if (records.head !== null) add("thermalHeads", { scopeKey: key }, key);
@@ -538,11 +538,8 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     if (!this.store.readEvidence) throw new Error("thermalPersistenceEvidenceExportUnsupported");
     if (!this.store.putRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
     const records = await this.store.readEvidence(scope);
-    const integrityStore = this.store as PlanetaryThermalPersistenceStore & {
-      verifyDataIntegrity?: () => Promise<ThermalIntegrityScan>;
-    };
-    const integrity = integrityStore.verifyDataIntegrity
-      ? await integrityStore.verifyDataIntegrity()
+    const integrity = this.store.verifyDataIntegrity
+      ? await this.store.verifyDataIntegrity()
       : null;
     const diagnostic = integrity ? createEvidenceDiagnostic(scope, records, integrity) : undefined;
     const bundle = await createThermalRecoveryEvidence(

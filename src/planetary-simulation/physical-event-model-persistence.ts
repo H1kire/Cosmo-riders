@@ -102,6 +102,9 @@ export class PlanetaryPhysicalEventModelPersistence {
         const key = `${selection.modelId}@${selection.version}`;
         const registration = this.registry.getPersistedRegistration(selection.modelId, selection.version);
         if (!registration) return { ok: false, error: "missingModelRegistration", detail: key };
+        if (!registration.descriptor.supportedScopes.includes(binding.scope.kind)) {
+          return { ok: false, error: "scopeMismatch", detail: key };
+        }
         modelsByKey.set(key, {
           modelId: selection.modelId,
           version: selection.version,

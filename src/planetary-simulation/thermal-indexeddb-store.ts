@@ -7,6 +7,8 @@ import type {
   ThermalPersistenceJournalEntry,
   ThermalLeaseRecord,
   ThermalLeaseStatus,
+  ThermalLeaseToken,
+  ThermalQuarantineRecord,
 } from "./contracts/thermal-persistence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
 
@@ -24,6 +26,9 @@ interface StoredTransaction {
   readonly transactionId: string;
   readonly scopeKey: string;
   readonly sequence: string;
+}
+interface StoredQuarantine extends ThermalQuarantineRecord {
+  readonly scopeKey: string;
 }
 interface StoredLease {
   readonly key: "planet";
@@ -61,6 +66,7 @@ const CHECKPOINTS = "thermalCheckpoints";
 const JOURNAL = "thermalJournal";
 const TRANSACTIONS = "thermalTransactions";
 const LEASES = "thermalLeases";
+const QUARANTINES = "thermalQuarantines";
 
 function scopeKey(scope: ThermalScope): string {
   return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
@@ -106,7 +112,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   static async open(options: ThermalIndexedDbOptions = {}): Promise<PlanetaryThermalIndexedDbStore> {
     const factory = options.indexedDBFactory ?? globalThis.indexedDB;
     if (!factory) throw new ThermalIndexedDbError("IndexedDB is unavailable in this environment", "unavailable");
-    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? 2);
+    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? 3);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(HEADS)) db.createObjectStore(HEADS, { keyPath: "scopeKey" });
@@ -119,6 +125,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         db.createObjectStore(TRANSACTIONS, { keyPath: "transactionId" });
       }
       if (!db.objectStoreNames.contains(LEASES)) db.createObjectStore(LEASES, { keyPath: "key" });
+      if (!db.objectStoreNames.contains(QUARANTINES)) db.createObjectStore(QUARANTINES, { keyPath: "scopeKey" });
     };
     let database: IDBDatabase;
     try {
@@ -466,6 +473,106 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       return checkpointed;
     } catch (error) {
       if (stale) return false;
+      throw new ThermalIndexedDbError(String(error), "transactionFailed");
+    }
+  }
+
+
+  async listQuarantines(): Promise<readonly ThermalQuarantineRecord[]> {
+    const transaction = this.database.transaction([QUARANTINES], "readonly");
+    const done = transactionDone(transaction);
+    const stored = await requestValue(transaction.objectStore(QUARANTINES).getAll()) as StoredQuarantine[];
+    await done;
+    const records = stored.map(item => {
+      if (item.schemaVersion !== 1 || item.scope?.kind !== "regional"
+          || !Number.isSafeInteger(item.scope.regionId) || item.scope.regionId < 0
+          || typeof item.reason !== "string" || !item.reason.trim()
+          || !Number.isSafeInteger(item.detectedAtUnixMs) || item.detectedAtUnixMs < 0
+          || item.scopeKey !== scopeKey(item.scope)) {
+        throw new ThermalIndexedDbError("Invalid durable quarantine metadata", "invalidInput");
+      }
+      return {
+        schemaVersion: 1 as const,
+        scope: { kind: "regional" as const, regionId: item.scope.regionId },
+        reason: item.reason,
+        detectedAtUnixMs: item.detectedAtUnixMs,
+      };
+    });
+    return records.sort((a, b) => a.scope.regionId - b.scope.regionId);
+  }
+
+  async putQuarantine(record: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<ThermalQuarantineRecord> {
+    if (record.schemaVersion !== 1 || record.scope.kind !== "regional"
+        || !Number.isSafeInteger(record.scope.regionId) || record.scope.regionId < 0
+        || !record.reason.trim() || record.reason.length > 2048
+        || !Number.isSafeInteger(record.detectedAtUnixMs) || record.detectedAtUnixMs < 0
+        || !token.ownerId.trim() || !isDecimal(token.generation)) {
+      throw new ThermalIndexedDbError("Invalid quarantine metadata", "invalidInput");
+    }
+    const key = scopeKey(record.scope);
+    const transaction = this.database.transaction([QUARANTINES, LEASES], "readwrite");
+    const done = transactionDone(transaction);
+    const leaseRequest = transaction.objectStore(LEASES).get("planet");
+    let written = false;
+    leaseRequest.onsuccess = () => {
+      const lease = leaseRequest.result as StoredLease | undefined;
+      if (!lease || lease.ownerId !== token.ownerId || lease.generation !== token.generation
+          || lease.expiresAtUnixMs <= this.now()) {
+        try { transaction.abort(); } catch { /* already inactive */ }
+        return;
+      }
+      transaction.objectStore(QUARANTINES).put({
+        ...record,
+        scope: { kind: "regional", regionId: record.scope.regionId },
+        scopeKey: key,
+      } satisfies StoredQuarantine);
+      written = true;
+    };
+    try {
+      await done;
+      if (!written) throw new ThermalIndexedDbError("Quarantine write was not accepted", "transactionFailed");
+      return record;
+    } catch (error) {
+      if (error instanceof ThermalIndexedDbError) throw error;
+      throw new ThermalIndexedDbError(String(error), "transactionFailed");
+    }
+  }
+
+  /** Compare-and-delete only the matching metadata revision; checkpoint and journal are never touched. */
+  async clearQuarantine(expected: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<boolean> {
+    if (expected.schemaVersion !== 1 || expected.scope.kind !== "regional"
+        || !Number.isSafeInteger(expected.scope.regionId) || expected.scope.regionId < 0
+        || !token.ownerId.trim() || !isDecimal(token.generation)) {
+      throw new ThermalIndexedDbError("Invalid quarantine clear request", "invalidInput");
+    }
+    const key = scopeKey(expected.scope);
+    const transaction = this.database.transaction([QUARANTINES, LEASES], "readwrite");
+    const done = transactionDone(transaction);
+    const leaseRequest = transaction.objectStore(LEASES).get("planet");
+    let cleared = false;
+    leaseRequest.onsuccess = () => {
+      const lease = leaseRequest.result as StoredLease | undefined;
+      if (!lease || lease.ownerId !== token.ownerId || lease.generation !== token.generation
+          || lease.expiresAtUnixMs <= this.now()) {
+        try { transaction.abort(); } catch { /* already inactive */ }
+        return;
+      }
+      const quarantineStore = transaction.objectStore(QUARANTINES);
+      const recordRequest = quarantineStore.get(key);
+      recordRequest.onsuccess = () => {
+        const current = recordRequest.result as StoredQuarantine | undefined;
+        if (!current || current.schemaVersion !== expected.schemaVersion
+            || current.reason !== expected.reason
+            || current.detectedAtUnixMs !== expected.detectedAtUnixMs
+            || current.scopeKey !== key) return;
+        quarantineStore.delete(key);
+        cleared = true;
+      };
+    };
+    try {
+      await done;
+      return cleared;
+    } catch (error) {
       throw new ThermalIndexedDbError(String(error), "transactionFailed");
     }
   }

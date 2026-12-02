@@ -121,6 +121,7 @@ export class PlanetaryPhysicalEventModelPersistence {
       schemaVersion: 1 as const,
       bodyId: this.bodyId,
       planetSeed: this.registry.getPlanetSeed(),
+      registryBudget: this.registry.getExecutionBudget(),
       models: [...modelsByKey.values()].sort((a, b) => {
         const left = `${a.modelId}@${a.version}`, right = `${b.modelId}@${b.version}`;
         return left < right ? -1 : left > right ? 1 : 0;
@@ -161,6 +162,7 @@ export class PlanetaryPhysicalEventModelPersistence {
     if (configuration.bodyId !== this.bodyId
         || !/^(0|[1-9][0-9]*)$/.test(configuration.planetSeed)
         || configuration.planetSeed !== this.registry.getPlanetSeed()
+        || !sameValue(configuration.registryBudget, this.registry.getExecutionBudget())
         || !/^(0|[1-9][0-9]*)$/.test(configuration.revision)
         || !Number.isSafeInteger(configuration.updatedAtUnixMs) || configuration.updatedAtUnixMs < 0) {
       return { ok: false, error: "invalidConfiguration" };

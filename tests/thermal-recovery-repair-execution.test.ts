@@ -349,3 +349,70 @@ test("controlled repair retry is idempotent and rejects repairId reuse for anoth
     adapter.close();
   }
 });
+
+test("concurrent identical repair requests commit once and converge through idempotent retry", { skip: !available }, async () => {
+  const databaseName = `thermal-controlled-repair-concurrent-${++counter}`;
+  const scope = { kind: "regional", regionId: 103 } as const;
+  const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+  const options = {
+    databaseName,
+    createTransactionId: () => `repair-concurrent-seed-${counter}`,
+    now: () => 9700,
+  };
+  const firstAdapter = await PlanetaryThermalPersistenceRuntimeAdapter.open(options);
+  const secondAdapter = await PlanetaryThermalPersistenceRuntimeAdapter.open(options);
+  try {
+    assert.equal(await firstAdapter.initialize(scope, snapshot("0")), true);
+    assert.equal(await firstAdapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("60"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "60", events: [] },
+    }), true);
+    const quarantineLease = await firstAdapter.acquireLease("repair-concurrent-quarantine", 5000);
+    assert.ok(quarantineLease);
+    await firstAdapter.putQuarantine({
+      schemaVersion: 1, scope, reason: "test:concurrent-repair", detectedAtUnixMs: 9600,
+    });
+    assert.equal(await firstAdapter.releaseLease(), true);
+    await corruptHead(databaseName, "regional:103", "99");
+
+    const evidence = await firstAdapter.exportRecoveryEvidence(scope);
+    const preflight = await firstAdapter.prepareRepairPreflight(scope, evidence);
+    assert.equal(preflight.status, "ready");
+    const repairId = "repair-concurrent-103";
+    const [left, right] = await Promise.all([
+      firstAdapter.executeControlledRepair({
+        scope, evidence, preflight, ownerId: "repair-concurrent-left",
+        leaseTtlMs: 5000, repairId,
+      }),
+      secondAdapter.executeControlledRepair({
+        scope, evidence, preflight, ownerId: "repair-concurrent-right",
+        leaseTtlMs: 5000, repairId,
+      }),
+    ]);
+
+    const results = [left, right];
+    assert.equal(results.filter(result => result.status === "committed").length, 1);
+    assert.ok(results.every(result =>
+      result.status === "committed" || result.status === "alreadyCommitted" || result.status === "leaseUnavailable"
+    ));
+    const loserAdapter = left.status === "committed" ? secondAdapter : firstAdapter;
+    const loser = left.status === "committed" ? right : left;
+    if (loser.status !== "alreadyCommitted") {
+      const retry = await loserAdapter.executeControlledRepair({
+        scope, evidence, preflight,
+        ownerId: "repair-concurrent-retry", leaseTtlMs: 5000, repairId,
+      });
+      assert.equal(retry.status, "alreadyCommitted");
+    }
+
+    const audits = (await firstAdapter.listRepairAudits(scope)).filter(item => item.repairId === repairId);
+    assert.equal(audits.length, 1);
+    assert.equal((await firstAdapter.loadRecovered(scope)).revision, "1");
+    assert.equal((await firstAdapter.verifyRepairCommit(repairId)).status, "verified");
+  } finally {
+    await firstAdapter.releaseLease().catch(() => false);
+    await secondAdapter.releaseLease().catch(() => false);
+    firstAdapter.close();
+    secondAdapter.close();
+  }
+});

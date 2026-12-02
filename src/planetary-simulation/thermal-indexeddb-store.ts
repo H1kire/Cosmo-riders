@@ -142,6 +142,55 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
+const REQUIRED_STORE_LAYOUT: ReadonlyArray<{
+  readonly name: string;
+  readonly keyPath: string | readonly string[];
+  readonly indexes?: ReadonlyArray<{ readonly name: string; readonly keyPath: string; readonly unique: boolean }>;
+}> = [
+  { name: HEADS, keyPath: "scopeKey" },
+  { name: CHECKPOINTS, keyPath: "scopeKey" },
+  { name: JOURNAL, keyPath: ["scopeKey", "sequence"], indexes: [{ name: "byScope", keyPath: "scopeKey", unique: false }] },
+  { name: TRANSACTIONS, keyPath: "transactionId" },
+  { name: LEASES, keyPath: "key" },
+  { name: QUARANTINES, keyPath: "scopeKey" },
+  { name: REPAIR_AUDITS, keyPath: "repairId" },
+  { name: REPAIR_BACKUPS, keyPath: "repairId" },
+  { name: RECOVERY_EVIDENCE, keyPath: "evidenceId", indexes: [{ name: "byScope", keyPath: "scopeKey", unique: false }] },
+  { name: SCHEMA_METADATA, keyPath: "key" },
+];
+
+function sameKeyPath(actual: string | string[] | null, expected: string | readonly string[]): boolean {
+  return JSON.stringify(actual) === JSON.stringify(expected);
+}
+
+/** Verify the physical IndexedDB layout after an upgrade or a normal reopen. */
+function verifyThermalDatabaseLayout(database: IDBDatabase): void {
+  for (const required of REQUIRED_STORE_LAYOUT) {
+    if (!database.objectStoreNames.contains(required.name)) {
+      throw new ThermalIndexedDbError(`Thermal database is missing object store: ${required.name}`, "incompatibleSchema");
+    }
+  }
+  const transaction = database.transaction(REQUIRED_STORE_LAYOUT.map(store => store.name), "readonly");
+  for (const required of REQUIRED_STORE_LAYOUT) {
+    const store = transaction.objectStore(required.name);
+    if (!sameKeyPath(store.keyPath, required.keyPath)) {
+      transaction.abort();
+      throw new ThermalIndexedDbError(`Thermal object store has an incompatible key path: ${required.name}`, "incompatibleSchema");
+    }
+    for (const index of required.indexes ?? []) {
+      if (!store.indexNames.contains(index.name)) {
+        transaction.abort();
+        throw new ThermalIndexedDbError(`Thermal object store is missing index: ${required.name}.${index.name}`, "incompatibleSchema");
+      }
+      const actual = store.index(index.name);
+      if (!sameKeyPath(actual.keyPath, index.keyPath) || actual.unique !== index.unique) {
+        transaction.abort();
+        throw new ThermalIndexedDbError(`Thermal object store index is incompatible: ${required.name}.${index.name}`, "incompatibleSchema");
+      }
+    }
+  }
+}
+
 /** Host-owned durable checkpoint/journal storage. Never pass this object to a Worker. */
 export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersistenceStore {
   private constructor(
@@ -168,9 +217,11 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       const db = request.result;
       if (!db.objectStoreNames.contains(HEADS)) db.createObjectStore(HEADS, { keyPath: "scopeKey" });
       if (!db.objectStoreNames.contains(CHECKPOINTS)) db.createObjectStore(CHECKPOINTS, { keyPath: "scopeKey" });
-      if (!db.objectStoreNames.contains(JOURNAL)) {
-        const store = db.createObjectStore(JOURNAL, { keyPath: ["scopeKey", "sequence"] });
-        store.createIndex("byScope", "scopeKey", { unique: false });
+      const journalStore = db.objectStoreNames.contains(JOURNAL)
+        ? request.transaction!.objectStore(JOURNAL)
+        : db.createObjectStore(JOURNAL, { keyPath: ["scopeKey", "sequence"] });
+      if (!journalStore.indexNames.contains("byScope")) {
+        journalStore.createIndex("byScope", "scopeKey", { unique: false });
       }
       if (!db.objectStoreNames.contains(TRANSACTIONS)) {
         db.createObjectStore(TRANSACTIONS, { keyPath: "transactionId" });
@@ -179,9 +230,11 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       if (!db.objectStoreNames.contains(QUARANTINES)) db.createObjectStore(QUARANTINES, { keyPath: "scopeKey" });
       if (!db.objectStoreNames.contains(REPAIR_AUDITS)) db.createObjectStore(REPAIR_AUDITS, { keyPath: "repairId" });
       if (!db.objectStoreNames.contains(REPAIR_BACKUPS)) db.createObjectStore(REPAIR_BACKUPS, { keyPath: "repairId" });
-      if (!db.objectStoreNames.contains(RECOVERY_EVIDENCE)) {
-        const evidence = db.createObjectStore(RECOVERY_EVIDENCE, { keyPath: "evidenceId" });
-        evidence.createIndex("byScope", "scopeKey", { unique: false });
+      const evidenceStore = db.objectStoreNames.contains(RECOVERY_EVIDENCE)
+        ? request.transaction!.objectStore(RECOVERY_EVIDENCE)
+        : db.createObjectStore(RECOVERY_EVIDENCE, { keyPath: "evidenceId" });
+      if (!evidenceStore.indexNames.contains("byScope")) {
+        evidenceStore.createIndex("byScope", "scopeKey", { unique: false });
       }
       if (!db.objectStoreNames.contains(SCHEMA_METADATA)) {
         db.createObjectStore(SCHEMA_METADATA, { keyPath: "key" });
@@ -219,6 +272,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
           || !database.objectStoreNames.contains(SCHEMA_METADATA)) {
         throw new ThermalIndexedDbError("Thermal database layout is incompatible with this runtime", "incompatibleSchema");
       }
+      verifyThermalDatabaseLayout(database);
       const metadataTransaction = database.transaction([SCHEMA_METADATA], "readonly");
       const metadataDone = transactionDone(metadataTransaction);
       const metadata = await requestValue(metadataTransaction.objectStore(SCHEMA_METADATA).get("current")) as unknown;

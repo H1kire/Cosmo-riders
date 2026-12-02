@@ -300,6 +300,84 @@ test("IndexedDB v5 to current schema migration preserves records and writes the 
   }
 });
 
+test("IndexedDB migration ledger is validated on reopen and is not rewritten without a version change", { skip: !available }, async () => {
+  const databaseName = `thermal-ledger-reopen-${++databaseCounter}`;
+  const first = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 12000 });
+  first.close();
+  const raw = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const read = raw.transaction(["thermalSchemaMetadata"], "readonly");
+  const before = await new Promise<any>((resolve, reject) => {
+    const request = read.objectStore("thermalSchemaMetadata").get("current");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  raw.close();
+
+  const reopened = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 99000 });
+  reopened.close();
+  const verify = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(databaseName);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const check = verify.transaction(["thermalSchemaMetadata"], "readonly");
+  const after = await new Promise<any>((resolve, reject) => {
+    const request = check.objectStore("thermalSchemaMetadata").get("current");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  verify.close();
+  assert.deepEqual(after, before);
+  assert.equal(after.upgradedAtUnixMs, 12000);
+});
+
+test("IndexedDB refuses a corrupt migration ledger and unsupported future schema", { skip: !available }, async () => {
+  const corruptName = `thermal-ledger-corrupt-${++databaseCounter}`;
+  const initial = await PlanetaryThermalIndexedDbStore.open({ databaseName: corruptName });
+  initial.close();
+  const raw = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(corruptName);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const tx = raw.transaction(["thermalSchemaMetadata"], "readwrite");
+  tx.objectStore("thermalSchemaMetadata").put({
+    key: "current", schemaVersion: THERMAL_INDEXEDDB_SCHEMA_VERSION - 1,
+    upgradedAtUnixMs: 1, previousVersion: 5,
+  });
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(tx.error);
+  });
+  raw.close();
+  await assert.rejects(
+    () => PlanetaryThermalIndexedDbStore.open({ databaseName: corruptName }),
+    error => error instanceof Error && "code" in error && error.code === "incompatibleSchema",
+  );
+
+  const futureName = `thermal-ledger-future-${++databaseCounter}`;
+  const future = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(futureName, THERMAL_INDEXEDDB_SCHEMA_VERSION + 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("futureLayout");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  future.close();
+  await assert.rejects(
+    () => PlanetaryThermalIndexedDbStore.open({ databaseName: futureName }),
+    error => error instanceof Error && "code" in error && error.code === "incompatibleSchema",
+  );
+  await assert.rejects(
+    () => PlanetaryThermalIndexedDbStore.open({ databaseName: `thermal-ledger-option-${++databaseCounter}`, databaseVersion: 6 }),
+    error => error instanceof Error && "code" in error && error.code === "invalidInput",
+  );
+});
+
 test("IndexedDB archive rejects a bundle whose payload was changed after sealing", { skip: !available }, async () => {
   const store = await createStore();
   try {

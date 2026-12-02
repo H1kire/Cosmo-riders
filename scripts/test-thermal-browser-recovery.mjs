@@ -357,6 +357,38 @@ async function runBrowserIntegrityScenario(page) {
     catch (error) { checkpointRejected = true; checkpointError = String(error); }
     checkpointVerify.close();
 
+    const legacyDbName = dbName + ":schema-v2-upgrade";
+    const legacyOpen = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(legacyDbName, 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        db.createObjectStore("thermalHeads", { keyPath: "scopeKey" });
+        db.createObjectStore("thermalCheckpoints", { keyPath: "scopeKey" });
+        const journal = db.createObjectStore("thermalJournal", { keyPath: ["scopeKey", "sequence"] });
+        journal.createIndex("byScope", "scopeKey", { unique: false });
+        db.createObjectStore("thermalTransactions", { keyPath: "transactionId" });
+        db.createObjectStore("thermalLeases", { keyPath: "key" });
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = legacyOpen.transaction(["thermalHeads", "thermalCheckpoints"], "readwrite");
+      const legacySnapshot = makeSnapshot(globalScope, "3");
+      tx.objectStore("thermalHeads").put({ scope: globalScope, scopeKey: "global", revision: "0", snapshot: legacySnapshot, lastSequence: "0" });
+      tx.objectStore("thermalCheckpoints").put({ scope: globalScope, scopeKey: "global", revision: "0", snapshot: legacySnapshot, checkpointSequence: "0", createdAtUnixMs: 1, appliedEventIds: [], eventCursors: [] });
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error ?? new Error("legacy schema seed aborted"));
+      tx.onerror = () => reject(tx.error ?? new Error("legacy schema seed failed"));
+    });
+    legacyOpen.close();
+    const upgradedDb = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: legacyDbName,
+      createTransactionId: () => "schema-upgrade-" + crypto.randomUUID(),
+    });
+    const upgradedLegacyState = await upgradedDb.loadRecovered(globalScope);
+    const upgradedQuarantines = await upgradedDb.listQuarantines();
+    upgradedDb.close();
     const quarantineDbName = dbName + ":quarantine-registry";
     const quarantineScope = { kind: "regional", regionId: 31 };
     const quarantineDb = await PlanetaryThermalPersistenceRuntimeAdapter.open({
@@ -402,6 +434,9 @@ async function runBrowserIntegrityScenario(page) {
       regionalRevision,
       checkpointRejected,
       checkpointError,
+      upgradedLegacyRevision: upgradedLegacyState.revision,
+      upgradedLegacyTime: upgradedLegacyState.snapshot.accountedAtGameMicros,
+      upgradedQuarantines,
       persistedQuarantines,
       staleClearAccepted,
       stillQuarantined,
@@ -422,6 +457,9 @@ async function runBrowserIntegrityScenario(page) {
   assert.equal(result.regionalRevision, null, "readRevision exposed a partially recovered Regional state");
   assert.equal(result.checkpointRejected, true, "corrupt checkpoint was accepted");
   assert.match(result.checkpointError, /invalidCheckpoint/);
+  assert.equal(result.upgradedLegacyRevision, "0", "v2 to v3 migration changed existing authoritative revision");
+  assert.equal(result.upgradedLegacyTime, "3", "v2 to v3 migration changed existing authoritative snapshot");
+  assert.equal(result.upgradedQuarantines.length, 0, "v2 to v3 migration did not initialize the new quarantine registry");
   assert.equal(result.persistedQuarantines.length, 1, "quarantine metadata did not survive adapter restart");
   assert.equal(result.persistedQuarantines[0].scope.regionId, 31);
   assert.equal(result.staleClearAccepted, false, "stale quarantine metadata cleared a newer record");

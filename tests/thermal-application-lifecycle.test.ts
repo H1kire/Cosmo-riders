@@ -1007,6 +1007,10 @@ test("evidence maintenance diagnostics retain bounded failure history and reset 
   assert.equal(diagnostics.history[0]?.result.status, "failed");
 
   persistence.retentionFailure = null;
+  persistence.retentionGate = Promise.resolve({
+    examinedEntries: 1, remainingEntries: 1, estimatedBytesBefore: 12, estimatedBytesAfter: 12,
+    deletedEvidenceIds: ["kept-evidence"], protectedQuarantinedScopes: ["regional:4"], overBudget: false,
+  });
   const success = await session.runRecoveryEvidenceMaintenance();
   assert.equal(success.status, "completed");
   diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
@@ -1015,5 +1019,11 @@ test("evidence maintenance diagnostics retain bounded failure history and reset 
   assert.equal(diagnostics.consecutiveFailures, 0);
   assert.ok(diagnostics.lastSuccessAtUnixMs !== null);
   assert.equal(diagnostics.history.length, 2);
+  const exposed = diagnostics.history[1]?.result;
+  if (exposed?.status === "completed") exposed.report.deletedEvidenceIds.splice(0, 1);
+  const freshDiagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+  const retained = freshDiagnostics.history[1]?.result;
+  assert.equal(retained?.status, "completed");
+  if (retained?.status === "completed") assert.deepEqual(retained.report.deletedEvidenceIds, ["kept-evidence"]);
   await session.close();
 });

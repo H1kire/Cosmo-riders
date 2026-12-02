@@ -79,3 +79,107 @@ test("adapter inspection reads persisted records and never invokes mutation meth
   assert.equal(loads, 1);
   assert.equal(writes, 0);
 });
+
+test("corruption matrix classifies checkpoint and journal failures without mutating source records", () => {
+  const validEntry: ThermalPersistenceJournalEntry = {
+    transactionId: "matrix-tx-1", sequence: "1", scope,
+    previousRevision: "0", nextRevision: "1",
+    batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
+    snapshot: { ...snapshot, accountedAtGameMicros: "10" },
+    committedAtUnixMs: 110,
+  };
+  const duplicateTransaction = { ...validEntry, sequence: "2" };
+  const duplicateSequence = { ...validEntry, transactionId: "matrix-tx-2" };
+  const matrix: readonly {
+    name: string;
+    checkpoint: ThermalPersistenceCheckpoint | null;
+    journal: readonly ThermalPersistenceJournalEntry[];
+    expectedStatus: "missingCheckpoint" | "corruptCheckpoint" | "corruptJournal";
+    expectedCode: string;
+  }[] = [
+    {
+      name: "missing checkpoint", checkpoint: null, journal: [],
+      expectedStatus: "missingCheckpoint", expectedCode: "missingCheckpoint",
+    },
+    {
+      name: "invalid checkpoint sequence", checkpoint: { ...checkpoint, checkpointSequence: "NaN" }, journal: [],
+      expectedStatus: "corruptCheckpoint", expectedCode: "invalidCheckpoint",
+    },
+    {
+      name: "invalid checkpoint revision", checkpoint: { ...checkpoint, revision: "-1" }, journal: [],
+      expectedStatus: "corruptCheckpoint", expectedCode: "invalidCheckpoint",
+    },
+    {
+      name: "checkpoint scope mismatch", checkpoint: {
+        ...checkpoint, scope: { kind: "regional", regionId: 7 },
+      } as unknown as ThermalPersistenceCheckpoint, journal: [],
+      expectedStatus: "corruptCheckpoint", expectedCode: "invalidCheckpoint",
+    },
+    {
+      name: "checkpoint timestamp invalid", checkpoint: { ...checkpoint, createdAtUnixMs: Number.NaN }, journal: [],
+      expectedStatus: "corruptCheckpoint", expectedCode: "invalidCheckpoint",
+    },
+    {
+      name: "journal sequence malformed", checkpoint, journal: [{ ...validEntry, sequence: "x" }],
+      expectedStatus: "corruptJournal", expectedCode: "invalidJournalEntry",
+    },
+    {
+      name: "journal sequence duplicated", checkpoint, journal: [validEntry, duplicateSequence],
+      expectedStatus: "corruptJournal", expectedCode: "duplicateSequence",
+    },
+    {
+      name: "journal transaction duplicated", checkpoint, journal: [
+        validEntry,
+        { ...duplicateTransaction, snapshot: { ...snapshot, accountedAtGameMicros: "20" },
+          batch: { intervalStartGameMicros: "10", intervalEndGameMicros: "20", events: [] },
+          previousRevision: "1", nextRevision: "2" },
+      ],
+      expectedStatus: "corruptJournal", expectedCode: "duplicateTransaction",
+    },
+    {
+      name: "journal sequence gap", checkpoint, journal: [{ ...validEntry, sequence: "2" }],
+      expectedStatus: "corruptJournal", expectedCode: "journalGap",
+    },
+    {
+      name: "journal revision chain mismatch", checkpoint, journal: [{ ...validEntry, previousRevision: "9" }],
+      expectedStatus: "corruptJournal", expectedCode: "revisionChainMismatch",
+    },
+    {
+      name: "journal snapshot time mismatch", checkpoint, journal: [{
+        ...validEntry, batch: { ...validEntry.batch, intervalStartGameMicros: "1" },
+      }],
+      expectedStatus: "corruptJournal", expectedCode: "snapshotTimeMismatch",
+    },
+    {
+      name: "journal time regression", checkpoint, journal: [{
+        ...validEntry, batch: { ...validEntry.batch, intervalEndGameMicros: "0" },
+        snapshot: { ...snapshot, accountedAtGameMicros: "0" },
+      }],
+      expectedStatus: "corruptJournal", expectedCode: "snapshotTimeRegression",
+    },
+    {
+      name: "journal scope mismatch", checkpoint, journal: [{
+        ...validEntry, scope: { kind: "regional", regionId: 7 },
+      } as unknown as ThermalPersistenceJournalEntry],
+      expectedStatus: "corruptJournal", expectedCode: "scopeMismatch",
+    },
+    {
+      name: "journal commit timestamp invalid", checkpoint, journal: [{ ...validEntry, committedAtUnixMs: -1 }],
+      expectedStatus: "corruptJournal", expectedCode: "invalidJournalEntry",
+    },
+  ];
+
+  for (const item of matrix) {
+    const input = {
+      head,
+      checkpoint: item.checkpoint,
+      journal: item.journal,
+    };
+    const before = JSON.stringify(input);
+    const report = inspectThermalRecovery(scope, input, 300);
+    assert.equal(report.status, item.expectedStatus, item.name);
+    assert.equal(report.failure?.code, item.expectedCode, item.name);
+    assert.equal(report.recoveredHead, null, item.name);
+    assert.equal(JSON.stringify(input), before, `read-only inspection mutated records: ${item.name}`);
+  }
+});

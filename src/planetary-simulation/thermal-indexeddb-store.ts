@@ -921,6 +921,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     for (const value of stored) {
       if (!isStoredRecoveryEvidenceRecord(value)) {
         await abortRetention("Corrupt recovery evidence retention metadata", "invalidInput");
+        continue;
       }
       const prior = verifiedById.get(value.evidenceId);
       if (!prior || prior.digestHex !== value.digestHex
@@ -934,10 +935,12 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     }
 
     const quarantinedScopes = new Set<string>();
-    for (const value of quarantineValue) {
+    const quarantines = quarantineValue as unknown[];
+    for (const value of quarantines) {
       if (!isPlainRecord(value) || !isThermalScope(value.scope)
           || value.scope.kind !== "regional" || value.scopeKey !== scopeKey(value.scope)) {
         await abortRetention("Corrupt quarantine registry during evidence retention", "invalidInput");
+        continue;
       }
       quarantinedScopes.add(value.scopeKey);
     }

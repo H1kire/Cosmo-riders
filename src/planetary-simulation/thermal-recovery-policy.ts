@@ -37,6 +37,17 @@ export function decideThermalRecoveryPolicy(input: {
   const scope = report.scope;
 
   if (existingQuarantine !== null) {
+    const matchesScope = scope.kind === "regional"
+      && existingQuarantine.scope.kind === "regional"
+      && existingQuarantine.scope.regionId === scope.regionId;
+    if (!matchesScope) {
+      return {
+        action: "block",
+        reason: "global-recovery-corruption",
+        scope,
+        evidenceRequired: true,
+      };
+    }
     return {
       action: "remain-quarantined",
       reason: "scope-already-quarantined",

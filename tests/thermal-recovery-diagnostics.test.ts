@@ -120,7 +120,23 @@ test("corruption matrix classifies checkpoint and journal failures without mutat
       expectedStatus: "corruptCheckpoint", expectedCode: "invalidCheckpoint",
     },
     {
+      name: "checkpoint snapshot missing", checkpoint: {
+        ...checkpoint, snapshot: null,
+      } as unknown as ThermalPersistenceCheckpoint, journal: [],
+      expectedStatus: "corruptCheckpoint", expectedCode: "invalidCheckpoint",
+    },
+    {
       name: "journal sequence malformed", checkpoint, journal: [{ ...validEntry, sequence: "x" }],
+      expectedStatus: "corruptJournal", expectedCode: "invalidJournalEntry",
+    },
+    {
+      name: "journal row null", checkpoint, journal: [null as unknown as ThermalPersistenceJournalEntry],
+      expectedStatus: "corruptJournal", expectedCode: "invalidJournalEntry",
+    },
+    {
+      name: "journal batch missing", checkpoint, journal: [{
+        ...validEntry, batch: null,
+      } as unknown as ThermalPersistenceJournalEntry],
       expectedStatus: "corruptJournal", expectedCode: "invalidJournalEntry",
     },
     {

@@ -996,36 +996,47 @@ test("evidence maintenance diagnostics retain bounded failure history and reset 
     },
   });
   const session = await lifecycle.activate({ bodyId: "maintenance-diagnostics", activeRegionIds: [] });
-  persistence.retentionFailure = "indexedDbQuotaExceeded";
-  assert.deepEqual(await session.runRecoveryEvidenceMaintenance(), {
-    status: "failed", reason: "indexedDbQuotaExceeded",
-  });
-  let diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
-  assert.equal(diagnostics.totalRuns, 1);
-  assert.equal(diagnostics.failedRuns, 1);
-  assert.equal(diagnostics.consecutiveFailures, 1);
-  assert.equal(diagnostics.history[0]?.result.status, "failed");
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
+  try {
+    persistence.retentionFailure = "indexedDbQuotaExceeded";
+    assert.deepEqual(await session.runRecoveryEvidenceMaintenance(), {
+      status: "failed", reason: "indexedDbQuotaExceeded",
+    });
+    let diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+    assert.equal(diagnostics.totalRuns, 1);
+    assert.equal(diagnostics.failedRuns, 1);
+    assert.equal(diagnostics.consecutiveFailures, 1);
+    assert.equal(diagnostics.history[0]?.result.status, "failed");
+    assert.equal(diagnostics.nextEligibleAtUnixMs, now + 60_000);
 
-  persistence.retentionFailure = null;
-  persistence.retentionGate = Promise.resolve({
-    examinedEntries: 1, remainingEntries: 1, estimatedBytesBefore: 12, estimatedBytesAfter: 12,
-    deletedEvidenceIds: ["kept-evidence"], protectedQuarantinedScopes: ["regional:4"], overBudget: false,
-  });
-  const success = await session.runRecoveryEvidenceMaintenance();
-  assert.equal(success.status, "completed");
-  diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
-  assert.equal(diagnostics.totalRuns, 2);
-  assert.equal(diagnostics.completedRuns, 1);
-  assert.equal(diagnostics.consecutiveFailures, 0);
-  assert.ok(diagnostics.lastSuccessAtUnixMs !== null);
-  assert.equal(diagnostics.history.length, 2);
-  const exposed = diagnostics.history[1]?.result;
-  if (exposed?.status === "completed") (exposed.report.deletedEvidenceIds as string[]).splice(0, 1);
-  const freshDiagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
-  const retained = freshDiagnostics.history[1]?.result;
-  assert.equal(retained?.status, "completed");
-  if (retained?.status === "completed") assert.deepEqual(retained.report.deletedEvidenceIds, ["kept-evidence"]);
-  await session.close();
+    // A successful retry must respect the configured backoff window.
+    now += 60_001;
+    persistence.retentionFailure = null;
+    persistence.retentionGate = Promise.resolve({
+      examinedEntries: 1, remainingEntries: 1, estimatedBytesBefore: 12, estimatedBytesAfter: 12,
+      deletedEvidenceIds: ["kept-evidence"], protectedQuarantinedScopes: ["regional:4"], overBudget: false,
+    });
+    const success = await session.runRecoveryEvidenceMaintenance();
+    assert.equal(success.status, "completed");
+    diagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+    assert.equal(diagnostics.totalRuns, 2);
+    assert.equal(diagnostics.completedRuns, 1);
+    assert.equal(diagnostics.consecutiveFailures, 0);
+    assert.equal(diagnostics.nextEligibleAtUnixMs, null);
+    assert.ok(diagnostics.lastSuccessAtUnixMs !== null);
+    assert.equal(diagnostics.history.length, 2);
+    const exposed = diagnostics.history[1]?.result;
+    if (exposed?.status === "completed") (exposed.report.deletedEvidenceIds as string[]).splice(0, 1);
+    const freshDiagnostics = session.recoveryEvidenceMaintenanceDiagnostics;
+    const retained = freshDiagnostics.history[1]?.result;
+    assert.equal(retained?.status, "completed");
+    if (retained?.status === "completed") assert.deepEqual(retained.report.deletedEvidenceIds, ["kept-evidence"]);
+  } finally {
+    Date.now = originalNow;
+    await session.close();
+  }
 });
 
 test("evidence maintenance applies exponential backoff and a single half-open circuit probe", async () => {

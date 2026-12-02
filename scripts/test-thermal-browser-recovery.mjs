@@ -517,7 +517,9 @@ async function runEvidenceExportScenario(page) {
         Promise.all(requests.map(request => new Promise((res, rej) => {
           request.onsuccess = () => res(request.result ?? null);
           request.onerror = () => rej(request.error);
-        }))).then(resolve, reject);
+        }))).then(([head, checkpoint, journal, quarantine]) => {
+          resolve({ head, checkpoint, journal, quarantine });
+        }, reject);
         tx.onabort = () => reject(tx.error ?? new Error("raw evidence read aborted"));
       });
       database.close();

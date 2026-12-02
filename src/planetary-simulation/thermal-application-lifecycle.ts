@@ -142,6 +142,7 @@ export class ThermalRecoveryPolicyError extends Error {
 async function inspectAndDecideRecovery(
   persistence: ThermalApplicationPersistence,
   scope: ThermalScope,
+  existingQuarantine: ThermalQuarantineRecord | null = null,
 ): Promise<{
   readonly decision: ThermalRecoveryPolicyDecision;
   readonly report: ThermalRecoveryDiagnosticReport;
@@ -149,7 +150,7 @@ async function inspectAndDecideRecovery(
 } | null> {
   if (!persistence.inspectRecovery) return null;
   const report = await persistence.inspectRecovery(scope);
-  const decision = decideThermalRecoveryPolicy({ report });
+  const decision = decideThermalRecoveryPolicy({ report, existingQuarantine });
   let evidence: ThermalRecoveryEvidenceBundle | null = null;
   if (decision.evidenceRequired && persistence.exportRecoveryEvidence) {
     try { evidence = await persistence.exportRecoveryEvidence(scope); } catch { /* retain the block/quarantine decision */ }

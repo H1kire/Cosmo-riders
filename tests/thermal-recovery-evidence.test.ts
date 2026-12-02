@@ -36,9 +36,9 @@ const records: ThermalPersistenceRawEvidence = {
 test("evidence export preserves raw storage fields and seals the complete payload", async () => {
   const bundle = await createThermalRecoveryEvidence(scope, records, 500);
   assert.equal(bundle.records.head && "scopeKey" in bundle.records.head, true);
-  assert.equal(bundle.records.checkpoint && "scopeKey" in bundle.records.checkpoint, true);
-  assert.equal(bundle.records.journal[0] && "scopeKey" in bundle.records.journal[0], true);
-  assert.equal(bundle.records.quarantine && "scopeKey" in bundle.records.quarantine, true);
+  assert.equal(bundle.records.checkpoint && "scopeKey" in (bundle.records.checkpoint as object), true);
+  assert.equal(bundle.records.journal[0] && "scopeKey" in (bundle.records.journal[0] as object), true);
+  assert.equal(bundle.records.quarantine && "scopeKey" in (bundle.records.quarantine as object), true);
   assert.equal(await verifyThermalRecoveryEvidence(bundle), true);
   assert.equal(Object.isFrozen(bundle), true);
   assert.equal(Object.isFrozen(bundle.records.journal), true);

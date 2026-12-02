@@ -980,6 +980,11 @@ async function runEvidenceRetentionPolicyValidationScenario(page) {
     seed.close();
 
     const invalidPolicies = [
+      null,
+      undefined,
+      "invalid",
+      7,
+      [],
       { maxEntries: 0 },
       { maxBytes: 0 },
       { minRetainedPerScope: 0 },
@@ -990,16 +995,12 @@ async function runEvidenceRetentionPolicyValidationScenario(page) {
       { maxEntries: Number.MAX_SAFE_INTEGER + 1 },
       { maxBytes: 1.5 },
     ];
-    const base = {
-      maxEntries: 10, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
-      olderThanUnixMs: 100, maxDeletesPerRun: 1,
-    };
     const store = await PlanetaryThermalIndexedDbStore.open({ databaseName });
     const outcomes = [];
     for (const invalid of invalidPolicies) {
       let rejected = false;
       let errorCode = null;
-      try { await store.pruneRecoveryEvidence({ ...base, ...invalid }); }
+      try { await store.pruneRecoveryEvidence(invalid); }
       catch (error) { rejected = true; errorCode = error?.code ?? null; }
       outcomes.push({ rejected, errorCode });
     }
@@ -1010,7 +1011,7 @@ async function runEvidenceRetentionPolicyValidationScenario(page) {
       remainingIds: remaining.map(record => record.evidenceId).sort(),
     };
   `);
-  assert.equal(result.outcomes.length, 9);
+  assert.equal(result.outcomes.length, 14);
   for (const [index, outcome] of result.outcomes.entries()) {
     assert.equal(outcome.rejected, true, "invalid retention policy " + index + " was accepted");
     assert.equal(outcome.errorCode, "invalidInput",

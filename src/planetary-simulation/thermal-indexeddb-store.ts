@@ -1295,7 +1295,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   async pruneRecoveryEvidence(
     policy: ThermalRecoveryEvidenceRetentionPolicy,
   ): Promise<ThermalRecoveryEvidenceRetentionReport> {
-    if (!Number.isSafeInteger(policy.maxEntries) || policy.maxEntries < 1
+    if (!policy || typeof policy !== "object" || Array.isArray(policy)
+        || !Number.isSafeInteger(policy.maxEntries) || policy.maxEntries < 1
         || !Number.isSafeInteger(policy.maxBytes) || policy.maxBytes < 1
         || !Number.isSafeInteger(policy.minRetainedPerScope) || policy.minRetainedPerScope < 1
         || policy.minRetainedPerScope > 1000

@@ -563,9 +563,9 @@ async function runEvidenceExportScenario(page) {
       exportedAt: bundle.exportedAtUnixMs,
       digest: bundle.integrity.digestHex,
       archiveCount: archiveIndex.length,
-      archiveDigest: archiveEntry.digestHex,
+      archiveDigest: archiveEntry.integrity.digestHex,
       restartArchiveCount: restoredIndex.length,
-      restartDigest: restored?.digestHex ?? null,
+      restartDigest: restored?.integrity.digestHex ?? null,
     };
     return output;
   `);

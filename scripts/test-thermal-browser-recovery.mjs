@@ -537,6 +537,23 @@ async function runEvidenceExportScenario(page) {
       },
     };
     const tamperedAccepted = await verifyThermalRecoveryEvidence(tampered);
+    const archiveIndex = await adapter.listRecoveryEvidence(scope);
+    if (archiveIndex.length !== 1) throw new Error("durable evidence archive index did not contain exactly one entry");
+    const archiveEntry = await adapter.readRecoveryEvidence(archiveIndex[0].evidenceId);
+    if (!archiveEntry) throw new Error("durable evidence archive readback returned no bundle");
+    adapter.close();
+
+    // Reopen the same IndexedDB database to prove the archive survives adapter/browser-session recreation.
+    const reopened = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName,
+      createTransactionId: () => "evidence-restart-" + crypto.randomUUID(),
+      now: () => 778,
+    });
+    const restoredIndex = await reopened.listRecoveryEvidence(scope);
+    const restored = restoredIndex.length === 1
+      ? await reopened.readRecoveryEvidence(restoredIndex[0].evidenceId)
+      : null;
+    reopened.close();
     const output = {
       validDigest,
       tamperedAccepted,
@@ -545,8 +562,11 @@ async function runEvidenceExportScenario(page) {
       after,
       exportedAt: bundle.exportedAtUnixMs,
       digest: bundle.integrity.digestHex,
+      archiveCount: archiveIndex.length,
+      archiveDigest: archiveEntry.integrity.digestHex,
+      restartArchiveCount: restoredIndex.length,
+      restartDigest: restored?.integrity.digestHex ?? null,
     };
-    adapter.close();
     return output;
   `);
   assert.equal(result.validDigest, true, "SHA-256 evidence digest did not verify");
@@ -557,6 +577,10 @@ async function runEvidenceExportScenario(page) {
   assert.equal(result.exported.head.scopeKey, "regional:44", "raw IndexedDB storage metadata was stripped");
   assert.equal(result.digest.length, 64);
   assert.equal(result.exportedAt, 777);
+  assert.equal(result.archiveCount, 1, "evidence archive did not contain the newly exported bundle");
+  assert.equal(result.archiveDigest, result.digest, "durable archive readback changed the evidence digest");
+  assert.equal(result.restartArchiveCount, 1, "evidence archive did not survive adapter restart");
+  assert.equal(result.restartDigest, result.digest, "reopened IndexedDB returned a different evidence payload");
   console.log("PASS Chromium raw evidence export, SHA-256 integrity and IndexedDB immutability");
 }
 

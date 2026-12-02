@@ -9,6 +9,29 @@ import { inspectThermalRecovery, type ThermalRecoveryDiagnosticReport } from "./
 import { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 import { createThermalRecoveryRepairPreflight, type ThermalRecoveryRepairPreflightReport } from "./thermal-recovery-repair-preflight";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
+import type { ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
+
+export type ThermalRepairCommitVerificationStatus =
+  | "verified"
+  | "auditMissing"
+  | "backupMissing"
+  | "backupCorrupt"
+  | "repairedHeadMismatch"
+  | "recoveryChainInvalid"
+  | "quarantineStillPresent"
+  | "sourceEvidenceMismatch"
+  | "verificationFailed";
+
+export interface ThermalRepairCommitVerificationReport {
+  readonly repairId: string;
+  readonly status: ThermalRepairCommitVerificationStatus;
+  readonly verifiedAtUnixMs: number;
+  readonly scope: ThermalScope | null;
+  readonly failureCode: string | null;
+  readonly audit: ThermalRecoveryRepairAuditRecord | null;
+  readonly recoveredRevision: string | null;
+  readonly recoveredSequence: string | null;
+}
 
 export interface RecoveredThermalScope {
   readonly snapshot: ThermalReservoirSnapshot;
@@ -293,6 +316,82 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       leaseReleased = await this.releaseLease().catch(() => false);
     }
     return { status, audit, failureCode, leaseReleased };
+  }
+
+  /**
+   * Read-only post-commit verification. It independently reloads the durable
+   * Head/checkpoint/journal, audit, backup and quarantine state. It never repairs.
+   */
+  async verifyRepairCommit(repairId: string): Promise<ThermalRepairCommitVerificationReport> {
+    const verifiedAtUnixMs = this.options.now?.() ?? Date.now();
+    const report = (
+      status: ThermalRepairCommitVerificationStatus,
+      scope: ThermalScope | null,
+      audit: ThermalRecoveryRepairAuditRecord | null,
+      failureCode: string | null,
+      recoveredRevision: string | null = null,
+      recoveredSequence: string | null = null,
+    ): ThermalRepairCommitVerificationReport => ({
+      repairId, status, verifiedAtUnixMs, scope, failureCode, audit,
+      recoveredRevision, recoveredSequence,
+    });
+    try {
+      if (!repairId.trim() || repairId.length > 256
+          || !this.store.listRepairAudits || !this.store.readRepairBackup || !this.store.readEvidence) {
+        return report("verificationFailed", null, null, "thermalRepairVerificationUnsupportedOrInvalidId");
+      }
+      const audits = await this.store.listRepairAudits();
+      const audit = audits.find(item => item.repairId === repairId) ?? null;
+      if (!audit) return report("auditMissing", null, null, "thermalRepairAuditMissing");
+      if (!await this.store.readRepairBackup(repairId)) {
+        return report("backupMissing", audit.scope, audit, "thermalRepairBackupMissing");
+      }
+      const backup = await this.store.readRepairBackup(repairId) as ThermalRecoveryEvidenceBundle;
+      if (!await verifyThermalRecoveryEvidence(backup)
+          || backup.integrity.digestHex !== audit.backupDigestHex) {
+        return report("backupCorrupt", audit.scope, audit, "thermalRepairBackupIntegrityMismatch");
+      }
+      if (!sameScope(backup.scope, audit.scope)
+          || audit.sourceDigestHex !== backup.integrity.digestHex
+          || audit.backupDigestHex !== backup.integrity.digestHex) {
+        return report("sourceEvidenceMismatch", audit.scope, audit, "thermalRepairSourceEvidenceDigestMismatch");
+      }
+      const backupHead = backup.records.head as (ThermalPersistenceHead & { lastSequence?: string }) | null;
+      if (audit.priorHead === null ? backupHead !== null
+          : !backupHead || backupHead.revision !== audit.priorHead.revision
+            || backupHead.lastSequence !== audit.priorHead.lastSequence
+            || !sameSnapshot(backupHead.snapshot, audit.priorHead.snapshot)) {
+        return report("sourceEvidenceMismatch", audit.scope, audit, "thermalRepairPriorHeadDoesNotMatchBackup");
+      }
+      const current = await this.store.readEvidence(audit.scope);
+      if (audit.scope.kind === "regional" && current.quarantine !== null) {
+        return report("quarantineStillPresent", audit.scope, audit, "thermalRepairQuarantineStillPresent");
+      }
+      if (audit.scope.kind === "global" && current.quarantine !== null) {
+        return report("sourceEvidenceMismatch", audit.scope, audit, "thermalRepairGlobalQuarantineUnexpected");
+      }
+      const checkpoint = current.checkpoint as ThermalPersistenceCheckpoint | null;
+      const journal = current.journal as ThermalPersistenceJournalEntry[];
+      const recovered = recoverThermalPersistence(checkpoint, journal, audit.scope);
+      if (recovered.ok === false) {
+        return report("recoveryChainInvalid", audit.scope, audit, `thermalRepairRecoveryChainInvalid:${recovered.error}`);
+      }
+      const head = current.head as (ThermalPersistenceHead & { lastSequence?: string }) | null;
+      if (!head || !sameScope(head.scope, audit.scope)
+          || head.revision !== audit.restoredHead.revision
+          || !sameSnapshot(head.snapshot, audit.restoredHead.snapshot)
+          || head.lastSequence !== audit.restoredHead.lastSequence
+          || recovered.head.revision !== audit.restoredHead.revision
+          || !sameSnapshot(recovered.head.snapshot, audit.restoredHead.snapshot)
+          || recovered.lastSequence !== audit.restoredHead.lastSequence) {
+        return report("repairedHeadMismatch", audit.scope, audit, "thermalRepairRestoredHeadMismatch",
+          recovered.head.revision, recovered.lastSequence);
+      }
+      return report("verified", audit.scope, audit, null, recovered.head.revision, recovered.lastSequence);
+    } catch (error) {
+      return report("verificationFailed", null, null,
+        error instanceof Error ? error.message.slice(0, 256) : "thermalRepairVerificationFailed");
+    }
   }
 
   async listRepairAudits(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]> {

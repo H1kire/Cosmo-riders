@@ -128,6 +128,16 @@ function isStoredRecoveryEvidenceRecord(
 function sameSnapshot(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
+function canonicalEvidenceValue(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonicalEvidenceValue).join(",") + "]";
+  const record = value as Record<string, unknown>;
+  return "{" + Object.keys(record).sort().map(key =>
+    JSON.stringify(key) + ":" + canonicalEvidenceValue(record[key])).join(",") + "}";
+}
+function sameEvidenceRecords(a: ThermalPersistenceRawEvidence, b: ThermalPersistenceRawEvidence): boolean {
+  return canonicalEvidenceValue(a) === canonicalEvidenceValue(b);
+}
 function requestValue<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -1126,8 +1136,11 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   }
 
 
-  /** Adds one immutable forensic bundle. Repeating the same id+digest is idempotent. */
-  async putRecoveryEvidence(record: ThermalRecoveryEvidenceArchiveRecord): Promise<boolean> {
+  /** Adds one immutable forensic bundle only if its captured source records are still current. */
+  async putRecoveryEvidence(
+    record: ThermalRecoveryEvidenceArchiveRecord,
+    expectedRecords?: ThermalPersistenceRawEvidence,
+  ): Promise<boolean> {
     if (!record || typeof record.evidenceId !== "string" || !record.evidenceId.trim()
         || record.evidenceId.length > 256
         || !record.scope || !sameScope(record.scope, record.bundle?.scope)
@@ -1139,27 +1152,76 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       throw new ThermalIndexedDbError("Invalid recovery evidence archive record", "invalidInput");
     }
     const key = scopeKey(record.scope);
-    const transaction = this.database.transaction([RECOVERY_EVIDENCE], "readwrite");
+    const sourceStores = expectedRecords
+      ? (record.scope.kind === "regional"
+        ? [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS, QUARANTINES]
+        : [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS])
+      : [];
+    const transaction = this.database.transaction([...sourceStores, RECOVERY_EVIDENCE], "readwrite");
     const done = transactionDone(transaction);
-    const store = transaction.objectStore(RECOVERY_EVIDENCE);
+    const archiveStore = transaction.objectStore(RECOVERY_EVIDENCE);
     let accepted = false;
-    const request = store.get(record.evidenceId);
-    request.onsuccess = () => {
-      const existing = request.result as (ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string }) | undefined;
-      if (existing) {
-        accepted = existing.scopeKey === key
-          && existing.digestHex === record.digestHex
-          && existing.capturedAtUnixMs === record.capturedAtUnixMs;
+    let snapshotConflict = false;
+    let remaining = expectedRecords ? (record.scope.kind === "regional" ? 6 : 5) : 1;
+    let existingRecord: (ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string }) | undefined;
+    let head: StoredHead | null = null;
+    let checkpoint: StoredCheckpoint | null = null;
+    let journal: StoredJournalEntry[] = [];
+    let identities: StoredTransaction[] = [];
+    let quarantine: StoredQuarantine | null = null;
+
+    const finishRequest = () => {
+      remaining--;
+      if (remaining !== 0) return;
+      if (expectedRecords) {
+        const current: ThermalPersistenceRawEvidence = {
+          head,
+          checkpoint,
+          journal,
+          quarantine,
+          transactionIdentities: identities.filter(identity => identity.scopeKey === key),
+        };
+        if (!sameEvidenceRecords(current, expectedRecords)) {
+          snapshotConflict = true;
+          try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+          return;
+        }
+      }
+      if (existingRecord) {
+        accepted = existingRecord.scopeKey === key
+          && existingRecord.digestHex === record.digestHex
+          && existingRecord.capturedAtUnixMs === record.capturedAtUnixMs;
         return;
       }
-      store.add({ ...record, scope: { ...record.scope }, scopeKey: key });
+      archiveStore.add({ ...record, scope: { ...record.scope }, scopeKey: key });
       if (this.injectFault("evidence.afterArchiveWrite", transaction)) return;
       accepted = true;
     };
+
+    const archiveRequest = archiveStore.get(record.evidenceId);
+    archiveRequest.onsuccess = () => {
+      existingRecord = archiveRequest.result as (ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string }) | undefined;
+      finishRequest();
+    };
+    if (expectedRecords) {
+      const headRequest = transaction.objectStore(HEADS).get(key);
+      headRequest.onsuccess = () => { head = headRequest.result ?? null; finishRequest(); };
+      const checkpointRequest = transaction.objectStore(CHECKPOINTS).get(key);
+      checkpointRequest.onsuccess = () => { checkpoint = checkpointRequest.result ?? null; finishRequest(); };
+      const journalRequest = transaction.objectStore(JOURNAL).index("byScope").getAll(key);
+      journalRequest.onsuccess = () => { journal = journalRequest.result ?? []; finishRequest(); };
+      const identityRequest = transaction.objectStore(TRANSACTIONS).getAll();
+      identityRequest.onsuccess = () => { identities = identityRequest.result ?? []; finishRequest(); };
+      if (record.scope.kind === "regional") {
+        const quarantineRequest = transaction.objectStore(QUARANTINES).get(key);
+        quarantineRequest.onsuccess = () => { quarantine = quarantineRequest.result ?? null; finishRequest(); };
+      }
+    }
     try {
       await done;
       return accepted;
     } catch (error) {
+      if (snapshotConflict) return false;
       throw new ThermalIndexedDbError(String(error), "transactionFailed");
     }
   }

@@ -27,11 +27,11 @@ export class ThermalBrowserLifecycleBinding {
   private transition: Promise<void> = Promise.resolve();
 
   private readonly handlePageHide = (_event: Event): void => {
-    void this.suspend();
+    void this.suspend().catch(error => this.reportError(error));
   };
 
   private readonly handlePageShow = (_event: Event): void => {
-    void this.resume();
+    void this.resume().catch(error => this.reportError(error));
   };
 
   constructor(private readonly options: ThermalBrowserLifecycleBindingOptions) {}
@@ -41,7 +41,10 @@ export class ThermalBrowserLifecycleBinding {
     this.started = true;
     this.options.eventTarget.addEventListener("pagehide", this.handlePageHide);
     this.options.eventTarget.addEventListener("pageshow", this.handlePageShow);
-    return this.resume();
+    return this.resume().catch(async error => {
+      await this.stop();
+      throw error;
+    });
   }
 
   /** Idempotently restores the active planet after initial load or pageshow. */
@@ -113,9 +116,12 @@ export class ThermalBrowserLifecycleBinding {
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
-    this.transition = this.transition.then(task).catch(error => {
-      try { this.options.onError?.(error); } catch { /* error reporting must not break cleanup */ }
-    });
-    return this.transition;
+    const result = this.transition.then(task);
+    this.transition = result.catch(() => undefined);
+    return result;
+  }
+
+  private reportError(error: unknown): void {
+    try { this.options.onError?.(error); } catch { /* error reporting must not break cleanup */ }
   }
 }

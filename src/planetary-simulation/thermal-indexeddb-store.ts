@@ -23,6 +23,13 @@ interface StoredTransaction {
   readonly scopeKey: string;
   readonly sequence: string;
 }
+interface StoredLease {
+  readonly key: "planet";
+  readonly ownerId: string;
+  readonly generation: string;
+  readonly expiresAtUnixMs: number;
+  readonly heartbeatAtUnixMs: number;
+}
 
 export interface ThermalIndexedDbOptions {
   readonly databaseName?: string;
@@ -41,7 +48,7 @@ export class ThermalIndexedDbError extends Error {
 const HEADS = "thermalHeads";
 const CHECKPOINTS = "thermalCheckpoints";
 const JOURNAL = "thermalJournal";
-const TRANSACTIONS = "thermalTransactions";
+const TRANSACTIONS = "thermalTransactions";\nconst LEASES = "thermalLeases";
 
 function scopeKey(scope: ThermalScope): string {
   return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
@@ -80,7 +87,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   static async open(options: ThermalIndexedDbOptions = {}): Promise<PlanetaryThermalIndexedDbStore> {
     const factory = options.indexedDBFactory ?? globalThis.indexedDB;
     if (!factory) throw new ThermalIndexedDbError("IndexedDB is unavailable in this environment", "unavailable");
-    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? 1);
+    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? 2);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(HEADS)) db.createObjectStore(HEADS, { keyPath: "scopeKey" });
@@ -101,6 +108,59 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     }
     database.onversionchange = () => database.close();
     return new PlanetaryThermalIndexedDbStore(database, options.now ?? Date.now);
+  }
+
+  async acquireLease(ownerId: string, ttlMs: number): Promise<import("./contracts/thermal-persistence").ThermalLeaseRecord | null> {
+    if (!ownerId.trim() || !Number.isSafeInteger(ttlMs) || ttlMs < 1000) throw new ThermalIndexedDbError("Invalid lease request", "invalidInput");
+    const now = this.now();
+    if (!Number.isSafeInteger(now) || now < 0 || now + ttlMs > Number.MAX_SAFE_INTEGER) throw new ThermalIndexedDbError("Invalid lease clock", "invalidInput");
+    const tx = this.database.transaction([LEASES], "readwrite");
+    const done = transactionDone(tx);
+    const store = tx.objectStore(LEASES);
+    let result: import("./contracts/thermal-persistence").ThermalLeaseRecord | null = null;
+    const request = store.get("planet");
+    request.onsuccess = () => {
+      const current = request.result as StoredLease | undefined;
+      if (current && current.expiresAtUnixMs > now && current.ownerId !== ownerId) { tx.abort(); return; }
+      const generation = current
+        ? (current.ownerId === ownerId && current.expiresAtUnixMs > now ? current.generation : (BigInt(current.generation) + 1n).toString())
+        : "1";
+      result = { ownerId, generation, heartbeatAtUnixMs: now, expiresAtUnixMs: now + ttlMs };
+      store.put({ key: "planet", ...result } satisfies StoredLease);
+    };
+    try { await done; return result; } catch { return null; }
+  }
+
+  async renewLease(token: import("./contracts/thermal-persistence").ThermalLeaseToken, ttlMs: number): Promise<import("./contracts/thermal-persistence").ThermalLeaseRecord | null> {
+    if (!token.ownerId.trim() || !isDecimal(token.generation) || !Number.isSafeInteger(ttlMs) || ttlMs < 1000) throw new ThermalIndexedDbError("Invalid lease renewal", "invalidInput");
+    const now = this.now();
+    if (!Number.isSafeInteger(now) || now < 0 || now + ttlMs > Number.MAX_SAFE_INTEGER) throw new ThermalIndexedDbError("Invalid lease clock", "invalidInput");
+    const tx = this.database.transaction([LEASES], "readwrite");
+    const done = transactionDone(tx);
+    const store = tx.objectStore(LEASES);
+    let result: import("./contracts/thermal-persistence").ThermalLeaseRecord | null = null;
+    const request = store.get("planet");
+    request.onsuccess = () => {
+      const current = request.result as StoredLease | undefined;
+      if (!current || current.ownerId !== token.ownerId || current.generation !== token.generation || current.expiresAtUnixMs <= now) { tx.abort(); return; }
+      result = { ownerId: token.ownerId, generation: token.generation, heartbeatAtUnixMs: now, expiresAtUnixMs: now + ttlMs };
+      store.put({ key: "planet", ...result } satisfies StoredLease);
+    };
+    try { await done; return result; } catch { return null; }
+  }
+
+  async releaseLease(token: import("./contracts/thermal-persistence").ThermalLeaseToken): Promise<boolean> {
+    const tx = this.database.transaction([LEASES], "readwrite");
+    const done = transactionDone(tx);
+    let released = false;
+    const store = tx.objectStore(LEASES);
+    const request = store.get("planet");
+    request.onsuccess = () => {
+      const current = request.result as StoredLease | undefined;
+      if (!current || current.ownerId !== token.ownerId || current.generation !== token.generation) { tx.abort(); return; }
+      store.delete("planet"); released = true;
+    };
+    try { await done; return released; } catch { return false; }
   }
 
   async initialize(scope: ThermalScope, snapshot: ThermalPersistenceHead["snapshot"], revision = "0"): Promise<boolean> {
@@ -181,7 +241,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     }
     if (input.signal?.aborted) return false;
 
-    const transaction = this.database.transaction([HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS], "readwrite");
+    const transaction = this.database.transaction(input.leaseToken ? [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS, LEASES] : [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS], "readwrite");
     const abortTransaction = () => { try { transaction.abort(); } catch { /* already completed */ } };
     input.signal?.addEventListener("abort", abortTransaction, { once: true });
     const done = transactionDone(transaction);
@@ -201,7 +261,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     let rejected = false;
 
     const finishReads = () => {
-      if (!headReady || !duplicateReady || !checkpointReady || !journalReady) return;
+      if (!headReady || !duplicateReady || !checkpointReady || !journalReady || !leaseReady) return;\n      if (!leaseValid) { rejected = true; try { transaction.abort(); } catch { /* already completed */ } return; }
       if (!head || !checkpoint || duplicate || head.revision !== input.expectedRevision
           || !sameSnapshot(head.snapshot, input.opening) || !isDecimal(head.lastSequence)) {
         rejected = true;
@@ -248,7 +308,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const headRequest = heads.get(key);
     const duplicateRequest = transactions.get(input.transactionId);
     const checkpointRequest = checkpoints.get(key);
-    const journalRequest = journal.index("byScope").getAll(key);
+    const journalRequest = journal.index("byScope").getAll(key);\n    if (input.leaseToken) {\n      const leaseRequest = transaction.objectStore(LEASES).get("planet");\n      leaseRequest.onsuccess = () => {\n        const lease = leaseRequest.result as StoredLease | undefined;\n        leaseValid = !!lease && lease.ownerId === input.leaseToken!.ownerId\n          && lease.generation === input.leaseToken!.generation && lease.expiresAtUnixMs > this.now();\n        leaseReady = true; finishReads();\n      };\n    }
     headRequest.onsuccess = () => {
       head = headRequest.result as StoredHead | undefined;
       headReady = true;

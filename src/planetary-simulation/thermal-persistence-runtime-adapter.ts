@@ -1,7 +1,7 @@
 import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
-import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseToken } from "./contracts/thermal-persistence";\nimport type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
@@ -44,6 +44,30 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     private readonly store: PlanetaryThermalPersistenceStore,
     private readonly options: ThermalPersistenceRuntimeAdapterOptions,
   ) {}
+
+  async acquireLease(ownerId: string, ttlMs: number): Promise<ThermalLeaseRecord | null> {
+    const candidate = this.store as PlanetaryThermalPersistenceStore & { acquireLease?: (ownerId: string, ttlMs: number) => Promise<ThermalLeaseRecord | null> };
+    if (!candidate.acquireLease) throw new Error("thermalPersistenceLeaseUnsupported");
+    const lease = await candidate.acquireLease(ownerId, ttlMs);
+    this.leaseRequired = true;
+    if (lease) this.leaseToken = { ownerId: lease.ownerId, generation: lease.generation };
+    return lease;
+  }
+
+  async renewLease(ttlMs: number): Promise<ThermalLeaseRecord | null> {
+    if (!this.leaseToken) return null;
+    const candidate = this.store as PlanetaryThermalPersistenceStore & { renewLease?: (token: ThermalLeaseToken, ttlMs: number) => Promise<ThermalLeaseRecord | null> };
+    if (!candidate.renewLease) throw new Error("thermalPersistenceLeaseUnsupported");
+    return candidate.renewLease(this.leaseToken, ttlMs);
+  }
+
+  async releaseLease(): Promise<boolean> {
+    if (!this.leaseToken) return false;
+    const token = this.leaseToken;
+    this.leaseToken = null;
+    const candidate = this.store as PlanetaryThermalPersistenceStore & { releaseLease?: (token: ThermalLeaseToken) => Promise<boolean> };
+    return candidate.releaseLease ? candidate.releaseLease(token) : false;
+  }
 
   async initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean> {
     return this.store.initialize(scope, snapshot, "0");
@@ -101,7 +125,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
   }
 
   close(): void {
-    const closeable = this.store as PlanetaryThermalPersistenceStore & { close?: () => void };
+    void this.releaseLease();\n    const closeable = this.store as PlanetaryThermalPersistenceStore & { close?: () => void };
     closeable.close?.();
   }
 

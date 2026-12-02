@@ -36,6 +36,16 @@ export interface ThermalPersistenceJournalEntry {
   readonly appliedEventIds?: readonly string[];
 }
 
+export interface ThermalLeaseToken {
+  readonly ownerId: string;
+  readonly generation: string;
+}
+
+export interface ThermalLeaseRecord extends ThermalLeaseToken {
+  readonly expiresAtUnixMs: number;
+  readonly heartbeatAtUnixMs: number;
+}
+
 export interface ThermalPersistenceCommit {
   readonly transactionId: string;
   readonly scope: ThermalScope;
@@ -43,6 +53,8 @@ export interface ThermalPersistenceCommit {
   readonly opening: ThermalReservoirSnapshot;
   readonly candidate: ThermalReservoirSnapshot;
   readonly batch: ThermalTransferBatch;
+  /** Fencing token required for writes from a lease-managed session. */
+  readonly leaseToken?: ThermalLeaseToken;
   /** Abort before transaction completion; IndexedDB rolls back all writes. */
   readonly signal?: AbortSignal;
 }

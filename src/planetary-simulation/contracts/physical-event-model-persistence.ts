@@ -1,5 +1,6 @@
 import type {
   PhysicalEventModelDescriptor,
+  PhysicalEventModelRegistryBudget,
   PhysicalEventParameterValue,
 } from "./physical-event-model";
 import type { ThermalScope } from "./thermal-reservoir";
@@ -27,6 +28,8 @@ export interface PlanetaryPhysicalEventModelConfiguration {
   readonly bodyId: string;
   /** Exact deterministic planet seed used by the registered event models. */
   readonly planetSeed: string;
+  /** Scheduler and event-execution limits that affect deterministic outcomes. */
+  readonly registryBudget: PhysicalEventModelRegistryBudget;
   readonly revision: string;
   readonly updatedAtUnixMs: number;
   readonly models: readonly PersistedPhysicalEventModel[];

@@ -484,9 +484,9 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const stored = await requestValue(transaction.objectStore(QUARANTINES).getAll()) as StoredQuarantine[];
     await done;
     const records = stored.map(item => {
-      if (item.schemaVersion !== 1 || item.scope?.kind !== "regional"
+      if (!item || item.schemaVersion !== 1 || item.scope?.kind !== "regional"
           || !Number.isSafeInteger(item.scope.regionId) || item.scope.regionId < 0
-          || typeof item.reason !== "string" || !item.reason.trim()
+          || typeof item.reason !== "string" || !item.reason.trim() || item.reason.length > 2048
           || !Number.isSafeInteger(item.detectedAtUnixMs) || item.detectedAtUnixMs < 0
           || item.scopeKey !== scopeKey(item.scope)) {
         throw new ThermalIndexedDbError("Invalid durable quarantine metadata", "invalidInput");
@@ -502,9 +502,9 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   }
 
   async putQuarantine(record: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<ThermalQuarantineRecord> {
-    if (record.schemaVersion !== 1 || record.scope.kind !== "regional"
+    if (!record || record.schemaVersion !== 1 || record.scope?.kind !== "regional"
         || !Number.isSafeInteger(record.scope.regionId) || record.scope.regionId < 0
-        || !record.reason.trim() || record.reason.length > 2048
+        || typeof record.reason !== "string" || !record.reason.trim() || record.reason.length > 2048
         || !Number.isSafeInteger(record.detectedAtUnixMs) || record.detectedAtUnixMs < 0
         || !token.ownerId.trim() || !isDecimal(token.generation)) {
       throw new ThermalIndexedDbError("Invalid quarantine metadata", "invalidInput");
@@ -540,9 +540,11 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
 
   /** Compare-and-delete only the matching metadata revision; checkpoint and journal are never touched. */
   async clearQuarantine(expected: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<boolean> {
-    if (expected.schemaVersion !== 1 || expected.scope.kind !== "regional"
+    if (!expected || expected.schemaVersion !== 1 || expected.scope?.kind !== "regional"
         || !Number.isSafeInteger(expected.scope.regionId) || expected.scope.regionId < 0
-        || !token.ownerId.trim() || !isDecimal(token.generation)) {
+        || typeof expected.reason !== "string" || !expected.reason.trim() || expected.reason.length > 2048
+        || !Number.isSafeInteger(expected.detectedAtUnixMs) || expected.detectedAtUnixMs < 0
+        || !token?.ownerId.trim() || !isDecimal(token.generation)) {
       throw new ThermalIndexedDbError("Invalid quarantine clear request", "invalidInput");
     }
     const key = scopeKey(expected.scope);

@@ -255,6 +255,8 @@ export class PlanetaryPhysicalEventModelRegistry {
 
   getPlanetSeed(): string { return this.planetSeed; }
 
+  getExecutionBudget(): PhysicalEventModelRegistryBudget { return this.budget; }
+
   get size(): number { return this.registrations.size; }
 }
 

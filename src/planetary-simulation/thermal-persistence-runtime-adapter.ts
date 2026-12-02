@@ -9,7 +9,6 @@ import { inspectThermalRecovery, type ThermalRecoveryDiagnosticReport } from "./
 import { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 import { createThermalRecoveryRepairPreflight, type ThermalRecoveryRepairPreflightReport } from "./thermal-recovery-repair-preflight";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
-import type { ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 
 export type ThermalRepairCommitVerificationStatus =
   | "verified"
@@ -343,10 +342,10 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       const audits = await this.store.listRepairAudits();
       const audit = audits.find(item => item.repairId === repairId) ?? null;
       if (!audit) return report("auditMissing", null, null, "thermalRepairAuditMissing");
-      if (!await this.store.readRepairBackup(repairId)) {
+      const backup = await this.store.readRepairBackup(repairId);
+      if (!backup) {
         return report("backupMissing", audit.scope, audit, "thermalRepairBackupMissing");
       }
-      const backup = await this.store.readRepairBackup(repairId) as ThermalRecoveryEvidenceBundle;
       if (!await verifyThermalRecoveryEvidence(backup)
           || backup.integrity.digestHex !== audit.backupDigestHex) {
         return report("backupCorrupt", audit.scope, audit, "thermalRepairBackupIntegrityMismatch");

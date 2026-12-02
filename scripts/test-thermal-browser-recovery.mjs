@@ -912,9 +912,9 @@ async function runEvidenceRetentionPolicyScenario(page) {
   assert.equal(result.report.remainingEntries, 5);
   assert.equal(result.report.overBudget, true, "bounded deletion should report remaining over-budget state");
   assert.deepEqual(result.pinnedIds, ["regional-701-new", "regional-701-old"], "quarantined scope evidence was pruned");
-  assert.deepEqual(result.unpinnedIds, ["regional-702-new"], "per-scope newest evidence was not retained");
+  assert.deepEqual(result.unpinnedIds, ["regional-702-new", "regional-702-old"], "bounded deletion unexpectedly removed more than one entry or lost Regional evidence");
   assert.deepEqual(result.globalIds, ["global-new"], "newest global evidence was not retained");
-  assert.deepEqual(result.allIds, ["global-new", "regional-701-new", "regional-701-old", "regional-702-new"]);
+  assert.deepEqual(result.allIds, ["global-new", "regional-701-new", "regional-701-old", "regional-702-new", "regional-702-old"]);
   console.log("PASS Chromium evidence retention quarantine protection, per-scope minimum and bounded pruning");
 }
 

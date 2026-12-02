@@ -175,3 +175,20 @@ Activation reads the registry after acquiring the planet lease. A persisted quar
 Quarantine writes and compare-and-delete clears are fenced by the current IndexedDB lease token. Clearing compares the expected record fields inside one read-write transaction; stale metadata cannot clear a newer quarantine. The record is removed only after checkpoint+journal recovery and authoritative-head validation succeed. A failed recovery leaves the record intact.
 
 If the metadata store is missing or invalid, activation fails closed rather than assuming the region is healthy. Version 2 databases are upgraded by adding the new object store without changing existing checkpoint, journal, head, transaction, or lease records.
+
+## Read-only quarantine recovery diagnostics
+
+`PlanetaryThermalPersistenceRuntimeAdapter.inspectRecovery(scope)` produces a metadata-only diagnostic report for one Global or Regional scope. It reads the persisted head, checkpoint and journal through the store's read-only `load` operation, then validates the checkpoint → journal chain and compares the recovered result with the authoritative head.
+
+Statuses distinguish:
+- `healthy`: the complete chain and authoritative head agree;
+- `missingCheckpoint` / `missingHead`: required persisted anchor or head is absent;
+- `corruptCheckpoint`: checkpoint validation failed;
+- `corruptJournal`: a journal entry, sequence, revision chain, event identity or cursor failed validation;
+- `authoritativeHeadMismatch`: the recovered chain does not match the stored head;
+- `inspectionFailed`: storage access or diagnostic evaluation itself failed.
+
+The report includes checkpoint revision/sequence, journal entry and replay counts, authoritative/recovered head summaries, and a bounded failure code/detail. It deliberately does not export raw checkpoint or journal payloads; raw evidence export is a separate later step.
+
+Inspection is strictly read-only. It does not acquire a repair lease, clear quarantine, initialize missing scopes, write audit records, alter checkpoint/journal/head data, or retry recovery automatically. A healthy report is evidence that the current chain validates at inspection time; it is not authorization to clear quarantine or perform repair. Reports are observational and may become stale after another authorized writer changes storage.
+

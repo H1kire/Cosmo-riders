@@ -163,7 +163,7 @@ export async function createThermalRecoveryRepairPreflight(input: {
 
     let backup: ThermalRecoveryEvidenceBundle;
     try {
-      backup = await createThermalRecoveryEvidence(input.scope, current, now);
+      backup = await createThermalRecoveryEvidence(input.scope, current, input.evidence.exportedAtUnixMs);
       if (!await verifyThermalRecoveryEvidence(backup)) {
         return failure(input.scope, now, "backupVerificationFailed", "thermalRecoveryBackupDigestInvalid", diagnostic.status);
       }

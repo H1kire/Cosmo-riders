@@ -126,6 +126,19 @@ function isStoredRecoveryEvidenceRecord(
     && bundle.integrity.algorithm === "SHA-256"
     && bundle.integrity.digestHex === value.digestHex;
 }
+function isStoredQuarantineRecord(value: unknown): value is StoredQuarantine {
+  return isPlainRecord(value)
+    && value.schemaVersion === 1
+    && isThermalScope(value.scope)
+    && value.scope.kind === "regional"
+    && typeof value.reason === "string"
+    && !!value.reason.trim()
+    && value.reason.length <= 2048
+    && Number.isSafeInteger(value.detectedAtUnixMs)
+    && (value.detectedAtUnixMs as number) >= 0
+    && value.scopeKey === scopeKey(value.scope);
+}
+
 function sameSnapshot(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -922,11 +935,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const stored = await requestValue(transaction.objectStore(QUARANTINES).getAll()) as StoredQuarantine[];
     await done;
     const records = stored.map(item => {
-      if (!item || item.schemaVersion !== 1 || item.scope?.kind !== "regional"
-          || !Number.isSafeInteger(item.scope.regionId) || item.scope.regionId < 0
-          || typeof item.reason !== "string" || !item.reason.trim() || item.reason.length > 2048
-          || !Number.isSafeInteger(item.detectedAtUnixMs) || item.detectedAtUnixMs < 0
-          || item.scopeKey !== scopeKey(item.scope)) {
+      if (!isStoredQuarantineRecord(item)) {
         throw new ThermalIndexedDbError("Invalid durable quarantine metadata", "invalidInput");
       }
       return {
@@ -1359,8 +1368,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const quarantinedScopes = new Set<string>();
     const quarantines = quarantineValue as unknown[];
     for (const value of quarantines) {
-      if (!isPlainRecord(value) || !isThermalScope(value.scope)
-          || value.scope.kind !== "regional" || value.scopeKey !== scopeKey(value.scope)) {
+      if (!isStoredQuarantineRecord(value)) {
         await abortRetention("Corrupt quarantine registry during evidence retention", "invalidInput");
         continue;
       }

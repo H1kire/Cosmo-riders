@@ -189,7 +189,6 @@ export class PlanetaryThermalApplicationLifecycle {
         },
         () => this.sessions.delete(input.bodyId),
         modelConfiguration,
-
       );
       this.sessions.set(input.bodyId, session);
       if (input.currentGameMicros !== undefined) {
@@ -272,6 +271,12 @@ export class PlanetaryThermalApplicationSession {
     private readonly onClose: () => void,
     private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null,
   ) {}
+
+  async loadPhysicalEventModelConfiguration(): Promise<PhysicalEventModelConfigurationResult> {
+    if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (!this.modelConfiguration) return { ok: false, error: "invalidConfiguration", detail: "physicalEventModelsNotConfigured" };
+    return this.modelConfiguration.loadAndValidate();
+  }
 
   async updatePhysicalEventModels(
     expectedRevision: string,

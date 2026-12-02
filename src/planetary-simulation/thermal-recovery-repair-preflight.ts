@@ -139,7 +139,7 @@ export async function createThermalRecoveryRepairPreflight(input: {
     }
 
     const sourceSeal = await createThermalRecoveryEvidence(
-      input.scope, current, input.evidence.exportedAtUnixMs,
+      input.scope, current, input.evidence.exportedAtUnixMs, input.evidence.diagnostic,
     );
     if (sourceSeal.integrity.digestHex !== input.evidence.integrity.digestHex) {
       return failure(input.scope, now, "sourceChanged", "thermalEvidenceSourceSnapshotChanged");
@@ -163,7 +163,9 @@ export async function createThermalRecoveryRepairPreflight(input: {
 
     let backup: ThermalRecoveryEvidenceBundle;
     try {
-      backup = await createThermalRecoveryEvidence(input.scope, current, input.evidence.exportedAtUnixMs);
+      backup = await createThermalRecoveryEvidence(
+        input.scope, current, input.evidence.exportedAtUnixMs, input.evidence.diagnostic,
+      );
       if (!await verifyThermalRecoveryEvidence(backup)) {
         return failure(input.scope, now, "backupVerificationFailed", "thermalRecoveryBackupDigestInvalid", diagnostic.status);
       }

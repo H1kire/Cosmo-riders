@@ -23,6 +23,8 @@ class SharedBrowserPersistence implements ThermalApplicationPersistence {
     return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
   }
 
+  async listQuarantines() { return []; }
+
   async initialize(scope: ThermalScope, value: ThermalReservoirSnapshot): Promise<boolean> {
     const key = this.key(scope);
     if (this.values.has(key)) return false;

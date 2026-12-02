@@ -113,3 +113,39 @@ test("controlled repair rejects stale source and persists neither backup nor aud
     adapter.close();
   }
 });
+
+test("controlled repair supports Global scope without Regional quarantine metadata", { skip: !available }, async () => {
+  const databaseName = `thermal-controlled-repair-global-${++counter}`;
+  const scope = { kind: "global" } as const;
+  const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+  const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+    databaseName, createTransactionId: () => `repair-global-seed-${counter}`, now: () => 9200,
+  });
+  try {
+    assert.equal(await adapter.initialize(scope, snapshot("0")), true);
+    assert.equal(await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("15"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "15", events: [] },
+    }), true);
+    await corruptHead(databaseName, "global", "42");
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    assert.equal(evidence.records.quarantine, null);
+    const preflight = await adapter.prepareRepairPreflight(scope, evidence);
+    assert.equal(preflight.status, "ready");
+    const result = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-global-executor",
+      leaseTtlMs: 5000, repairId: "repair-global-head",
+    });
+    assert.equal(result.status, "committed");
+    const recovered = await adapter.loadRecovered(scope);
+    assert.equal(recovered.revision, "1");
+    assert.equal(recovered.lastSequence, "1");
+    const audit = await adapter.listRepairAudits(scope);
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0]?.scope.kind, "global");
+    assert.ok(await adapter.readRepairBackup("repair-global-head"));
+  } finally {
+    await adapter.releaseLease().catch(() => false);
+    adapter.close();
+  }
+});

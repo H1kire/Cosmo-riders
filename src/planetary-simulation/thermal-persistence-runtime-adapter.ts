@@ -186,7 +186,8 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     const rejected = (status: "rejected" | "unsupported" | "failed", code: string) => ({
       status, audit: null, failureCode: code, leaseReleased: true,
     } as const);
-    if (!this.store.repairAuthoritativeHead || !this.store.readEvidence) {
+    const repairAuthoritativeHead = this.store.repairAuthoritativeHead;
+    if (!repairAuthoritativeHead || !this.store.readEvidence) {
       return rejected("unsupported", "thermalControlledRepairUnsupported");
     }
     if (!input.ownerId.trim() || !input.repairId.trim() || input.repairId.length > 256
@@ -225,7 +226,12 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     if (diagnostic.status !== input.preflight.diagnosticStatus) {
       return rejected("rejected", "thermalControlledRepairDiagnosticChanged");
     }
-    const lease = await this.acquireLease(input.ownerId, input.leaseTtlMs);
+    let lease: ThermalLeaseRecord | null;
+    try {
+      lease = await this.acquireLease(input.ownerId, input.leaseTtlMs);
+    } catch {
+      return rejected("unsupported", "thermalControlledRepairLeaseUnsupported");
+    }
     if (!lease) return {
       status: "leaseUnavailable", audit: null,
       failureCode: "thermalControlledRepairLeaseUnavailable", leaseReleased: true,
@@ -234,6 +240,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     let audit: ThermalRecoveryRepairAuditRecord | null = null;
     let status: "committed" | "staleSource" | "rejected" | "failed" = "failed";
     let failureCode: string | null = "thermalControlledRepairFailed";
+    let leaseReleased = false;
     try {
       const currentHead = input.evidence.records.head as (ThermalPersistenceHead & { lastSequence?: string }) | null;
       const restoredHead = recovered.head;
@@ -261,7 +268,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
         leaseGeneration: lease.generation,
         outcome: "committed",
       };
-      const committed = await this.store.repairAuthoritativeHead({
+      const committed = await repairAuthoritativeHead.call(this.store, {
         scope: input.scope,
         expectedRecords: input.evidence.records,
         restoredHead,
@@ -283,9 +290,9 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       failureCode = error instanceof Error ? error.message.slice(0, 256) : "thermalControlledRepairFailed";
       audit = null;
     } finally {
-      await this.releaseLease().catch(() => undefined);
+      leaseReleased = await this.releaseLease().catch(() => false);
     }
-    return { status, audit, failureCode, leaseReleased: this.leaseToken === null };
+    return { status, audit, failureCode, leaseReleased };
   }
 
   async listRepairAudits(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]> {

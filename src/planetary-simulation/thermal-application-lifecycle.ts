@@ -108,6 +108,7 @@ export class PlanetaryThermalApplicationLifecycle {
     let runtime: ThermalApplicationRuntime | null = null;
     let modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null;
     let modelProvider: ((job: ThermalScheduledJob, opening: ThermalReservoirSnapshot) => Promise<PlanetaryThermalEventModel | null>) | undefined;
+    let ensureModelScope: ((scope: ThermalScope) => Promise<void>) | null = null;
     try {
       persistence = await this.options.openPersistence(input.bodyId);
       const global = await this.loadOrInitialize(persistence, { kind: "global" });
@@ -128,7 +129,7 @@ export class PlanetaryThermalApplicationLifecycle {
         if (!restored.ok) {
           throw new Error(`physicalEventModelConfigurationRejected:${restored.error}${restored.detail ? `:${restored.detail}` : ""}`);
         }
-        const ensureModelScope = async (scope: ThermalScope): Promise<void> => {
+        const ensureScope = async (scope: ThermalScope): Promise<void> => {
           const current = await modelConfiguration!.selectionsForScope(scope);
           if (current.ok) return;
           if (scope.kind !== "regional" || !modelOptions.defaultRegionalSelections) {
@@ -148,12 +149,13 @@ export class PlanetaryThermalApplicationLifecycle {
           ]);
           if (!saved.ok) throw new Error(`physicalEventModelRegionalBindingRejected:${saved.error}`);
         };
+        ensureModelScope = ensureScope;
         const requiredScopes: ThermalScope[] = [
           { kind: "global" },
           ...input.activeRegionIds.map(regionId => ({ kind: "regional" as const, regionId })),
         ];
         for (const scope of requiredScopes) {
-          await ensureModelScope(scope);
+          await ensureScope(scope);
         }
         modelProvider = async (job) => {
           const selected = await modelConfiguration!.selectionsForScope(job.scope);
@@ -179,7 +181,10 @@ export class PlanetaryThermalApplicationLifecycle {
       const session = new PlanetaryThermalApplicationSession(
         input.bodyId, persistence, runtime, global, regions,
         async (scope) => {
-          if (modelConfiguration && scope.kind === "regional") await ensureModelScope(scope);
+          if (modelConfiguration && scope.kind === "regional") {
+            if (!ensureModelScope) throw new Error("physicalEventModelScopeResolverUnavailable");
+            await ensureModelScope(scope);
+          }
           return this.loadOrInitialize(persistence!, scope);
         },
         () => this.sessions.delete(input.bodyId),

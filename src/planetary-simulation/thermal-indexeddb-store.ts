@@ -66,7 +66,7 @@ export interface ThermalIndexedDbOptions {
 }
 
 export class ThermalIndexedDbError extends Error {
-  constructor(message: string, readonly code: "unavailable" | "openFailed" | "transactionFailed" | "invalidInput") {
+  constructor(message: string, readonly code: "unavailable" | "openFailed" | "transactionFailed" | "invalidInput" | "incompatibleSchema") {
     super(message);
     this.name = "ThermalIndexedDbError";
   }
@@ -158,7 +158,11 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   static async open(options: ThermalIndexedDbOptions = {}): Promise<PlanetaryThermalIndexedDbStore> {
     const factory = options.indexedDBFactory ?? globalThis.indexedDB;
     if (!factory) throw new ThermalIndexedDbError("IndexedDB is unavailable in this environment", "unavailable");
-    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? THERMAL_INDEXEDDB_SCHEMA_VERSION);
+    if (options.databaseVersion !== undefined
+        && options.databaseVersion !== THERMAL_INDEXEDDB_SCHEMA_VERSION) {
+      throw new ThermalIndexedDbError("Requested thermal schema version is not supported", "invalidInput");
+    }
+    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", THERMAL_INDEXEDDB_SCHEMA_VERSION);
     request.onupgradeneeded = event => {
       const db = request.result;
       if (!db.objectStoreNames.contains(HEADS)) db.createObjectStore(HEADS, { keyPath: "scopeKey" });
@@ -194,9 +198,38 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     try {
       database = await requestValue(request);
     } catch (error) {
-      throw new ThermalIndexedDbError(String(error), "openFailed");
+      const isVersionMismatch = error instanceof DOMException && error.name === "VersionError";
+      throw new ThermalIndexedDbError(
+        isVersionMismatch ? "Stored thermal database schema is newer than this runtime" : String(error),
+        isVersionMismatch ? "incompatibleSchema" : "openFailed",
+      );
     }
     database.onversionchange = () => database.close();
+    try {
+      if (database.version !== THERMAL_INDEXEDDB_SCHEMA_VERSION
+          || !database.objectStoreNames.contains(SCHEMA_METADATA)) {
+        throw new ThermalIndexedDbError("Thermal database layout is incompatible with this runtime", "incompatibleSchema");
+      }
+      const metadataTransaction = database.transaction([SCHEMA_METADATA], "readonly");
+      const metadataDone = transactionDone(metadataTransaction);
+      const metadata = await requestValue(metadataTransaction.objectStore(SCHEMA_METADATA).get("current")) as unknown;
+      await metadataDone;
+      if (!isPlainRecord(metadata)
+          || metadata.key !== "current"
+          || metadata.schemaVersion !== database.version
+          || !Number.isSafeInteger(metadata.upgradedAtUnixMs)
+          || (metadata.upgradedAtUnixMs as number) < 0
+          || !(metadata.previousVersion === null
+            || (Number.isSafeInteger(metadata.previousVersion)
+              && (metadata.previousVersion as number) >= 0
+              && (metadata.previousVersion as number) < database.version))) {
+        throw new ThermalIndexedDbError("Thermal database migration ledger is missing or corrupt", "incompatibleSchema");
+      }
+    } catch (error) {
+      database.close();
+      if (error instanceof ThermalIndexedDbError) throw error;
+      throw new ThermalIndexedDbError(String(error), "incompatibleSchema");
+    }
     return new PlanetaryThermalIndexedDbStore(database, options.now ?? Date.now, options.faultInjector);
   }
 

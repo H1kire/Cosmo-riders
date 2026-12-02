@@ -40,7 +40,7 @@ The model configuration is stored separately from thermal state/checkpoint journ
 `PlanetaryPhysicalEventModelPersistence.open(bodyId, registry)` creates the per-planet service.
 
 - `save(expectedRevision, selections)` snapshots the exact registered descriptors and parameter values for all selected model versions, then writes the scope bindings atomically.
-- `loadAndValidate()` checks schema, body identity and seed, revision, timestamp, duplicate bindings/selections, installed model availability, exact descriptor equality, exact parameter equality, and scope/event compatibility.
+- `loadAndValidate()` checks schema, body identity and seed, revision, timestamp, duplicate bindings/selections, installed model availability, exact descriptor equality, exact parameter equality, exact execution-budget equality, and scope/event compatibility.
 - `selectionsForScope(scope)` returns only the persisted explicit selection for that exact Global or Regional scope.
 - `close()` closes the underlying IndexedDB connection.
 

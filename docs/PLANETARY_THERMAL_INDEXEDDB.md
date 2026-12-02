@@ -44,3 +44,12 @@ Call `initialize(scope, snapshot)` once for each scope to create revision 0 and 
 - Global and Regional records remain separate; cross-scope thermal boundary reconciliation is not implicit.
 - Offline catch-up, automatic schema migrations and cross-device synchronization are outside this backend.
 - Tests use Node's built-in IndexedDB implementation when available and skip only when the runtime does not expose it.
+
+
+## Crash-recovery fault injection
+
+The store exposes an optional deterministic `faultInjector` test seam. Production callers should omit it. Returning `true` at a named transaction point aborts the active IndexedDB transaction.
+
+The IndexedDB tests inject faults after each individual commit write (journal, transaction identity, head) and during checkpoint compaction (after checkpoint write and after the first journal deletion). Each test reloads the durable view and verifies IndexedDB rolled the entire transaction back: no partial head, journal, transaction identity, checkpoint, or journal pruning is visible. Commit retries also prove that an aborted transaction ID remains reusable.
+
+A fencing test expires one tab's lease, acquires a higher-generation lease in another tab, verifies the stale owner cannot commit, and confirms the new owner can commit. These tests exercise transactional rollback and lease fencing, not actual browser-process termination or power-loss behavior; browser-level crash testing remains a separate integration task.

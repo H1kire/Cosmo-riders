@@ -33,11 +33,20 @@ interface StoredLease {
   readonly heartbeatAtUnixMs: number;
 }
 
+export type ThermalIndexedDbFaultPoint =
+  | "commit.afterJournalWrite"
+  | "commit.afterTransactionIdentityWrite"
+  | "commit.afterHeadWrite"
+  | "checkpoint.afterCheckpointWrite"
+  | "checkpoint.afterFirstJournalDelete";
+
 export interface ThermalIndexedDbOptions {
   readonly databaseName?: string;
   readonly databaseVersion?: number;
   readonly indexedDBFactory?: IDBFactory;
   readonly now?: () => number;
+  /** Opt-in deterministic fault seam for atomicity tests; omit in production. Return true to abort at this point. */
+  readonly faultInjector?: (point: ThermalIndexedDbFaultPoint, transaction: IDBTransaction) => boolean;
 }
 
 export class ThermalIndexedDbError extends Error {
@@ -85,7 +94,14 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   private constructor(
     private readonly database: IDBDatabase,
     private readonly now: () => number,
+    private readonly faultInjector?: ThermalIndexedDbOptions["faultInjector"],
   ) {}
+
+  private injectFault(point: ThermalIndexedDbFaultPoint, transaction: IDBTransaction): boolean {
+    if (!this.faultInjector?.(point, transaction)) return false;
+    try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+    return true;
+  }
 
   static async open(options: ThermalIndexedDbOptions = {}): Promise<PlanetaryThermalIndexedDbStore> {
     const factory = options.indexedDBFactory ?? globalThis.indexedDB;
@@ -111,7 +127,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       throw new ThermalIndexedDbError(String(error), "openFailed");
     }
     database.onversionchange = () => database.close();
-    return new PlanetaryThermalIndexedDbStore(database, options.now ?? Date.now);
+    return new PlanetaryThermalIndexedDbStore(database, options.now ?? Date.now, options.faultInjector);
   }
 
   async getLeaseStatus(ownerId: string): Promise<ThermalLeaseStatus> {
@@ -324,11 +340,14 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         snapshot: input.candidate, committedAtUnixMs, appliedEventIds: sourceEventIds,
       };
       journal.add(entry);
+      if (this.injectFault("commit.afterJournalWrite", transaction)) return;
       transactions.add({ transactionId: input.transactionId, scopeKey: key, sequence } satisfies StoredTransaction);
+      if (this.injectFault("commit.afterTransactionIdentityWrite", transaction)) return;
       heads.put({
         scope: input.scope, scopeKey: key, revision: nextRevision,
         snapshot: input.candidate, lastSequence: sequence,
       } satisfies StoredHead);
+      if (this.injectFault("commit.afterHeadWrite", transaction)) return;
       committed = true;
     };
 
@@ -427,8 +446,16 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
             checkpointSequence: head.lastSequence, createdAtUnixMs: input.createdAtUnixMs,
             appliedEventIds: [...appliedIds].sort(), eventCursors,
           } satisfies StoredCheckpoint);
+          if (this.injectFault("checkpoint.afterCheckpointWrite", transaction)) return;
+          let injectedAfterDelete = false;
           for (const entry of entriesRequest.result as StoredJournalEntry[]) {
-            if (BigInt(entry.sequence) <= BigInt(head.lastSequence)) journal.delete([key, entry.sequence]);
+            if (BigInt(entry.sequence) <= BigInt(head.lastSequence)) {
+              journal.delete([key, entry.sequence]);
+              if (!injectedAfterDelete) {
+                injectedAfterDelete = true;
+                if (this.injectFault("checkpoint.afterFirstJournalDelete", transaction)) return;
+              }
+            }
           }
           checkpointed = true;
         };

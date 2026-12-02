@@ -1,7 +1,8 @@
 import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
-import type { ThermalLeaseRecord, ThermalLeaseToken } from "./contracts/thermal-persistence";\nimport type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseToken } from "./contracts/thermal-persistence";
+import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
@@ -35,6 +36,8 @@ function sameScope(a: ThermalScope, b: ThermalScope): boolean {
  * verified against the checkpoint+journal chain before becoming authoritative.
  */
 export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryThermalPersistence {
+  private leaseToken: ThermalLeaseToken | null = null;
+  private leaseRequired = false;
   static async open(options: ThermalPersistenceRuntimeAdapterOptions): Promise<PlanetaryThermalPersistenceRuntimeAdapter> {
     const store = await PlanetaryThermalIndexedDbStore.open(options);
     return new PlanetaryThermalPersistenceRuntimeAdapter(store, options);
@@ -111,6 +114,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     readonly signal?: AbortSignal;
   }): Promise<boolean> {
     if (input.signal?.aborted) return false;
+    if (this.leaseRequired && !this.leaseToken) return false;
     const transactionId = this.options.createTransactionId();
     if (!transactionId.trim()) throw new Error("thermalTransactionIdFactoryReturnedEmptyId");
     return this.store.commit({
@@ -120,12 +124,13 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       opening: input.opening,
       candidate: input.candidate,
       batch: input.batch,
+      ...(this.leaseToken ? { leaseToken: this.leaseToken } : {}),
       signal: input.signal,
     });
   }
 
   close(): void {
-    void this.releaseLease();\n    const closeable = this.store as PlanetaryThermalPersistenceStore & { close?: () => void };
+    const closeable = this.store as PlanetaryThermalPersistenceStore & { close?: () => void };
     closeable.close?.();
   }
 

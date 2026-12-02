@@ -30,6 +30,8 @@ export interface PlanetaryThermalApplicationLifecycleOptions {
   readonly physicalEventModels?: {
     readonly createRegistry: (bodyId: string) => PlanetaryPhysicalEventModelRegistry;
     readonly initialSelections: (bodyId: string) => Promise<readonly PhysicalEventModelConfigurationSelection[]>;
+    /** Optional explicit model selection for Regional scopes first activated after planet startup. */
+    readonly defaultRegionalSelections?: (bodyId: string, regionId: number) => Promise<readonly { readonly modelId: string; readonly version: string }[]>;
     readonly openConfiguration?: (
       bodyId: string,
       registry: PlanetaryPhysicalEventModelRegistry,
@@ -126,15 +128,32 @@ export class PlanetaryThermalApplicationLifecycle {
         if (!restored.ok) {
           throw new Error(`physicalEventModelConfigurationRejected:${restored.error}${restored.detail ? `:${restored.detail}` : ""}`);
         }
+        const ensureModelScope = async (scope: ThermalScope): Promise<void> => {
+          const current = await modelConfiguration!.selectionsForScope(scope);
+          if (current.ok) return;
+          if (scope.kind !== "regional" || !modelOptions.defaultRegionalSelections) {
+            throw new Error(`physicalEventModelScopeConfigurationMissing:${scope.kind === "global" ? "global" : `regional:${scope.regionId}`}`);
+          }
+          const configuration = await modelConfiguration!.loadAndValidate();
+          if (!configuration.ok) {
+            throw new Error(`physicalEventModelConfigurationRejected:${configuration.error}`);
+          }
+          const defaults = await modelOptions.defaultRegionalSelections(input.bodyId, scope.regionId);
+          const saved = await modelConfiguration!.save(configuration.configuration.revision, [
+            ...configuration.configuration.scopeBindings.map(binding => ({
+              scope: binding.scope,
+              selections: binding.selections,
+            })),
+            { scope, selections: defaults },
+          ]);
+          if (!saved.ok) throw new Error(`physicalEventModelRegionalBindingRejected:${saved.error}`);
+        };
         const requiredScopes: ThermalScope[] = [
           { kind: "global" },
           ...input.activeRegionIds.map(regionId => ({ kind: "regional" as const, regionId })),
         ];
         for (const scope of requiredScopes) {
-          const selected = await modelConfiguration.selectionsForScope(scope);
-          if (!selected.ok) {
-            throw new Error(`physicalEventModelScopeConfigurationMissing:${scope.kind === "global" ? "global" : `regional:${scope.regionId}`}`);
-          }
+          await ensureModelScope(scope);
         }
         modelProvider = async (job) => {
           const selected = await modelConfiguration!.selectionsForScope(job.scope);
@@ -159,7 +178,10 @@ export class PlanetaryThermalApplicationLifecycle {
       runtime = this.options.createRuntime(persistence, modelProvider);
       const session = new PlanetaryThermalApplicationSession(
         input.bodyId, persistence, runtime, global, regions,
-        (scope) => this.loadOrInitialize(persistence, scope),
+        async (scope) => {
+          if (modelConfiguration && scope.kind === "regional") await ensureModelScope(scope);
+          return this.loadOrInitialize(persistence!, scope);
+        },
         () => this.sessions.delete(input.bodyId),
         modelConfiguration,
 
@@ -251,6 +273,7 @@ export class PlanetaryThermalApplicationSession {
     selections: readonly PhysicalEventModelConfigurationSelection[],
   ): Promise<PhysicalEventModelConfigurationResult> {
     if (this.closed) throw new Error("thermalPlanetSessionClosed");
+    if (this.ticking) throw new Error("thermalModelConfigurationUpdateDuringTick");
     if (!this.modelConfiguration) return { ok: false, error: "invalidConfiguration", detail: "physicalEventModelsNotConfigured" };
     return this.modelConfiguration.save(expectedRevision, selections);
   }

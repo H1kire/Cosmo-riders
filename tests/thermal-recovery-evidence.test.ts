@@ -106,6 +106,37 @@ test("adapter archives exported evidence and exposes verified durable retrieval"
   assert.deepEqual(await adapter.readRecoveryEvidence(summaries[0]!.evidenceId), bundle);
 });
 
+
+test("adapter rejects archived evidence when the stored payload no longer matches its SHA-256 seal", async () => {
+  const valid = await createThermalRecoveryEvidence(scope, records, 504);
+  const corrupted = {
+    ...valid,
+    records: {
+      ...valid.records,
+      head: { ...(valid.records.head as object), revision: "tampered" },
+    },
+  };
+  const store: PlanetaryThermalPersistenceStore = {
+    async initialize() { return false; },
+    async load() { return { head: null, checkpoint: null, journal: [] }; },
+    async commit() { return false; },
+    async checkpoint() { return false; },
+    async readRecoveryEvidence() {
+      return {
+        evidenceId: "corrupt-archive", scope, capturedAtUnixMs: valid.exportedAtUnixMs,
+        digestHex: valid.integrity.digestHex, bundle: corrupted,
+      };
+    },
+  };
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
+    createTransactionId: () => "unused",
+  });
+  await assert.rejects(
+    () => adapter.readRecoveryEvidence("corrupt-archive"),
+    /thermalPersistenceEvidenceArchiveIntegrityFailed/,
+  );
+});
+
 test("adapter fails closed when durable evidence archive is unavailable", async () => {
   const store: PlanetaryThermalPersistenceStore = {
     async initialize() { return false; },

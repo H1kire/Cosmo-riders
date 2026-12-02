@@ -472,11 +472,57 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     return backup;
   }
 
-  /** Exports original persisted records as a sealed, immutable forensic evidence bundle. */
+  /** Captures and durably archives original records before returning evidence to lifecycle policy. */
   async exportRecoveryEvidence(scope: ThermalScope): Promise<ThermalRecoveryEvidenceBundle> {
     if (!this.store.readEvidence) throw new Error("thermalPersistenceEvidenceExportUnsupported");
+    if (!this.store.putRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
     const records = await this.store.readEvidence(scope);
-    return createThermalRecoveryEvidence(scope, records, this.options.now?.() ?? Date.now());
+    const bundle = await createThermalRecoveryEvidence(scope, records, this.options.now?.() ?? Date.now());
+    const evidenceId = globalThis.crypto?.randomUUID?.();
+    if (!evidenceId) throw new Error("thermalPersistenceEvidenceIdUnavailable");
+    const archived = await this.store.putRecoveryEvidence({
+      evidenceId, scope: { ...scope }, capturedAtUnixMs: bundle.exportedAtUnixMs,
+      digestHex: bundle.integrity.digestHex, bundle,
+    });
+    if (!archived) throw new Error("thermalPersistenceEvidenceArchiveConflict");
+    return bundle;
+  }
+
+  /** Retrieves one archive entry after verifying its full SHA-256 payload. */
+  async readRecoveryEvidence(evidenceId: string): Promise<ThermalRecoveryEvidenceBundle | null> {
+    if (!this.store.readRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
+    const record = await this.store.readRecoveryEvidence(evidenceId);
+    if (!record) return null;
+    if (!sameScope(record.scope, record.bundle.scope)
+        || record.digestHex !== record.bundle.integrity.digestHex
+        || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
+        || !await verifyThermalRecoveryEvidence(record.bundle)) {
+      throw new Error("thermalPersistenceEvidenceArchiveIntegrityFailed");
+    }
+    return record.bundle;
+  }
+
+  /** Lists archived evidence after verifying every returned payload. */
+  async listRecoveryEvidence(scope?: ThermalScope): Promise<readonly {
+    readonly evidenceId: string;
+    readonly scope: ThermalScope;
+    readonly capturedAtUnixMs: number;
+    readonly digestHex: string;
+  }[]> {
+    if (!this.store.listRecoveryEvidence) throw new Error("thermalPersistenceEvidenceArchiveUnsupported");
+    const records = await this.store.listRecoveryEvidence(scope);
+    const summaries: Array<{ evidenceId: string; scope: ThermalScope; capturedAtUnixMs: number; digestHex: string }> = [];
+    for (const record of records) {
+      if (!sameScope(record.scope, record.bundle.scope)
+          || record.digestHex !== record.bundle.integrity.digestHex
+          || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
+          || !await verifyThermalRecoveryEvidence(record.bundle)) {
+        throw new Error("thermalPersistenceEvidenceArchiveIntegrityFailed");
+      }
+      summaries.push({ evidenceId: record.evidenceId, scope: record.scope,
+        capturedAtUnixMs: record.capturedAtUnixMs, digestHex: record.digestHex });
+    }
+    return summaries;
   }
 
   async readRevision(scope: ThermalScope, opening: ThermalReservoirSnapshot): Promise<string | null> {

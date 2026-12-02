@@ -36,7 +36,8 @@ Only Global and Regional scopes are supported.
 
 The active session exposes:
 
-`session.updatePhysicalEventModels(expectedRevision, selections)`
+- `session.loadPhysicalEventModelConfiguration()` to read the validated durable configuration and its current revision;
+- `session.updatePhysicalEventModels(expectedRevision, selections)` to persist a complete replacement selection set.
 
 This operation:
 - is rejected while a thermal tick is running;

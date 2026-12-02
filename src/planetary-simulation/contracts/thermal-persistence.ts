@@ -156,4 +156,24 @@ export interface PlanetaryThermalPersistenceStore {
   putRecoveryEvidence?(record: ThermalRecoveryEvidenceArchiveRecord): Promise<boolean>;
   readRecoveryEvidence?(evidenceId: string): Promise<ThermalRecoveryEvidenceArchiveRecord | null>;
   listRecoveryEvidence?(scope?: ThermalScope): Promise<readonly ThermalRecoveryEvidenceArchiveRecord[]>;
+  /** Deletes only verified, expired, unpinned archive entries; quarantined scopes are never pruned. */
+  pruneRecoveryEvidence?(policy: ThermalRecoveryEvidenceRetentionPolicy): Promise<ThermalRecoveryEvidenceRetentionReport>;
+}
+
+export interface ThermalRecoveryEvidenceRetentionPolicy {
+  readonly maxEntries: number;
+  readonly maxBytes: number;
+  readonly minRetainedPerScope: number;
+  readonly olderThanUnixMs: number;
+  readonly maxDeletesPerRun: number;
+}
+
+export interface ThermalRecoveryEvidenceRetentionReport {
+  readonly examinedEntries: number;
+  readonly remainingEntries: number;
+  readonly estimatedBytesBefore: number;
+  readonly estimatedBytesAfter: number;
+  readonly deletedEvidenceIds: readonly string[];
+  readonly protectedQuarantinedScopes: readonly string[];
+  readonly overBudget: boolean;
 }

@@ -82,29 +82,22 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
 
 
   async listQuarantines(): Promise<readonly ThermalQuarantineRecord[]> {
-    const candidate = this.store as PlanetaryThermalPersistenceStore & {
-      listQuarantines?: () => Promise<readonly ThermalQuarantineRecord[]>;
-    };
-    if (!candidate.listQuarantines) throw new Error("thermalPersistenceQuarantineUnsupported");
-    return candidate.listQuarantines();
+    if (!this.store.listQuarantines) throw new Error("thermalPersistenceQuarantineUnsupported");
+    return this.store.listQuarantines();
   }
 
   async putQuarantine(record: ThermalQuarantineRecord): Promise<ThermalQuarantineRecord> {
     if (this.leaseRequired && !this.leaseToken) throw new Error("thermalPersistenceLeaseRequired");
-    const candidate = this.store as PlanetaryThermalPersistenceStore & {
-      putQuarantine?: (record: ThermalQuarantineRecord, token: ThermalLeaseToken) => Promise<ThermalQuarantineRecord>;
-    };
-    if (!candidate.putQuarantine || !this.leaseToken) throw new Error("thermalPersistenceQuarantineUnsupported");
-    return candidate.putQuarantine(record, this.leaseToken);
+    const token = this.leaseToken;
+    if (!this.store.putQuarantine || !token) throw new Error("thermalPersistenceQuarantineUnsupported");
+    return this.store.putQuarantine(record, token);
   }
 
   async clearQuarantine(expected: ThermalQuarantineRecord): Promise<boolean> {
     if (this.leaseRequired && !this.leaseToken) throw new Error("thermalPersistenceLeaseRequired");
-    const candidate = this.store as PlanetaryThermalPersistenceStore & {
-      clearQuarantine?: (expected: ThermalQuarantineRecord, token: ThermalLeaseToken) => Promise<boolean>;
-    };
-    if (!candidate.clearQuarantine || !this.leaseToken) throw new Error("thermalPersistenceQuarantineUnsupported");
-    return candidate.clearQuarantine(expected, this.leaseToken);
+    const token = this.leaseToken;
+    if (!this.store.clearQuarantine || !token) throw new Error("thermalPersistenceQuarantineUnsupported");
+    return this.store.clearQuarantine(expected, token);
   }
 
   async initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean> {

@@ -10,8 +10,10 @@ import type {
   ThermalLeaseToken,
   ThermalQuarantineRecord,
   ThermalPersistenceRawEvidence,
+  ThermalRecoveryRepairAuditRecord,
 } from "./contracts/thermal-persistence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
+import type { ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 
 interface StoredHead extends ThermalPersistenceHead {
   readonly scopeKey: string;
@@ -44,7 +46,11 @@ export type ThermalIndexedDbFaultPoint =
   | "commit.afterTransactionIdentityWrite"
   | "commit.afterHeadWrite"
   | "checkpoint.afterCheckpointWrite"
-  | "checkpoint.afterFirstJournalDelete";
+  | "checkpoint.afterFirstJournalDelete"
+  | "repair.afterBackupWrite"
+  | "repair.afterHeadWrite"
+  | "repair.afterAuditWrite"
+  | "repair.afterQuarantineDelete";
 
 export interface ThermalIndexedDbOptions {
   readonly databaseName?: string;
@@ -68,6 +74,8 @@ const JOURNAL = "thermalJournal";
 const TRANSACTIONS = "thermalTransactions";
 const LEASES = "thermalLeases";
 const QUARANTINES = "thermalQuarantines";
+const REPAIR_AUDITS = "thermalRepairAudits";
+const REPAIR_BACKUPS = "thermalRepairBackups";
 
 function scopeKey(scope: ThermalScope): string {
   return scope.kind === "global" ? "global" : `regional:${scope.regionId}`;
@@ -113,7 +121,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   static async open(options: ThermalIndexedDbOptions = {}): Promise<PlanetaryThermalIndexedDbStore> {
     const factory = options.indexedDBFactory ?? globalThis.indexedDB;
     if (!factory) throw new ThermalIndexedDbError("IndexedDB is unavailable in this environment", "unavailable");
-    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? 3);
+    const request = factory.open(options.databaseName ?? "cosmo-riders-planetary-thermal", options.databaseVersion ?? 5);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(HEADS)) db.createObjectStore(HEADS, { keyPath: "scopeKey" });
@@ -127,6 +135,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       }
       if (!db.objectStoreNames.contains(LEASES)) db.createObjectStore(LEASES, { keyPath: "key" });
       if (!db.objectStoreNames.contains(QUARANTINES)) db.createObjectStore(QUARANTINES, { keyPath: "scopeKey" });
+      if (!db.objectStoreNames.contains(REPAIR_AUDITS)) db.createObjectStore(REPAIR_AUDITS, { keyPath: "repairId" });
+      if (!db.objectStoreNames.contains(REPAIR_BACKUPS)) db.createObjectStore(REPAIR_BACKUPS, { keyPath: "repairId" });
     };
     let database: IDBDatabase;
     try {
@@ -607,6 +617,124 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     } catch (error) {
       throw new ThermalIndexedDbError(String(error), "transactionFailed");
     }
+  }
+
+  /**
+   * Restores only the authoritative Head from a validated checkpoint+journal
+   * chain. Snapshot comparison, Head write, durable backup, audit and Regional
+   * quarantine removal share one lease-fenced IndexedDB transaction.
+   */
+  async repairAuthoritativeHead(input: {
+    readonly scope: ThermalScope;
+    readonly expectedRecords: ThermalPersistenceRawEvidence;
+    readonly restoredHead: ThermalPersistenceHead;
+    readonly lastSequence: string;
+    readonly audit: ThermalRecoveryRepairAuditRecord;
+    readonly backup: ThermalRecoveryEvidenceBundle;
+    readonly leaseToken: ThermalLeaseToken;
+  }): Promise<boolean> {
+    const key = scopeKey(input.scope);
+    if (!input.audit?.repairId?.trim() || input.audit.repairId.length > 256
+        || !sameScope(input.scope, input.restoredHead.scope)
+        || !sameScope(input.scope, input.restoredHead.snapshot.scope)
+        || !isDecimal(input.lastSequence) || !isDecimal(input.restoredHead.revision)
+        || !input.leaseToken?.ownerId.trim() || !isDecimal(input.leaseToken.generation)
+        || !sameScope(input.scope, input.audit.scope)
+        || input.audit.outcome !== "committed"
+        || !/^[a-f0-9]{64}$/.test(input.audit.sourceDigestHex)
+        || !/^[a-f0-9]{64}$/.test(input.audit.backupDigestHex)
+        || input.backup.integrity?.digestHex !== input.audit.backupDigestHex
+        || !Number.isSafeInteger(input.audit.startedAtUnixMs) || input.audit.startedAtUnixMs < 0
+        || !Number.isSafeInteger(input.audit.completedAtUnixMs) || input.audit.completedAtUnixMs < input.audit.startedAtUnixMs
+        || JSON.stringify(input.backup.records) !== JSON.stringify(input.expectedRecords)
+        || input.audit.restoredHead.revision !== input.restoredHead.revision
+        || input.audit.restoredHead.lastSequence !== input.lastSequence
+        || !sameScope(input.scope, input.backup.scope)) {
+      throw new ThermalIndexedDbError("Invalid controlled repair request", "invalidInput");
+    }
+    const stores = input.scope.kind === "regional"
+      ? [HEADS, CHECKPOINTS, JOURNAL, LEASES, QUARANTINES, REPAIR_AUDITS, REPAIR_BACKUPS]
+      : [HEADS, CHECKPOINTS, JOURNAL, LEASES, REPAIR_AUDITS, REPAIR_BACKUPS];
+    const transaction = this.database.transaction(stores, "readwrite");
+    const done = transactionDone(transaction);
+    const requests: IDBRequest<unknown>[] = [
+      transaction.objectStore(HEADS).get(key),
+      transaction.objectStore(CHECKPOINTS).get(key),
+      transaction.objectStore(JOURNAL).index("byScope").getAll(key),
+      transaction.objectStore(LEASES).get("planet"),
+      transaction.objectStore(REPAIR_AUDITS).get(input.audit.repairId),
+      transaction.objectStore(REPAIR_BACKUPS).get(input.audit.repairId),
+    ];
+    if (input.scope.kind === "regional") requests.push(transaction.objectStore(QUARANTINES).get(key));
+    let completed = false;
+    let rejected = false;
+    let ready = 0;
+    const values: unknown[] = [];
+    const finish = () => {
+      if (ready !== requests.length) return;
+      const [head, checkpoint, journal, lease, existingAudit, existingBackup, quarantine] = values as [
+        StoredHead | undefined, StoredCheckpoint | undefined, StoredJournalEntry[],
+        StoredLease | undefined, unknown, unknown, StoredQuarantine | undefined,
+      ];
+      const currentRecords: ThermalPersistenceRawEvidence = {
+        head: head ?? null, checkpoint: checkpoint ?? null, journal: journal ?? [],
+        quarantine: input.scope.kind === "regional" ? quarantine ?? null : null,
+      };
+      const leaseValid = !!lease && lease.ownerId === input.leaseToken.ownerId
+        && lease.generation === input.leaseToken.generation && lease.expiresAtUnixMs > this.now();
+      if (!leaseValid || existingAudit || existingBackup
+          || !sameSnapshot(currentRecords, input.expectedRecords)
+          || (input.scope.kind === "regional" && !quarantine)) {
+        rejected = true;
+        try { transaction.abort(); } catch { /* already inactive */ }
+        return;
+      }
+      transaction.objectStore(REPAIR_BACKUPS).add({ repairId: input.audit.repairId, bundle: input.backup });
+      if (this.injectFault("repair.afterBackupWrite", transaction)) return;
+      transaction.objectStore(HEADS).put({
+        scope: input.scope, scopeKey: key, revision: input.restoredHead.revision,
+        snapshot: input.restoredHead.snapshot, lastSequence: input.lastSequence,
+      } satisfies StoredHead);
+      if (this.injectFault("repair.afterHeadWrite", transaction)) return;
+      transaction.objectStore(REPAIR_AUDITS).add({ ...input.audit, scopeKey: key });
+      if (this.injectFault("repair.afterAuditWrite", transaction)) return;
+      if (input.scope.kind === "regional") {
+        transaction.objectStore(QUARANTINES).delete(key);
+        if (this.injectFault("repair.afterQuarantineDelete", transaction)) return;
+      }
+      completed = true;
+    };
+    requests.forEach((request, index) => {
+      request.onsuccess = () => { values[index] = request.result; ready++; finish(); };
+      request.onerror = () => { rejected = true; try { transaction.abort(); } catch { /* inactive */ } };
+    });
+    try {
+      await done;
+      return completed;
+    } catch (error) {
+      if (rejected) return false;
+      throw new ThermalIndexedDbError(String(error), "transactionFailed");
+    }
+  }
+
+  async listRepairAudits(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]> {
+    const transaction = this.database.transaction([REPAIR_AUDITS], "readonly");
+    const done = transactionDone(transaction);
+    const stored = await requestValue(transaction.objectStore(REPAIR_AUDITS).getAll()) as Array<ThermalRecoveryRepairAuditRecord & { scopeKey: string }>;
+    await done;
+    return stored
+      .filter(record => !scope || sameScope(record.scope, scope))
+      .map(({ scopeKey: _scopeKey, ...record }) => record)
+      .sort((a, b) => a.completedAtUnixMs - b.completedAtUnixMs || a.repairId.localeCompare(b.repairId));
+  }
+
+  async readRepairBackup(repairId: string): Promise<ThermalRecoveryEvidenceBundle | null> {
+    if (!repairId.trim()) throw new ThermalIndexedDbError("Invalid repair id", "invalidInput");
+    const transaction = this.database.transaction([REPAIR_BACKUPS], "readonly");
+    const done = transactionDone(transaction);
+    const record = await requestValue(transaction.objectStore(REPAIR_BACKUPS).get(repairId)) as { bundle?: ThermalRecoveryEvidenceBundle } | undefined;
+    await done;
+    return record?.bundle ?? null;
   }
 
   close(): void {

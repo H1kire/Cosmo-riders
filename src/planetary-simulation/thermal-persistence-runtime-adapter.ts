@@ -1,12 +1,12 @@
 import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
-import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord, ThermalPersistenceRawEvidence, ThermalPersistenceHead, ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken, ThermalQuarantineRecord, ThermalPersistenceRawEvidence, ThermalPersistenceHead, ThermalPersistenceCheckpoint, ThermalPersistenceJournalEntry, ThermalRecoveryRepairAuditRecord } from "./contracts/thermal-persistence";
 import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
 import { inspectThermalRecovery, type ThermalRecoveryDiagnosticReport } from "./thermal-recovery-diagnostics";
-import { createThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
+import { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 import { createThermalRecoveryRepairPreflight, type ThermalRecoveryRepairPreflightReport } from "./thermal-recovery-repair-preflight";
 import type { PlanetaryThermalPersistence } from "./thermal-runtime";
 
@@ -168,6 +168,136 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       currentRecords,
       inspectedAtUnixMs: this.options.now?.() ?? Date.now(),
     });
+  }
+
+  async executeControlledRepair(input: {
+    readonly scope: ThermalScope;
+    readonly evidence: ThermalRecoveryEvidenceBundle;
+    readonly preflight: ThermalRecoveryRepairPreflightReport;
+    readonly ownerId: string;
+    readonly leaseTtlMs: number;
+    readonly repairId: string;
+  }): Promise<{
+    readonly status: "committed" | "leaseUnavailable" | "staleSource" | "rejected" | "unsupported" | "failed";
+    readonly audit: ThermalRecoveryRepairAuditRecord | null;
+    readonly failureCode: string | null;
+    readonly leaseReleased: boolean;
+  }> {
+    const rejected = (status: "rejected" | "unsupported" | "failed", code: string) => ({
+      status, audit: null, failureCode: code, leaseReleased: true,
+    } as const);
+    if (!this.store.repairAuthoritativeHead || !this.store.readEvidence) {
+      return rejected("unsupported", "thermalControlledRepairUnsupported");
+    }
+    if (!input.ownerId.trim() || !input.repairId.trim() || input.repairId.length > 256
+        || !Number.isSafeInteger(input.leaseTtlMs) || input.leaseTtlMs < 1000) {
+      return rejected("rejected", "thermalControlledRepairInvalidRequest");
+    }
+    if (input.preflight.status !== "ready" || !input.preflight.plan || !input.preflight.backup
+        || !sameScope(input.scope, input.preflight.scope)
+        || !sameScope(input.scope, input.preflight.plan.scope)
+        || !sameScope(input.scope, input.evidence.scope)
+        || input.preflight.plan.sourceDigestHex !== input.evidence.integrity.digestHex
+        || input.preflight.plan.permittedNextAction !== "design-controlled-repair") {
+      return rejected("rejected", "thermalControlledRepairPreflightMismatch");
+    }
+    if (!await verifyThermalRecoveryEvidence(input.evidence)
+        || !await verifyThermalRecoveryEvidence(input.preflight.backup)
+        || JSON.stringify(input.preflight.backup.records) !== JSON.stringify(input.evidence.records)
+        || input.preflight.backup.integrity.digestHex !== input.preflight.plan.backupDigestHex) {
+      return rejected("rejected", "thermalControlledRepairEvidenceInvalid");
+    }
+    if (input.preflight.diagnosticStatus !== "missingHead"
+        && input.preflight.diagnosticStatus !== "authoritativeHeadMismatch") {
+      return rejected("rejected", "thermalControlledRepairDiagnosticNotSupported");
+    }
+    const recovered = recoverThermalPersistence(
+      input.evidence.records.checkpoint as ThermalPersistenceCheckpoint | null,
+      input.evidence.records.journal as ThermalPersistenceJournalEntry[],
+      input.scope,
+    );
+    if (recovered.ok === false) return rejected("rejected", "thermalControlledRepairRecoveryChainInvalid");
+    const diagnostic = inspectThermalRecovery(input.scope, {
+      head: input.evidence.records.head as ThermalPersistenceHead | null,
+      checkpoint: input.evidence.records.checkpoint as ThermalPersistenceCheckpoint | null,
+      journal: input.evidence.records.journal as ThermalPersistenceJournalEntry[],
+    }, this.options.now?.() ?? Date.now());
+    if (diagnostic.status !== input.preflight.diagnosticStatus) {
+      return rejected("rejected", "thermalControlledRepairDiagnosticChanged");
+    }
+    const lease = await this.acquireLease(input.ownerId, input.leaseTtlMs);
+    if (!lease) return {
+      status: "leaseUnavailable", audit: null,
+      failureCode: "thermalControlledRepairLeaseUnavailable", leaseReleased: true,
+    };
+    const startedAtUnixMs = this.options.now?.() ?? Date.now();
+    let audit: ThermalRecoveryRepairAuditRecord | null = null;
+    let status: "committed" | "staleSource" | "rejected" | "failed" = "failed";
+    let failureCode: string | null = "thermalControlledRepairFailed";
+    try {
+      const currentHead = input.evidence.records.head as (ThermalPersistenceHead & { lastSequence?: string }) | null;
+      const restoredHead = recovered.head;
+      const completedAtUnixMs = this.options.now?.() ?? Date.now();
+      audit = {
+        schemaVersion: 1,
+        repairId: input.repairId,
+        scope: { ...input.scope },
+        startedAtUnixMs,
+        completedAtUnixMs,
+        diagnosticStatus: input.preflight.diagnosticStatus,
+        sourceDigestHex: input.evidence.integrity.digestHex,
+        backupDigestHex: input.preflight.backup.integrity.digestHex,
+        priorHead: currentHead ? {
+          revision: currentHead.revision,
+          snapshot: currentHead.snapshot,
+          lastSequence: currentHead.lastSequence ?? "0",
+        } : null,
+        restoredHead: {
+          revision: restoredHead.revision,
+          snapshot: restoredHead.snapshot,
+          lastSequence: recovered.lastSequence,
+        },
+        leaseOwnerId: lease.ownerId,
+        leaseGeneration: lease.generation,
+        outcome: "committed",
+      };
+      const committed = await this.store.repairAuthoritativeHead({
+        scope: input.scope,
+        expectedRecords: input.evidence.records,
+        restoredHead,
+        lastSequence: recovered.lastSequence,
+        audit,
+        backup: input.preflight.backup,
+        leaseToken: { ownerId: lease.ownerId, generation: lease.generation },
+      });
+      if (committed) {
+        status = "committed";
+        failureCode = null;
+      } else {
+        status = "staleSource";
+        failureCode = "thermalControlledRepairSourceChangedOrLeaseLost";
+        audit = null;
+      }
+    } catch (error) {
+      status = "failed";
+      failureCode = error instanceof Error ? error.message.slice(0, 256) : "thermalControlledRepairFailed";
+      audit = null;
+    } finally {
+      await this.releaseLease().catch(() => undefined);
+    }
+    return { status, audit, failureCode, leaseReleased: this.leaseToken === null };
+  }
+
+  async listRepairAudits(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]> {
+    if (!this.store.listRepairAudits) throw new Error("thermalRepairAuditUnsupported");
+    return this.store.listRepairAudits(scope);
+  }
+
+  async readRepairBackup(repairId: string): Promise<ThermalRecoveryEvidenceBundle | null> {
+    if (!this.store.readRepairBackup) throw new Error("thermalRepairBackupUnsupported");
+    const backup = await this.store.readRepairBackup(repairId);
+    if (backup && !await verifyThermalRecoveryEvidence(backup)) throw new Error("thermalRepairBackupIntegrityFailed");
+    return backup;
   }
 
   /** Exports original persisted records as a sealed, immutable forensic evidence bundle. */

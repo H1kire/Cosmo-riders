@@ -1,0 +1,115 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PlanetaryThermalPersistenceRuntimeAdapter } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
+import { verifyThermalRecoveryEvidence } from "../src/planetary-simulation/thermal-recovery-evidence.ts";
+
+const available = typeof globalThis.indexedDB !== "undefined";
+let counter = 0;
+
+async function corruptHead(databaseName: string, key: string, revision: string): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(databaseName);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["thermalHeads"], "readwrite");
+    const request = tx.objectStore("thermalHeads").get(key);
+    request.onsuccess = () => {
+      const head = request.result;
+      if (!head) { tx.abort(); return; }
+      head.revision = revision;
+      tx.objectStore("thermalHeads").put(head);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  db.close();
+}
+
+test("controlled repair restores a mismatched Head and atomically persists its backup and audit", { skip: !available }, async () => {
+  const databaseName = `thermal-controlled-repair-${++counter}`;
+  const scope = { kind: "regional", regionId: 77 } as const;
+  const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+  const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+    databaseName, createTransactionId: () => `repair-seed-${counter}`, now: () => 9000,
+  });
+  try {
+    assert.equal(await adapter.initialize(scope, snapshot("0")), true);
+    assert.equal(await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("10"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
+    }), true);
+    const lease = await adapter.acquireLease("repair-quarantine-writer", 5000);
+    assert.ok(lease);
+    await adapter.putQuarantine({
+      schemaVersion: 1, scope,
+      reason: "thermalPersistenceRecoveryFailed:authoritativeHeadMismatch",
+      detectedAtUnixMs: 8000,
+    });
+    assert.equal(await adapter.releaseLease(), true);
+    await corruptHead(databaseName, "regional:77", "99");
+
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    const preflight = await adapter.prepareRepairPreflight(scope, evidence);
+    assert.equal(preflight.status, "ready");
+    assert.equal(preflight.diagnosticStatus, "authoritativeHeadMismatch");
+    const result = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-executor",
+      leaseTtlMs: 5000, repairId: "repair-regional-77",
+    });
+    assert.equal(result.status, "committed");
+    assert.ok(result.audit);
+    assert.equal(result.leaseReleased, true);
+    const recovered = await adapter.loadRecovered(scope);
+    assert.equal(recovered.revision, "1");
+    assert.equal(recovered.lastSequence, "1");
+    const after = await adapter.exportRecoveryEvidence(scope);
+    assert.equal(after.records.quarantine, null);
+    assert.equal((after.records.head as { revision: string }).revision, "1");
+    const audits = await adapter.listRepairAudits(scope);
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0]?.sourceDigestHex, evidence.integrity.digestHex);
+    const backup = await adapter.readRepairBackup("repair-regional-77");
+    assert.ok(backup);
+    assert.equal(await verifyThermalRecoveryEvidence(backup!), true);
+    assert.deepEqual(backup!.records, evidence.records);
+  } finally {
+    await adapter.releaseLease().catch(() => false);
+    adapter.close();
+  }
+});
+
+test("controlled repair rejects stale source and persists neither backup nor audit", { skip: !available }, async () => {
+  const databaseName = `thermal-controlled-repair-stale-${++counter}`;
+  const scope = { kind: "regional", regionId: 78 } as const;
+  const snapshot = (time: string) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+  const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+    databaseName, createTransactionId: () => `repair-stale-seed-${counter}`, now: () => 9100,
+  });
+  try {
+    await adapter.initialize(scope, snapshot("0"));
+    const lease = await adapter.acquireLease("repair-stale-quarantine", 5000);
+    assert.ok(lease);
+    await adapter.putQuarantine({
+      schemaVersion: 1, scope, reason: "test:missingHead", detectedAtUnixMs: 9000,
+    });
+    await adapter.releaseLease();
+    await corruptHead(databaseName, "regional:78", "5");
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    const preflight = await adapter.prepareRepairPreflight(scope, evidence);
+    assert.equal(preflight.status, "ready");
+    await corruptHead(databaseName, "regional:78", "6");
+    const result = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-stale-executor",
+      leaseTtlMs: 5000, repairId: "repair-stale-78",
+    });
+    assert.equal(result.status, "staleSource");
+    assert.equal((await adapter.listRepairAudits(scope)).length, 0);
+    assert.equal(await adapter.readRepairBackup("repair-stale-78"), null);
+  } finally {
+    await adapter.releaseLease().catch(() => false);
+    adapter.close();
+  }
+});

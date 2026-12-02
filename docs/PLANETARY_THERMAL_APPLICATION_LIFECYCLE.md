@@ -223,3 +223,18 @@ The digest detects accidental or post-export modification; it is not a digital s
 The plan only authorizes the next design step. Regional preflight requires a matching durable quarantine record. Global state has no Regional quarantine record by design and is gated by its diagnostic status instead. It does not contain a repair algorithm and cannot execute a repair. It requires an exclusive lease and a fresh source revalidation inside the eventual repair transaction. No checkpoint, journal, head, quarantine or other IndexedDB record is written or modified by preflight. The backup exists only in memory until the caller explicitly exports or stores it through a separately designed mechanism; it is not a durable on-disk or IndexedDB backup.
 
 Statuses are `ready`, `invalidEvidence`, `scopeMismatch`, `sourceChanged`, `backupVerificationFailed`, `diagnosticRejected` and `preflightFailed`. A successful preflight is a point-in-time authorization to design a controlled repair, not a guarantee that the source remains unchanged afterwards.
+
+
+## Controlled Head repair transaction and durable audit trail
+
+The first controlled execution path repairs only the authoritative Head when the checkpoint and journal independently form a valid recovery chain and diagnostics report `missingHead` or `authoritativeHeadMismatch`. Corrupt or missing checkpoints and corrupt journals are deliberately rejected by execution; they need a separate recovery source and are not reconstructed from incomplete data.
+
+`executeControlledRepair` validates the original Evidence Bundle and the immutable preflight backup, confirms that both describe the same raw records, re-runs recovery and diagnostics, and acquires the global exclusive lease. The IndexedDB transaction then re-reads the raw Head, Checkpoint, ordered Journal, Regional Quarantine and lease. It compares the complete raw snapshot with the verified evidence and validates the lease owner, generation and expiry before any write.
+
+A successful transaction writes the reconstructed authoritative Head from the validated checkpoint+journal result, stores the verified raw Evidence backup in `thermalRepairBackups`, stores a durable metadata record in `thermalRepairAudits`, and removes the Regional quarantine record. Checkpoint and Journal remain untouched.
+
+All writes and quarantine removal share one IndexedDB transaction. A fault at any injected write boundary aborts the entire transaction. The source comparison and lease fencing are performed inside that same transaction, preventing a stale preflight or expired lease from authorizing a repair. Global repairs do not require Regional quarantine metadata.
+
+Database schema version 5 adds the two repair stores. `listRepairAudits(scope?)` returns metadata-only audit records; `readRepairBackup(repairId)` retrieves the persisted evidence backup and verifies its SHA-256 before returning it. The backup is durable and separate from the authoritative simulation records.
+
+This stage does not rewrite a corrupt checkpoint or journal, replay physics, alter thermal values, or clear quarantine after a failed transaction. The supported operation restores only the Head that is mathematically derivable from an intact checkpoint+journal chain.

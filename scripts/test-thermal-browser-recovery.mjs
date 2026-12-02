@@ -640,6 +640,78 @@ async function runRepairPreflightScenario(page) {
   console.log("PASS Chromium repair preflight, verified backup and source immutability");
 }
 
+
+async function runControlledRepairScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
+    const { verifyThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-controlled-repair";
+    const scope = { kind: "regional", regionId: 81 };
+    const snapshot = time => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+    const adapter = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName, createTransactionId: () => "repair-browser-" + crypto.randomUUID(), now: () => 9900,
+    });
+    await adapter.initialize(scope, snapshot("0"));
+    await adapter.compareAndCommit({
+      scope, expectedRevision: "0", opening: snapshot("0"), candidate: snapshot("20"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "20", events: [] },
+    });
+    const lease = await adapter.acquireLease("repair-browser-quarantine", 5000);
+    if (!lease) throw new Error("could not acquire quarantine lease");
+    await adapter.putQuarantine({
+      schemaVersion: 1, scope,
+      reason: "thermalPersistenceRecoveryFailed:authoritativeHeadMismatch",
+      detectedAtUnixMs: 9800,
+    });
+    await adapter.releaseLease();
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(["thermalHeads"], "readwrite");
+      const store = tx.objectStore("thermalHeads");
+      const request = store.get("regional:81");
+      request.onsuccess = () => {
+        const head = request.result;
+        head.revision = "50";
+        store.put(head);
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("head corruption failed"));
+    });
+    db.close();
+    const evidence = await adapter.exportRecoveryEvidence(scope);
+    const preflight = await adapter.prepareRepairPreflight(scope, evidence);
+    const repair = await adapter.executeControlledRepair({
+      scope, evidence, preflight, ownerId: "repair-browser-executor",
+      leaseTtlMs: 5000, repairId: "browser-repair-81",
+    });
+    const recovered = await adapter.loadRecovered(scope);
+    const audits = await adapter.listRepairAudits(scope);
+    const backup = await adapter.readRepairBackup("browser-repair-81");
+    const backupValid = backup ? await verifyThermalRecoveryEvidence(backup) : false;
+    const after = await adapter.exportRecoveryEvidence(scope);
+    adapter.close();
+    return {
+      preflight: preflight.status, repair: repair.status, revision: recovered.revision,
+      lastSequence: recovered.lastSequence, auditCount: audits.length,
+      backupValid, quarantine: after.records.quarantine,
+    };
+  `);
+  assert.equal(result.preflight, "ready");
+  assert.equal(result.repair, "committed");
+  assert.equal(result.revision, "1");
+  assert.equal(result.lastSequence, "1");
+  assert.equal(result.auditCount, 1);
+  assert.equal(result.backupValid, true);
+  assert.equal(result.quarantine, null);
+  console.log("PASS Chromium atomic controlled Head repair, durable backup and audit");
+}
+
 async function stopChromiumGracefully() {
   try { await browser?.close(); } catch { /* process may already be gone */ }
   if (browserProcess && browserProcess.exitCode === null && browserProcess.signalCode === null) {
@@ -661,6 +733,7 @@ try {
   await runBrowserIntegrityScenario(page);
   await runEvidenceExportScenario(page);
   await runRepairPreflightScenario(page);
+  await runControlledRepairScenario(page);
   await seedCrashRecoveryData(page);
 
   const killed = browserProcess;

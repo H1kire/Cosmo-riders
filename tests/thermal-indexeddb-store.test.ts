@@ -233,3 +233,101 @@ test("expired lease fencing rejects a stale tab commit after ownership takeover"
     store.close();
   }
 });
+
+test("controlled repair atomically restores Head, stores backup and audit, and clears Regional quarantine", { skip: !available }, async () => {
+  const databaseName = `thermal-repair-${++databaseCounter}`;
+  const regional = { kind: "regional", regionId: 9 } as const;
+  const regionalSnapshot = (time: string) => ({ scope: regional, accountedAtGameMicros: time, reservoirs: [] });
+  const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 4000 });
+  try {
+    assert.equal(await store.initialize(regional, regionalSnapshot("0")), true);
+    assert.equal(await store.commit({
+      transactionId: "repair-seed", scope: regional, expectedRevision: "0",
+      opening: regionalSnapshot("0"), candidate: regionalSnapshot("10"),
+      batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
+    }), true);
+    const lease = await store.acquireLease("repair-owner", 5000);
+    assert.ok(lease);
+    await store.putQuarantine({
+      schemaVersion: 1, scope: regional,
+      reason: "thermalPersistenceRecoveryFailed:authoritativeHeadMismatch", detectedAtUnixMs: 3000,
+    }, { ownerId: lease.ownerId, generation: lease.generation });
+    await store.releaseLease({ ownerId: lease.ownerId, generation: lease.generation });
+    const before = await store.readEvidence(regional);
+    const oldHead = before.head as { revision: string; snapshot: ReturnType<typeof regionalSnapshot>; lastSequence: string };
+    const lease2 = await store.acquireLease("repair-owner", 5000);
+    assert.ok(lease2);
+    const { createThermalRecoveryEvidence } = await import("../src/planetary-simulation/thermal-recovery-evidence.ts");
+    const backup = await createThermalRecoveryEvidence(regional, before, 4000);
+    const restoredSnapshot = regionalSnapshot("10");
+    const audit = {
+      schemaVersion: 1 as const, repairId: "repair-atomic-1", scope: regional,
+      startedAtUnixMs: 4000, completedAtUnixMs: 4001,
+      diagnosticStatus: "authoritativeHeadMismatch" as const,
+      sourceDigestHex: "a".repeat(64), backupDigestHex: backup.integrity.digestHex,
+      priorHead: { revision: oldHead.revision, snapshot: oldHead.snapshot, lastSequence: oldHead.lastSequence },
+      restoredHead: { revision: "1", snapshot: restoredSnapshot, lastSequence: "1" },
+      leaseOwnerId: lease2.ownerId, leaseGeneration: lease2.generation, outcome: "committed" as const,
+    };
+    const repaired = await store.repairAuthoritativeHead({
+      scope: regional, expectedRecords: before,
+      restoredHead: { scope: regional, revision: "1", snapshot: restoredSnapshot },
+      lastSequence: "1", audit, backup,
+      leaseToken: { ownerId: lease2.ownerId, generation: lease2.generation },
+    });
+    assert.equal(repaired, true);
+    const after = await store.readEvidence(regional);
+    assert.equal((after.head as { revision: string }).revision, "1");
+    assert.equal(after.quarantine, null);
+    assert.deepEqual(after.checkpoint, before.checkpoint);
+    assert.deepEqual(after.journal, before.journal);
+    assert.equal((await store.listRepairAudits(regional)).length, 1);
+    assert.equal((await store.readRepairBackup("repair-atomic-1"))?.integrity.digestHex, backup.integrity.digestHex);
+  } finally {
+    store.close();
+  }
+});
+
+test("controlled repair fault injection rolls back Head, quarantine, backup and audit together", { skip: !available }, async () => {
+  let armed = false;
+  const regional = { kind: "regional", regionId: 10 } as const;
+  const regionalSnapshot = (time: string) => ({ scope: regional, accountedAtGameMicros: time, reservoirs: [] });
+  const store = await PlanetaryThermalIndexedDbStore.open({
+    databaseName: `thermal-repair-fault-${++databaseCounter}`,
+    now: () => 5000,
+    faultInjector: point => armed && point === "repair.afterAuditWrite",
+  });
+  try {
+    assert.equal(await store.initialize(regional, regionalSnapshot("0")), true);
+    const lease = await store.acquireLease("repair-fault-owner", 5000);
+    assert.ok(lease);
+    await store.putQuarantine({
+      schemaVersion: 1, scope: regional, reason: "test:repair-fault", detectedAtUnixMs: 4900,
+    }, { ownerId: lease.ownerId, generation: lease.generation });
+    const before = await store.readEvidence(regional);
+    const { createThermalRecoveryEvidence } = await import("../src/planetary-simulation/thermal-recovery-evidence.ts");
+    const backup = await createThermalRecoveryEvidence(regional, before, 5000);
+    const audit = {
+      schemaVersion: 1 as const, repairId: "repair-fault-1", scope: regional,
+      startedAtUnixMs: 5000, completedAtUnixMs: 5001,
+      diagnosticStatus: "missingHead" as const,
+      sourceDigestHex: "b".repeat(64), backupDigestHex: backup.integrity.digestHex,
+      priorHead: null,
+      restoredHead: { revision: "0", snapshot: regionalSnapshot("0"), lastSequence: "0" },
+      leaseOwnerId: lease.ownerId, leaseGeneration: lease.generation, outcome: "committed" as const,
+    };
+    armed = true;
+    await assert.rejects(() => store.repairAuthoritativeHead({
+      scope: regional, expectedRecords: before,
+      restoredHead: { scope: regional, revision: "0", snapshot: regionalSnapshot("0") },
+      lastSequence: "0", audit, backup,
+      leaseToken: { ownerId: lease.ownerId, generation: lease.generation },
+    }));
+    armed = false;
+    assert.deepEqual(await store.readEvidence(regional), before);
+    assert.equal((await store.listRepairAudits(regional)).length, 0);
+    assert.equal(await store.readRepairBackup("repair-fault-1"), null);
+  } finally {
+    store.close();
+  }
+});

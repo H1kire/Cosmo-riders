@@ -62,6 +62,32 @@ export interface ThermalQuarantineRecord {
   readonly detectedAtUnixMs: number;
 }
 
+export type ThermalRepairDiagnosticStatus = "missingHead" | "authoritativeHeadMismatch";
+
+export interface ThermalRecoveryRepairAuditRecord {
+  readonly schemaVersion: 1;
+  readonly repairId: string;
+  readonly scope: ThermalScope;
+  readonly startedAtUnixMs: number;
+  readonly completedAtUnixMs: number;
+  readonly diagnosticStatus: ThermalRepairDiagnosticStatus;
+  readonly sourceDigestHex: string;
+  readonly backupDigestHex: string;
+  readonly priorHead: {
+    readonly revision: string;
+    readonly snapshot: ThermalReservoirSnapshot;
+    readonly lastSequence: string;
+  } | null;
+  readonly restoredHead: {
+    readonly revision: string;
+    readonly snapshot: ThermalReservoirSnapshot;
+    readonly lastSequence: string;
+  };
+  readonly leaseOwnerId: string;
+  readonly leaseGeneration: string;
+  readonly outcome: "committed";
+}
+
 export interface ThermalPersistenceCommit {
   readonly transactionId: string;
   readonly scope: ThermalScope;
@@ -110,4 +136,15 @@ export interface PlanetaryThermalPersistenceStore {
   listQuarantines?(): Promise<readonly ThermalQuarantineRecord[]>;
   putQuarantine?(record: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<ThermalQuarantineRecord>;
   clearQuarantine?(expected: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<boolean>;
+  repairAuthoritativeHead?(input: {
+    readonly scope: ThermalScope;
+    readonly expectedRecords: ThermalPersistenceRawEvidence;
+    readonly restoredHead: ThermalPersistenceHead;
+    readonly lastSequence: string;
+    readonly audit: ThermalRecoveryRepairAuditRecord;
+    readonly backup: import("../thermal-recovery-evidence").ThermalRecoveryEvidenceBundle;
+    readonly leaseToken: ThermalLeaseToken;
+  }): Promise<boolean>;
+  listRepairAudits?(scope?: ThermalScope): Promise<readonly ThermalRecoveryRepairAuditRecord[]>;
+  readRepairBackup?(repairId: string): Promise<import("../thermal-recovery-evidence").ThermalRecoveryEvidenceBundle | null>;
 }

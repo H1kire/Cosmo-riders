@@ -1,20 +1,15 @@
-import type { ThermalPersistenceRawEvidence } from "./contracts/thermal-persistence";
+import type {
+  ThermalPersistenceRawEvidence,
+  ThermalRecoveryEvidenceBundle,
+  ThermalRecoveryEvidencePayload,
+} from "./contracts/thermal-recovery-evidence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
 
-export interface ThermalRecoveryEvidencePayload {
-  readonly format: "cosmo-riders-thermal-recovery-evidence";
-  readonly schemaVersion: 1;
-  readonly exportedAtUnixMs: number;
-  readonly scope: ThermalScope;
-  readonly records: ThermalPersistenceRawEvidence;
-}
-
-export interface ThermalRecoveryEvidenceBundle extends ThermalRecoveryEvidencePayload {
-  readonly integrity: {
-    readonly algorithm: "SHA-256";
-    readonly digestHex: string;
-  };
-}
+export type {
+  ThermalPersistenceRawEvidence,
+  ThermalRecoveryEvidenceBundle,
+  ThermalRecoveryEvidencePayload,
+} from "./contracts/thermal-recovery-evidence";
 
 function canonicalJson(value: unknown, seen = new Set<object>()): string {
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);

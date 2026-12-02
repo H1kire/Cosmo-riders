@@ -7,6 +7,9 @@ import type { ThermalScheduledJob } from "./contracts/thermal-scheduler";
 import type { PhysicalEventModelConfigurationSelection, PhysicalEventModelConfigurationResult } from "./physical-event-model-persistence";
 import { PlanetaryPhysicalEventModelPersistence } from "./physical-event-model-persistence";
 import { PlanetaryPhysicalEventModelRegistry } from "./physical-event-model-registry";
+import { decideThermalRecoveryPolicy, type ThermalRecoveryPolicyDecision } from "./thermal-recovery-policy";
+import type { ThermalRecoveryDiagnosticReport } from "./thermal-recovery-diagnostics";
+import type { ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 
 export interface ThermalApplicationPersistence {
   initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot): Promise<boolean>;
@@ -18,6 +21,8 @@ export interface ThermalApplicationPersistence {
   listQuarantines(): Promise<readonly ThermalQuarantineRecord[]>;
   putQuarantine(record: ThermalQuarantineRecord): Promise<ThermalQuarantineRecord>;
   clearQuarantine(expected: ThermalQuarantineRecord): Promise<boolean>;
+  inspectRecovery?(scope: ThermalScope): Promise<ThermalRecoveryDiagnosticReport>;
+  exportRecoveryEvidence?(scope: ThermalScope): Promise<ThermalRecoveryEvidenceBundle>;
   close(): void;
 }
 
@@ -116,6 +121,35 @@ function validateBodyId(bodyId: string): void {
   if (!bodyId.trim()) throw new Error("thermalBodyIdRequired");
 }
 
+export class ThermalRecoveryPolicyError extends Error {
+  constructor(
+    readonly decision: ThermalRecoveryPolicyDecision,
+    readonly report: ThermalRecoveryDiagnosticReport,
+    readonly evidence: ThermalRecoveryEvidenceBundle | null,
+  ) {
+    super(`thermalRecoveryPolicyBlocked:${decision.reason}`);
+    this.name = "ThermalRecoveryPolicyError";
+  }
+}
+
+async function inspectAndDecideRecovery(
+  persistence: ThermalApplicationPersistence,
+  scope: ThermalScope,
+): Promise<{
+  readonly decision: ThermalRecoveryPolicyDecision;
+  readonly report: ThermalRecoveryDiagnosticReport;
+  readonly evidence: ThermalRecoveryEvidenceBundle | null;
+} | null> {
+  if (!persistence.inspectRecovery) return null;
+  const report = await persistence.inspectRecovery(scope);
+  const decision = decideThermalRecoveryPolicy({ report });
+  let evidence: ThermalRecoveryEvidenceBundle | null = null;
+  if (decision.evidenceRequired && persistence.exportRecoveryEvidence) {
+    try { evidence = await persistence.exportRecoveryEvidence(scope); } catch { /* retain the block/quarantine decision */ }
+  }
+  return { decision, report, evidence };
+}
+
 function isThermalScopeCorruption(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return error.message.startsWith("thermalPersistenceRecoveryFailed:")
@@ -161,6 +195,7 @@ export class PlanetaryThermalApplicationLifecycle {
     let runtime: ThermalApplicationRuntime | null = null;
     let session: PlanetaryThermalApplicationSession | null = null;
     const quarantinedRegions = new Map<number, ThermalQuarantineRecord>();
+    const recoveryEvidence = new Map<string, ThermalRecoveryEvidenceBundle>();
     let modelConfiguration: PlanetaryPhysicalEventModelPersistence | null = null;
     let modelProvider: ((job: ThermalScheduledJob, opening: ThermalReservoirSnapshot) => Promise<PlanetaryThermalEventModel | null>) | undefined;
     let ensureModelScope: ((scope: ThermalScope) => Promise<void>) | null = null;
@@ -292,7 +327,20 @@ export class PlanetaryThermalApplicationLifecycle {
         };
       }
       assertActivationLease();
-      const global = await this.loadOrInitialize(persistence, { kind: "global" });
+      const globalScope: ThermalScope = { kind: "global" };
+      let global: ThermalReservoirSnapshot;
+      try {
+        global = await this.loadOrInitialize(persistence, globalScope);
+      } catch (error) {
+        const inspected = await inspectAndDecideRecovery(persistence, globalScope);
+        if (inspected) {
+          if (inspected.evidence) recoveryEvidence.set("global", inspected.evidence);
+          if (inspected.decision.action !== "allow") {
+            throw new ThermalRecoveryPolicyError(inspected.decision, inspected.report, inspected.evidence);
+          }
+        }
+        throw error;
+      }
       assertActivationLease();
       const regions = new Map<number, ThermalReservoirSnapshot>();
       for (const id of input.activeRegionIds) {
@@ -301,6 +349,27 @@ export class PlanetaryThermalApplicationLifecycle {
         try {
           regions.set(id, await this.loadOrInitialize(persistence, scope));
         } catch (error) {
+          const inspected = await inspectAndDecideRecovery(persistence, scope);
+          if (inspected) {
+            if (inspected.evidence) recoveryEvidence.set(`regional:${id}`, inspected.evidence);
+            if (inspected.decision.action === "quarantine") {
+              const failureCode = inspected.report.failure?.code ?? "recoveryCorruption";
+              const digest = inspected.evidence?.integrity.digestHex ?? "evidence-unavailable";
+              const record: ThermalQuarantineRecord = {
+                schemaVersion: 1,
+                scope,
+                reason: `thermalRecoveryPolicy:${failureCode}:sha256:${digest}`,
+                detectedAtUnixMs: Date.now(),
+              };
+              quarantinedRegions.set(id, await persistence.putQuarantine(record));
+              continue;
+            }
+            if (inspected.decision.action === "remain-quarantined") continue;
+            if (inspected.decision.action === "block") {
+              throw new ThermalRecoveryPolicyError(inspected.decision, inspected.report, inspected.evidence);
+            }
+            throw error;
+          }
           if (!isThermalScopeCorruption(error)) throw error;
           const record: ThermalQuarantineRecord = {
             schemaVersion: 1,
@@ -326,6 +395,7 @@ export class PlanetaryThermalApplicationLifecycle {
           return this.loadOrInitialize(persistence!, scope);
         },
         quarantinedRegions,
+        recoveryEvidence,
         () => this.sessions.delete(input.bodyId),
         leaseOptions,
         modelConfiguration,
@@ -437,6 +507,7 @@ export class PlanetaryThermalApplicationSession {
   private readonly leaseCoordinator: ThermalLeaseCoordinator;
   private readonly unsubscribeLeaseNotices: () => void;
   private readonly recoveredScopes = new Map<string, RecoveredThermalScope>();
+  private readonly recoveryEvidence: Map<string, ThermalRecoveryEvidenceBundle>;
 
   constructor(
     readonly bodyId: string,
@@ -446,6 +517,7 @@ export class PlanetaryThermalApplicationSession {
     private readonly regionalSnapshots: Map<number, ThermalReservoirSnapshot>,
     private readonly loadRegion: (scope: ThermalScope) => Promise<ThermalReservoirSnapshot>,
     private readonly quarantinedRegions: Map<number, ThermalQuarantineRecord>,
+    recoveryEvidence: Map<string, ThermalRecoveryEvidenceBundle>,
     private readonly onClose: () => void,
     private readonly leaseOptions: ResolvedThermalLeaseOptions,
     private readonly modelConfiguration: PlanetaryPhysicalEventModelPersistence | null,
@@ -453,6 +525,7 @@ export class PlanetaryThermalApplicationSession {
     leaseCoordinator: ThermalLeaseCoordinator,
     unsubscribeLeaseNotices: () => void,
   ) {
+    this.recoveryEvidence = recoveryEvidence;
     this.leaseToken = leaseToken;
     this.leaseCoordinator = leaseCoordinator;
     this.unsubscribeLeaseNotices = unsubscribeLeaseNotices;
@@ -491,6 +564,10 @@ export class PlanetaryThermalApplicationSession {
     } catch {
       await this.handleLeaseLoss();
     }
+  }
+
+  getRecoveryEvidence(scope: ThermalScope): ThermalRecoveryEvidenceBundle | null {
+    return this.recoveryEvidence.get(scopeKey(scope)) ?? null;
   }
 
   async handleLeaseLoss(): Promise<void> {

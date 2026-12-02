@@ -32,3 +32,12 @@ The recovery policy is a pure decision layer between read-only checkpoint/journa
 ## API
 
 The decideThermalRecoveryPolicy function returns an action, a stable reason code, the inspected scope, and whether evidence is required.
+
+
+## Durable recovery evidence archive
+
+- Recovery evidence is stored in the per-planet IndexedDB database in a dedicated `thermalRecoveryEvidence` object store (schema version 6).
+- Each immutable entry is keyed by a unique evidence ID and indexed by Global or Regional scope. The archive stores the complete raw-record bundle, capture timestamp, and SHA-256 digest.
+- The lifecycle evidence-export path archives the bundle before returning it for a Global block or Regional quarantine. An archive write failure fails closed: evidence is not reported as durably captured.
+- Read and list operations validate archive metadata and verify the complete bundle SHA-256 seal. Entries remain available after a browser restart.
+- Archive records are forensic material only; they never replace or mutate authoritative Head, checkpoint, journal, or quarantine data. No Local scope is introduced.

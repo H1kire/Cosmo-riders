@@ -46,6 +46,13 @@ export interface ThermalLeaseRecord extends ThermalLeaseToken {
   readonly heartbeatAtUnixMs: number;
 }
 
+/** IndexedDB-authoritative lease observation; BroadcastChannel messages are never authoritative. */
+export type ThermalLeaseStatus =
+  | { readonly state: "free"; readonly lease: null }
+  | { readonly state: "expired"; readonly lease: ThermalLeaseRecord }
+  | { readonly state: "ownedByThisTab"; readonly lease: ThermalLeaseRecord }
+  | { readonly state: "ownedByAnotherTab"; readonly lease: ThermalLeaseRecord };
+
 export interface ThermalPersistenceCommit {
   readonly transactionId: string;
   readonly scope: ThermalScope;
@@ -66,6 +73,8 @@ export interface ThermalPersistenceCommit {
  */
 export interface PlanetaryThermalPersistenceStore {
   initialize(scope: ThermalScope, snapshot: ThermalReservoirSnapshot, revision?: string): Promise<boolean>;
+  /** Optional for non-browser test stores; production IndexedDB implements it. */
+  getLeaseStatus?(ownerId: string): Promise<ThermalLeaseStatus>;
   load(scope: ThermalScope): Promise<{
     readonly head: ThermalPersistenceHead | null;
     readonly checkpoint: ThermalPersistenceCheckpoint | null;

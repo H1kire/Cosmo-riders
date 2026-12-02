@@ -44,3 +44,9 @@ Rules:
 ## Cross-tab ownership
 
 The application lifecycle acquires one IndexedDB lease per planet before activation, renews it with a bounded heartbeat, and stops the session if ownership is lost. The lease fencing generation is checked atomically on every thermal persistence commit. See `docs/PLANETARY_THERMAL_CROSS_TAB_LEASE.md`.
+
+
+### Cross-tab lease observation and notifications
+- `getLeaseStatus(ownerId)` reads the lease record directly from IndexedDB and distinguishes free, expired, locally owned, and remotely owned states.
+- `ThermalLeaseCoordinator` provides optional BroadcastChannel notifications for lease acquired/renewed/released/lost events. Notifications are hints only; consumers must re-read IndexedDB before changing ownership or reusing state.
+- Environments without BroadcastChannel continue to work through IndexedDB polling/status reads.

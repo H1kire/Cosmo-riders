@@ -1,7 +1,7 @@
 import type { PlanetaryEventCursor } from "./contracts/deterministic-event-scheduler";
 import type { ThermalReservoirSnapshot, ThermalScope } from "./contracts/thermal-reservoir";
 import type { ThermalTransferBatch } from "./contracts/thermal-transfer";
-import type { ThermalLeaseRecord, ThermalLeaseToken } from "./contracts/thermal-persistence";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalLeaseToken } from "./contracts/thermal-persistence";
 import type { PlanetaryThermalPersistenceStore } from "./contracts/thermal-persistence";
 import { PlanetaryThermalIndexedDbStore, type ThermalIndexedDbOptions } from "./thermal-indexeddb-store";
 import { recoverThermalPersistence } from "./thermal-recovery";
@@ -47,6 +47,14 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     private readonly store: PlanetaryThermalPersistenceStore,
     private readonly options: ThermalPersistenceRuntimeAdapterOptions,
   ) {}
+
+  async getLeaseStatus(ownerId: string): Promise<ThermalLeaseStatus> {
+    const candidate = this.store as PlanetaryThermalPersistenceStore & {
+      getLeaseStatus?: (ownerId: string) => Promise<ThermalLeaseStatus>;
+    };
+    if (!candidate.getLeaseStatus) throw new Error("thermalPersistenceLeaseStatusUnsupported");
+    return candidate.getLeaseStatus(ownerId);
+  }
 
   async acquireLease(ownerId: string, ttlMs: number): Promise<ThermalLeaseRecord | null> {
     const candidate = this.store as PlanetaryThermalPersistenceStore & { acquireLease?: (ownerId: string, ttlMs: number) => Promise<ThermalLeaseRecord | null> };

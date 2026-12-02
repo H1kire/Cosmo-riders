@@ -5,6 +5,8 @@ import type {
   ThermalPersistenceCommit,
   ThermalPersistenceHead,
   ThermalPersistenceJournalEntry,
+  ThermalLeaseRecord,
+  ThermalLeaseStatus,
 } from "./contracts/thermal-persistence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
 
@@ -110,6 +112,25 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     }
     database.onversionchange = () => database.close();
     return new PlanetaryThermalIndexedDbStore(database, options.now ?? Date.now);
+  }
+
+  async getLeaseStatus(ownerId: string): Promise<ThermalLeaseStatus> {
+    if (!ownerId.trim()) throw new ThermalIndexedDbError("Invalid lease observer", "invalidInput");
+    const transaction = this.database.transaction([LEASES], "readonly");
+    const done = transactionDone(transaction);
+    const stored = await requestValue(transaction.objectStore(LEASES).get("planet")) as StoredLease | undefined;
+    await done;
+    if (!stored) return { state: "free", lease: null };
+    const lease: ThermalLeaseRecord = {
+      ownerId: stored.ownerId,
+      generation: stored.generation,
+      heartbeatAtUnixMs: stored.heartbeatAtUnixMs,
+      expiresAtUnixMs: stored.expiresAtUnixMs,
+    };
+    if (lease.expiresAtUnixMs <= this.now()) return { state: "expired", lease };
+    return lease.ownerId === ownerId
+      ? { state: "ownedByThisTab", lease }
+      : { state: "ownedByAnotherTab", lease };
   }
 
   async acquireLease(ownerId: string, ttlMs: number): Promise<import("./contracts/thermal-persistence").ThermalLeaseRecord | null> {

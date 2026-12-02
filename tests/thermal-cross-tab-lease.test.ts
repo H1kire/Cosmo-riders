@@ -66,3 +66,20 @@ test("only the matching owner and generation can release a lease", { skip: !avai
     assert.equal(BigInt(next.generation) > BigInt(lease.generation), true);
   } finally { store.close(); }
 });
+
+
+test("lease status distinguishes free, locally owned, remotely owned, and expired records", { skip: !available }, async () => {
+  let now = 1000;
+  const store = await PlanetaryThermalIndexedDbStore.open({ databaseName: `lease-status-test-${++dbCounter}`, now: () => now });
+  try {
+    assert.deepEqual(await store.getLeaseStatus("tab-a"), { state: "free", lease: null });
+    const lease = await store.acquireLease("tab-a", 2000);
+    assert.ok(lease);
+    assert.equal((await store.getLeaseStatus("tab-a")).state, "ownedByThisTab");
+    assert.equal((await store.getLeaseStatus("tab-b")).state, "ownedByAnotherTab");
+    now = 3001;
+    const expired = await store.getLeaseStatus("tab-b");
+    assert.equal(expired.state, "expired");
+    if (expired.state === "expired") assert.equal(expired.lease.generation, lease.generation);
+  } finally { store.close(); }
+});

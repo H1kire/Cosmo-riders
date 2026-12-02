@@ -13,3 +13,17 @@ The application lifecycle now acquires a per-planet IndexedDB lease before loadi
 One lease covers the entire planet database, so Global and all Regional scopes share a single owner. This prevents duplicate cross-tab scheduling without introducing a Local scale. IndexedDB remains authoritative; BroadcastChannel is not required.
 
 Heartbeat failure is handled conservatively: the session stops rather than continuing with uncertain ownership. A future refinement may add visibility-aware heartbeat tuning and cross-tab status notifications, but correctness does not depend on either.
+
+## Lease state observation and cross-tab notices
+
+The IndexedDB store exposes `getLeaseStatus(ownerId)`. It returns one of:
+- `free`: no lease record exists;
+- `expired`: a retained lease record exists but its expiry has passed;
+- `ownedByThisTab`: the caller owns a non-expired lease;
+- `ownedByAnotherTab`: another owner holds a non-expired lease.
+
+The read is performed against the authoritative `thermalLeases` object store. It does not mutate the lease or acquire it.
+
+`ThermalLeaseCoordinator` optionally broadcasts typed `acquired`, `renewed`, `released`, and `lost` notices on a body-specific channel. The channel is an acceleration mechanism for UI/session awareness only: a notice can be delayed, duplicated, or missed, and must never authorize a commit or recovery. After receiving a notice, callers must query `getLeaseStatus`; commit fencing remains enforced atomically by IndexedDB.
+
+If BroadcastChannel is absent or construction fails, the coordinator degrades to local notifications and IndexedDB status polling. It does not introduce another simulation scale or change Global/Regional state.

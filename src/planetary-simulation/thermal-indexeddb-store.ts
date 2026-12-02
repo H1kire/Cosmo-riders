@@ -54,7 +54,8 @@ export type ThermalIndexedDbFaultPoint =
   | "repair.afterHeadWrite"
   | "repair.afterAuditWrite"
   | "repair.afterQuarantineDelete"
-  | "evidence.afterArchiveWrite";
+  | "evidence.afterArchiveWrite"
+  | "migration.beforeLedgerWrite";
 
 export interface ThermalIndexedDbOptions {
   readonly databaseName?: string;
@@ -66,7 +67,7 @@ export interface ThermalIndexedDbOptions {
 }
 
 export class ThermalIndexedDbError extends Error {
-  constructor(message: string, readonly code: "unavailable" | "openFailed" | "transactionFailed" | "invalidInput" | "incompatibleSchema") {
+  constructor(message: string, readonly code: "unavailable" | "openFailed" | "transactionFailed" | "invalidInput" | "incompatibleSchema" | "migrationAborted") {
     super(message);
     this.name = "ThermalIndexedDbError";
   }
@@ -187,6 +188,10 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       }
       const transaction = request.transaction;
       if (!transaction) throw new Error("thermalSchemaUpgradeTransactionUnavailable");
+      if (options.faultInjector?.("migration.beforeLedgerWrite", transaction)) {
+        try { transaction.abort(); } catch { /* upgrade transaction may already be inactive */ }
+        return;
+      }
       transaction.objectStore(SCHEMA_METADATA).put({
         key: "current",
         schemaVersion: event.newVersion ?? db.version,
@@ -198,10 +203,14 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     try {
       database = await requestValue(request);
     } catch (error) {
-      const isVersionMismatch = error instanceof DOMException && error.name === "VersionError";
+      const errorName = error instanceof DOMException ? error.name : "";
+      const isVersionMismatch = errorName === "VersionError";
+      const isUpgradeAbort = errorName === "AbortError";
       throw new ThermalIndexedDbError(
-        isVersionMismatch ? "Stored thermal database schema is newer than this runtime" : String(error),
-        isVersionMismatch ? "incompatibleSchema" : "openFailed",
+        isVersionMismatch
+          ? "Stored thermal database schema is newer than this runtime"
+          : isUpgradeAbort ? "Thermal schema upgrade was aborted; the previous database version remains intact" : String(error),
+        isVersionMismatch ? "incompatibleSchema" : isUpgradeAbort ? "migrationAborted" : "openFailed",
       );
     }
     database.onversionchange = () => database.close();

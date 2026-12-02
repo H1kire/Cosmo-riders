@@ -254,3 +254,8 @@ All writes and quarantine removal share one IndexedDB transaction. A fault at an
 Database schema version 5 adds the two repair stores. `listRepairAudits(scope?)` returns metadata-only audit records; `readRepairBackup(repairId)` retrieves the persisted evidence backup and verifies its SHA-256 before returning it. The backup is durable and separate from the authoritative simulation records.
 
 This stage does not rewrite a corrupt checkpoint or journal, replay physics, alter thermal values, or clear quarantine after a failed transaction. The supported operation restores only the Head that is mathematically derivable from an intact checkpoint+journal chain.
+
+
+## Recovery evidence retention maintenance
+
+The application lifecycle can opt into periodic archive retention through `recoveryEvidenceMaintenance` (`intervalMs` and a bounded `ThermalRecoveryEvidenceRetentionPolicy`). The timer is session-owned and disabled unless configured. Each pass is skipped while a simulation tick is active, revalidates the current IndexedDB lease generation before destructive work, and delegates to the transactional archive-pruning operation. Concurrent requests are coalesced into one pass. A tick cannot begin while maintenance is in flight, and session close stops the timer and waits for an already-started maintenance transaction before releasing the lease and closing persistence. Retention failures are returned as a bounded diagnostic result; they do not mutate simulation state or automatically close a healthy session. Quarantined Regional evidence remains pinned by the storage-level retention policy.

@@ -889,34 +889,45 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const transaction = this.database.transaction([RECOVERY_EVIDENCE, QUARANTINES], "readwrite");
     const done = transactionDone(transaction);
     const archiveStore = transaction.objectStore(RECOVERY_EVIDENCE);
-    const [storedValue, quarantineValue] = await Promise.all([
-      requestValue(archiveStore.getAll()) as Promise<unknown>,
-      requestValue(transaction.objectStore(QUARANTINES).getAll()) as Promise<unknown>,
-    ]);
+    const abortRetention = async (
+      message: string,
+      code: "transactionFailed" | "invalidInput",
+    ): Promise<never> => {
+      try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+      await done.catch(() => undefined);
+      throw new ThermalIndexedDbError(message, code);
+    };
+    let storedValue: unknown;
+    let quarantineValue: unknown;
+    try {
+      [storedValue, quarantineValue] = await Promise.all([
+        requestValue(archiveStore.getAll()),
+        requestValue(transaction.objectStore(QUARANTINES).getAll()),
+      ]);
+    } catch (error) {
+      await done.catch(() => undefined);
+      throw new ThermalIndexedDbError(String(error), "transactionFailed");
+    }
     if (!Array.isArray(storedValue) || !Array.isArray(quarantineValue)) {
-      transaction.abort();
-      throw new ThermalIndexedDbError("Corrupt recovery evidence retention metadata", "invalidInput");
+      await abortRetention("Corrupt recovery evidence retention metadata", "invalidInput");
     }
     const stored = storedValue as unknown[];
     const verifiedById = new Map(verified.map(record => [record.evidenceId, record]));
     if (stored.length !== verified.length) {
-      transaction.abort();
-      throw new ThermalIndexedDbError("Recovery evidence archive changed during retention preflight", "transactionFailed");
+      await abortRetention("Recovery evidence archive changed during retention preflight", "transactionFailed");
     }
 
     const entries: Array<ThermalRecoveryEvidenceArchiveRecord & { scopeKey: string; estimatedBytes: number }> = [];
     for (const value of stored) {
       if (!isStoredRecoveryEvidenceRecord(value)) {
-        transaction.abort();
-        throw new ThermalIndexedDbError("Corrupt recovery evidence retention metadata", "invalidInput");
+        await abortRetention("Corrupt recovery evidence retention metadata", "invalidInput");
       }
       const prior = verifiedById.get(value.evidenceId);
       if (!prior || prior.digestHex !== value.digestHex
           || prior.capturedAtUnixMs !== value.capturedAtUnixMs
           || !sameScope(prior.scope, value.scope)
           || JSON.stringify(prior.bundle) !== JSON.stringify(value.bundle)) {
-        transaction.abort();
-        throw new ThermalIndexedDbError("Recovery evidence archive changed during retention preflight", "transactionFailed");
+        await abortRetention("Recovery evidence archive changed during retention preflight", "transactionFailed");
       }
       const serialized = JSON.stringify(value);
       entries.push({ ...value, estimatedBytes: new TextEncoder().encode(serialized).byteLength });
@@ -926,8 +937,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     for (const value of quarantineValue) {
       if (!isPlainRecord(value) || !isThermalScope(value.scope)
           || value.scope.kind !== "regional" || value.scopeKey !== scopeKey(value.scope)) {
-        transaction.abort();
-        throw new ThermalIndexedDbError("Corrupt quarantine registry during evidence retention", "invalidInput");
+        await abortRetention("Corrupt quarantine registry during evidence retention", "invalidInput");
       }
       quarantinedScopes.add(value.scopeKey);
     }

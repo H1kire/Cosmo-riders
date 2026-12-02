@@ -223,3 +223,149 @@ test("offline catch-up stops on a rejected scope without discarding successful s
   assert.deepEqual(result.remainingScopes, ["global", "regional:9"]);
   await session.close();
 });
+
+
+import type {
+  PlanetaryPhysicalEventModelConfiguration,
+  PlanetaryPhysicalEventModelConfigurationStore,
+} from "../src/planetary-simulation/contracts/physical-event-model-persistence.ts";
+import { PlanetaryPhysicalEventModelPersistence } from "../src/planetary-simulation/physical-event-model-persistence.ts";
+import { PlanetaryPhysicalEventModelRegistry } from "../src/planetary-simulation/physical-event-model-registry.ts";
+import type { PhysicalEventModelConfigurationSelection } from "../src/planetary-simulation/physical-event-model-persistence.ts";
+import type { ThermalScheduledJob } from "../src/planetary-simulation/contracts/thermal-scheduler.ts";
+
+class FakePhysicalModelConfigurationStore implements PlanetaryPhysicalEventModelConfigurationStore {
+  value: PlanetaryPhysicalEventModelConfiguration | null = null;
+  closed = 0;
+
+  async load(bodyId: string) {
+    return this.value?.bodyId === bodyId ? structuredClone(this.value) : null;
+  }
+
+  async save(
+    bodyId: string,
+    expectedRevision: string | null,
+    next: Omit<PlanetaryPhysicalEventModelConfiguration, "revision" | "updatedAtUnixMs">,
+  ) {
+    if (next.bodyId !== bodyId || (this.value?.revision ?? null) !== expectedRevision) return null;
+    this.value = structuredClone({
+      ...next,
+      revision: (BigInt(this.value?.revision ?? "0") + 1n).toString(),
+      updatedAtUnixMs: 100,
+    });
+    return structuredClone(this.value);
+  }
+
+  close() { this.closed++; }
+}
+
+function physicalModelRegistry(seed = "42") {
+  const registry = new PlanetaryPhysicalEventModelRegistry(seed, {
+    scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
+    maxSourceEvents: 8,
+    maxTransferEvents: 16,
+  });
+  assert.deepEqual(registry.register({
+    descriptor: {
+      modelId: "test-weather",
+      version: "1.0.0",
+      supportedScopes: ["global", "regional"],
+      parameters: [],
+      events: [{
+        eventTypeId: "test-storm",
+        cadenceGameMicros: "1000",
+        importance: "significant",
+        supportedScopes: ["global", "regional"],
+        parameterKeys: [],
+      }],
+    },
+    parameterValues: {},
+    resolveEffects: () => [],
+  }), { ok: true });
+  return registry;
+}
+
+const initialPhysicalSelections: readonly PhysicalEventModelConfigurationSelection[] = [
+  { scope: { kind: "global" }, selections: [{ modelId: "test-weather", version: "1.0.0" }] },
+  { scope: { kind: "regional", regionId: 5 }, selections: [{ modelId: "test-weather", version: "1.0.0" }] },
+];
+
+test("application lifecycle restores pinned physical models and supplies them to the thermal runtime", async () => {
+  const thermalPersistence = new FakePersistence();
+  const modelStore = new FakePhysicalModelConfigurationStore();
+  let receivedProvider: Parameters<NonNullable<PlanetaryThermalApplicationLifecycleOptions["createRuntime"]>>[1];
+  let runtimeCreated = 0;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return thermalPersistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    physicalEventModels: {
+      createRegistry: () => physicalModelRegistry(),
+      async initialSelections() { return initialPhysicalSelections; },
+      async openConfiguration(bodyId, registry) {
+        return new PlanetaryPhysicalEventModelPersistence(bodyId, modelStore, registry);
+      },
+    },
+    createRuntime(_persistence, provider) {
+      runtimeCreated++;
+      receivedProvider = provider;
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+
+  const session = await lifecycle.activate({ bodyId: "earth", activeRegionIds: [5] });
+  assert.equal(runtimeCreated, 1);
+  assert.equal(modelStore.value?.revision, "1");
+  assert.equal(modelStore.value?.planetSeed, "42");
+  assert.equal(typeof receivedProvider, "function");
+
+  const resolved = await receivedProvider!(
+    { scope: { kind: "global" } } as ThermalScheduledJob,
+    snapshot({ kind: "global" }),
+  );
+  assert.equal(resolved?.planetSeed, "42");
+  assert.equal(resolved?.definitions[0]?.eventTypeId, "test-storm");
+
+  const updated = await session.updatePhysicalEventModels("1", initialPhysicalSelections);
+  assert.equal(updated.ok, true);
+  if (updated.ok) assert.equal(updated.configuration.revision, "2");
+
+  await session.close();
+  assert.equal(modelStore.closed, 1);
+  assert.equal(thermalPersistence.closed, 1);
+});
+
+test("application lifecycle blocks activation when a pinned physical model version is unavailable", async () => {
+  const thermalPersistence = new FakePersistence();
+  const modelStore = new FakePhysicalModelConfigurationStore();
+  const writerRegistry = physicalModelRegistry();
+  const writer = new PlanetaryPhysicalEventModelPersistence("earth", modelStore, writerRegistry);
+  assert.equal((await writer.save(null, initialPhysicalSelections)).ok, true);
+
+  let runtimeCreated = false;
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return thermalPersistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    physicalEventModels: {
+      createRegistry: () => new PlanetaryPhysicalEventModelRegistry("42", {
+        scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
+        maxSourceEvents: 8, maxTransferEvents: 16,
+      }),
+      async initialSelections() { return initialPhysicalSelections; },
+      async openConfiguration(bodyId, registry) {
+        return new PlanetaryPhysicalEventModelPersistence(bodyId, modelStore, registry);
+      },
+    },
+    createRuntime() {
+      runtimeCreated = true;
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+
+  await assert.rejects(
+    () => lifecycle.activate({ bodyId: "earth", activeRegionIds: [5] }),
+    /physicalEventModelConfigurationRejected:unavailableModelVersion/,
+  );
+  assert.equal(runtimeCreated, false);
+  assert.equal(modelStore.closed, 1);
+  assert.equal(thermalPersistence.closed, 1);
+});

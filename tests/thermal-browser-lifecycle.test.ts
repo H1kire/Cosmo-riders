@@ -25,6 +25,10 @@ class SharedBrowserPersistence implements ThermalApplicationPersistence {
 
   async listQuarantines() { return []; }
 
+  async putQuarantine() { throw new Error("unused"); }
+
+  async clearQuarantine() { return false; }
+
   async initialize(scope: ThermalScope, value: ThermalReservoirSnapshot): Promise<boolean> {
     const key = this.key(scope);
     if (this.values.has(key)) return false;

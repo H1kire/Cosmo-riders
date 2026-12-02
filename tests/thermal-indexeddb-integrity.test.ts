@@ -38,6 +38,12 @@ test("integrity audit rejects an orphan transaction identity beyond the checkpoi
     const report = await store.verifyDataIntegrity();
     assert.equal(report.valid, false);
     assert.ok(report.issues.includes("orphan-transaction-identity:orphan-future-reservation"));
+    assert.deepEqual(report.diagnostics, [{
+      code: "orphan-transaction-identity",
+      category: "referential-integrity",
+      severity: "error",
+      recoveryHint: "Preserve the raw evidence and inspect linked records before any repair.",
+    }]);
 
     // The audit is strictly read-only: the corrupt reservation remains available for diagnosis.
     const verify = database.transaction(["thermalTransactions"], "readonly");
@@ -76,6 +82,7 @@ test("integrity audit accepts compacted transaction identities covered by the ch
     assert.equal(report.journalEntriesExamined, 0);
     assert.equal(report.transactionIdentitiesExamined, 1);
     assert.deepEqual(report.issues, []);
+    assert.deepEqual(report.diagnostics, []);
   } finally {
     store.close();
   }

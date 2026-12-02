@@ -14,7 +14,7 @@ import type {
   ThermalRecoveryEvidenceArchiveRecord,
 } from "./contracts/thermal-persistence";
 import type { ThermalScope } from "./contracts/thermal-reservoir";
-import type { ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
+import { verifyThermalRecoveryEvidence, type ThermalRecoveryEvidenceBundle } from "./thermal-recovery-evidence";
 
 interface StoredHead extends ThermalPersistenceHead {
   readonly scopeKey: string;
@@ -753,7 +753,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
         || !Number.isSafeInteger(record.capturedAtUnixMs) || record.capturedAtUnixMs < 0
         || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
         || !/^[a-f0-9]{64}$/.test(record.digestHex)
-        || record.digestHex !== record.bundle.integrity?.digestHex) {
+        || record.digestHex !== record.bundle.integrity?.digestHex
+        || !await verifyThermalRecoveryEvidence(record.bundle)) {
       throw new ThermalIndexedDbError("Invalid recovery evidence archive record", "invalidInput");
     }
     const key = scopeKey(record.scope);
@@ -796,7 +797,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     const { scopeKey: storedKey, ...record } = stored;
     if (!sameScope(record.scope, record.bundle.scope) || storedKey !== scopeKey(record.scope)
         || record.digestHex !== record.bundle.integrity?.digestHex
-        || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs) {
+        || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
+        || !await verifyThermalRecoveryEvidence(record.bundle)) {
       throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");
     }
     return record;
@@ -813,7 +815,8 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
     return stored.map(({ scopeKey: storedKey, ...record }) => {
       if (!sameScope(record.scope, record.bundle.scope) || storedKey !== scopeKey(record.scope)
           || record.digestHex !== record.bundle.integrity?.digestHex
-          || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs) {
+          || record.capturedAtUnixMs !== record.bundle.exportedAtUnixMs
+          || !await verifyThermalRecoveryEvidence(record.bundle)) {
         throw new ThermalIndexedDbError("Corrupt recovery evidence archive metadata", "invalidInput");
       }
       return record;

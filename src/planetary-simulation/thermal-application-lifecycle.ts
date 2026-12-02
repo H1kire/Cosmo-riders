@@ -121,7 +121,11 @@ export class PlanetaryThermalApplicationLifecycle {
             && restored.detail === "configurationNotFound") {
           const initialSelections = await modelOptions.initialSelections(input.bodyId);
           const saved = await modelConfiguration.save(null, initialSelections);
-          if (!saved.ok) throw new Error(`physicalEventModelInitialConfigurationRejected:${saved.error}`);
+          // A second tab may have initialized the same planet after our first read.
+          // On CAS conflict, validate and adopt that durable configuration instead.
+          if (!saved.ok && saved.error !== "revisionConflict") {
+            throw new Error(`physicalEventModelInitialConfigurationRejected:${saved.error}`);
+          }
           restored = await modelConfiguration.loadAndValidate();
         }
         if (!restored.ok) {

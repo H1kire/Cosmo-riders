@@ -283,6 +283,23 @@ function physicalModelRegistry(seed = "42") {
     parameterValues: {},
     resolveEffects: () => [],
   }), { ok: true });
+  assert.deepEqual(registry.register({
+    descriptor: {
+      modelId: "test-weather",
+      version: "2.0.0",
+      supportedScopes: ["global", "regional"],
+      parameters: [],
+      events: [{
+        eventTypeId: "test-storm-v2",
+        cadenceGameMicros: "500",
+        importance: "significant",
+        supportedScopes: ["global", "regional"],
+        parameterKeys: [],
+      }],
+    },
+    parameterValues: {},
+    resolveEffects: () => [],
+  }), { ok: true });
   return registry;
 }
 
@@ -329,9 +346,20 @@ test("application lifecycle restores pinned physical models and supplies them to
   assert.equal(resolved?.planetSeed, "42");
   assert.equal(resolved?.definitions[0]?.eventTypeId, "test-storm");
 
-  const updated = await session.updatePhysicalEventModels("1", initialPhysicalSelections);
+  const updatedSelections: readonly PhysicalEventModelConfigurationSelection[] = [
+    { scope: { kind: "global" }, selections: [{ modelId: "test-weather", version: "2.0.0" }] },
+    { scope: { kind: "regional", regionId: 5 }, selections: [{ modelId: "test-weather", version: "2.0.0" }] },
+  ];
+  const updated = await session.updatePhysicalEventModels("1", updatedSelections);
   assert.equal(updated.ok, true);
   if (updated.ok) assert.equal(updated.configuration.revision, "2");
+
+  // The provider resolves from durable selections per job; the next job sees v2.
+  const nextJobModel = await receivedProvider!(
+    { scope: { kind: "global" } } as ThermalScheduledJob,
+    snapshot({ kind: "global" }),
+  );
+  assert.equal(nextJobModel?.definitions[0]?.eventTypeId, "test-storm-v2");
 
   await session.close();
   assert.equal(modelStore.closed, 1);

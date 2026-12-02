@@ -32,7 +32,7 @@ class MemoryConfigurationStore implements PlanetaryPhysicalEventModelConfigurati
   close() { this.closed = true; }
 }
 
-function createRegistry(parameter = 12.5, version = "1.2.0") {
+function createRegistry(parameter = 12.5, version = "1.2.0", cadence = "1000000") {
   const registry = new PlanetaryPhysicalEventModelRegistry("42", {
     scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
     maxSourceEvents: 8,
@@ -46,7 +46,7 @@ function createRegistry(parameter = 12.5, version = "1.2.0") {
       parameters: [{ key: "heatTransfer", type: "number", unit: "W/K", required: true, minimum: 0 }],
       events: [{
         eventTypeId: "atmospheric-storm",
-        cadenceGameMicros: "1000000",
+        cadenceGameMicros: cadence,
         importance: "significant",
         supportedScopes: ["global", "regional"],
         parameterKeys: ["heatTransfer"],
@@ -262,4 +262,17 @@ test("rejects empty scope bindings and models without events for that scope", as
   assert.deepEqual(await regionalPersistence.save(null, [{
     scope: { kind: "global" }, selections: [{ modelId: "regional-weather", version: "1.0.0" }],
   }]), { ok: false, error: "scopeMismatch", detail: "regional-weather@1.0.0" });
+});
+
+
+test("rejects a changed descriptor even when model ID and version remain the same", async () => {
+  const store = new MemoryConfigurationStore();
+  const writer = new PlanetaryPhysicalEventModelPersistence("earth", store, createRegistry());
+  assert.equal((await writer.save(null, [globalBinding])).ok, true);
+  const changedDescriptor = new PlanetaryPhysicalEventModelPersistence(
+    "earth", store, createRegistry(12.5, "1.2.0", "2000000"),
+  );
+  assert.deepEqual(await changedDescriptor.loadAndValidate(), {
+    ok: false, error: "modelDescriptorMismatch", detail: "atmospheric-storms@1.2.0",
+  });
 });

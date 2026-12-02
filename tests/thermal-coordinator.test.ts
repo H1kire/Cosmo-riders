@@ -201,3 +201,50 @@ test("coordinator rejects overlapping or regressing scope intervals before commi
   ]), [["10", "20"], ["20", "30"]]);
   assert.equal(commits, 2);
 });
+
+
+test("coordinator returns completed commits alongside a sibling job aborted mid-tick", async () => {
+  const controller = new AbortController();
+  const global = snapshot("global", "0");
+  const regional = [snapshot("regional", "0", 6)];
+  const commits: string[] = [];
+  const coordinator = new PlanetaryThermalCoordinator(policy, {
+    executor: {
+      async submit({ job, openingSnapshot, signal }) {
+        if (job.scope.kind === "regional") {
+          await new Promise<never>((_resolve, reject) => {
+            if (signal?.aborted) reject(new DOMException("aborted", "AbortError"));
+            else signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+          });
+        }
+        return { ...openingSnapshot, accountedAtGameMicros: job.intervalEndGameMicros };
+      },
+    },
+    async readRevision() { return "0"; },
+    async prepareBatch(job) {
+      return {
+        intervalStartGameMicros: job.intervalStartGameMicros,
+        intervalEndGameMicros: job.intervalEndGameMicros,
+        events: [],
+      };
+    },
+    async validateCandidate() {},
+    async compareAndCommit({ scope }) {
+      commits.push(scope.kind === "global" ? "global" : `regional:${scope.regionId}`);
+      if (scope.kind === "global") controller.abort();
+      return true;
+    },
+  });
+
+  const result = await coordinator.run({
+    global, regional, activeRegionIds: [6], targetGameMicros: "10",
+    previousRegionCursor: null, signal: controller.signal,
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(commits, ["global"]);
+  assert.deepEqual(result.value.results.map(item => item.status), ["committed", "rejected"]);
+  assert.equal(result.value.results[0]?.scopeKey, "global");
+  assert.equal(result.value.results[1]?.scopeKey, "regional:6");
+  assert.equal(result.value.results[1]?.status === "rejected" ? result.value.results[1].reason : "", "aborted");
+});

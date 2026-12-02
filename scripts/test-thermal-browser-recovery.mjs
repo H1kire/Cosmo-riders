@@ -1102,6 +1102,74 @@ async function runEvidenceRetentionConcurrentMutationScenario(page) {
 }
 
 
+async function runEvidenceRetentionQuarantineSnapshotScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-quarantine-snapshot";
+    const scope = { kind: "regional", regionId: 811 };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 200 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["quarantine-race-old", 10], ["quarantine-race-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("quarantine snapshot archive seed rejected");
+    }
+
+    const originalList = store.listRecoveryEvidence.bind(store);
+    let quarantineInserted = false;
+    store.listRecoveryEvidence = async (...args) => {
+      const verified = await originalList(...args);
+      if (!quarantineInserted) {
+        const writer = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 200 });
+        const lease = await writer.acquireLease("retention-quarantine-race-writer", 5000);
+        if (!lease) throw new Error("quarantine snapshot writer lease acquisition failed");
+        await writer.putQuarantine({
+          schemaVersion: 1,
+          scope,
+          reason: "retention-quarantine-snapshot-race",
+          detectedAtUnixMs: 150,
+        }, lease);
+        await writer.releaseLease(lease);
+        writer.close();
+        quarantineInserted = true;
+      }
+      return verified;
+    };
+
+    const report = await store.pruneRecoveryEvidence({
+      maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 2,
+    });
+    const remaining = await store.listRecoveryEvidence(scope);
+    const quarantines = await store.listQuarantines();
+    store.close();
+    return {
+      report,
+      remainingIds: remaining.map(record => record.evidenceId).sort(),
+      quarantineCount: quarantines.length,
+      quarantineReason: quarantines[0]?.reason ?? null,
+    };
+  `);
+  assert.deepEqual(result.report.deletedEvidenceIds, [],
+    "retention deleted evidence from a scope quarantined after archive verification");
+  assert.deepEqual(result.remainingIds, ["quarantine-race-new", "quarantine-race-old"],
+    "retention failed to preserve every entry in a newly quarantined scope");
+  assert.deepEqual(result.report.protectedQuarantinedScopes, ["regional:811"],
+    "retention report did not include the quarantine inserted during preflight");
+  assert.equal(result.report.overBudget, true,
+    "retention did not report the protected quarantined scope remaining over budget");
+  assert.equal(result.quarantineCount, 1);
+  assert.equal(result.quarantineReason, "retention-quarantine-snapshot-race");
+  console.log("PASS Chromium evidence retention observes quarantine inserted after archive verification");
+}
+
+
 async function runRepairPreflightScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1322,6 +1390,7 @@ try {
   await runEvidenceRetentionByteBudgetScenario(page);
   await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);
+  await runEvidenceRetentionQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);
   await seedCrashRecoveryData(page);

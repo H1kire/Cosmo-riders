@@ -8,6 +8,10 @@ const configuration = (bodyId: string) => ({
   schemaVersion: 1 as const,
   bodyId,
   planetSeed: "42",
+  registryBudget: {
+    scheduling: { maxDefinitions: 8, maxSignificantEventsPerDefinition: 4 },
+    maxSourceEvents: 8, maxTransferEvents: 16,
+  },
   models: [{
     modelId: "weather",
     version: "1.0.0",

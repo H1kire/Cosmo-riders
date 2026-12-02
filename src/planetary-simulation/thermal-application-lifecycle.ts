@@ -691,8 +691,9 @@ export class PlanetaryThermalApplicationSession {
     } catch (error) {
       this.regionalSnapshots.delete(regionId);
       this.recoveredScopes.delete(`regional:${regionId}`);
-      if (!isThermalScopeCorruption(error)) throw error;
-      await this.persistRegionalQuarantine(regionId, error instanceof Error ? error.message : String(error));
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!isThermalScopeCorruption(error) && reason !== "thermalPersistenceNotInitialized") throw error;
+      await this.persistRegionalQuarantine(regionId, reason);
       return false;
     }
   }

@@ -696,7 +696,28 @@ export class PlanetaryThermalApplicationSession {
       try {
         state = await this.persistence.loadRecovered(scope);
       } catch (error) {
-        if (scope.kind === "regional" && isThermalScopeCorruption(error)) {
+        const inspected = await inspectAndDecideRecovery(
+          this.persistence,
+          scope,
+          scope.kind === "regional" ? this.quarantinedRegions.get(scope.regionId) ?? null : null,
+        );
+        if (inspected) {
+          if (inspected.evidence) this.recoveryEvidence.set(scopeKey(scope), inspected.evidence);
+          if (inspected.decision.action === "quarantine" && scope.kind === "regional") {
+            const failureCode = inspected.report.failure?.code ?? "recoveryCorruption";
+            const digest = inspected.evidence?.integrity.digestHex ?? "evidence-unavailable";
+            await this.persistRegionalQuarantine(
+              scope.regionId,
+              `thermalRecoveryPolicy:${failureCode}:sha256:${digest}`,
+            );
+            continue;
+          }
+          if (inspected.decision.action === "remain-quarantined" && scope.kind === "regional") continue;
+          if (inspected.decision.action === "block") {
+            this.scheduleLeaseLoss();
+            throw new ThermalRecoveryPolicyError(inspected.decision, inspected.report, inspected.evidence);
+          }
+        } else if (scope.kind === "regional" && isThermalScopeCorruption(error)) {
           await this.persistRegionalQuarantine(scope.regionId, error instanceof Error ? error.message : String(error));
           continue;
         }

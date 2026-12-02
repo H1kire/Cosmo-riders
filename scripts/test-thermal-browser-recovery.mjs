@@ -592,6 +592,56 @@ async function runEvidenceExportScenario(page) {
     const concurrencyStore = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 779 });
     const capturedRecords = await concurrencyStore.readEvidence(scope);
     const staleBundle = await createThermalRecoveryEvidence(scope, capturedRecords, 779);
+
+    // Two independent connections racing the same ID and exact payload must both observe idempotent success.
+    const identicalRaceId = "concurrent-identical-evidence-id";
+    const identicalRaceBundle = await createThermalRecoveryEvidence(scope, capturedRecords, 780);
+    const identicalRaceRecord = {
+      evidenceId: identicalRaceId, scope,
+      capturedAtUnixMs: identicalRaceBundle.exportedAtUnixMs,
+      digestHex: identicalRaceBundle.integrity.digestHex,
+      bundle: identicalRaceBundle,
+    };
+    const identicalWriterA = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 780 });
+    const identicalWriterB = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 780 });
+    const identicalRace = await Promise.all([identicalWriterA, identicalWriterB].map(async writer => {
+      try {
+        return { accepted: await writer.putRecoveryEvidence(identicalRaceRecord, capturedRecords), code: null };
+      } catch (error) {
+        return { accepted: false, code: error?.code ?? null };
+      }
+    }));
+    const identicalRaceArchive = await identicalWriterA.readRecoveryEvidence(identicalRaceId);
+    const identicalRaceCount = (await identicalWriterA.listRecoveryEvidence(scope))
+      .filter(record => record.evidenceId === identicalRaceId).length;
+    identicalWriterA.close();
+    identicalWriterB.close();
+
+    // Different valid payloads racing for one ID must produce exactly one winner and one typed collision.
+    const conflictingRaceId = "concurrent-conflicting-evidence-id";
+    const conflictingRaceBundleA = await createThermalRecoveryEvidence(scope, capturedRecords, 781);
+    const conflictingRaceBundleB = await createThermalRecoveryEvidence(scope, capturedRecords, 782);
+    const conflictingRaceRecords = [conflictingRaceBundleA, conflictingRaceBundleB].map(bundle => ({
+      evidenceId: conflictingRaceId, scope,
+      capturedAtUnixMs: bundle.exportedAtUnixMs,
+      digestHex: bundle.integrity.digestHex,
+      bundle,
+    }));
+    const conflictingWriterA = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 782 });
+    const conflictingWriterB = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 782 });
+    const conflictingRace = await Promise.all([conflictingWriterA, conflictingWriterB].map(async (writer, index) => {
+      try {
+        return { accepted: await writer.putRecoveryEvidence(conflictingRaceRecords[index], capturedRecords), code: null };
+      } catch (error) {
+        return { accepted: false, code: error?.code ?? null };
+      }
+    }));
+    const conflictingRaceArchive = await conflictingWriterA.readRecoveryEvidence(conflictingRaceId);
+    const conflictingRaceCount = (await conflictingWriterA.listRecoveryEvidence(scope))
+      .filter(record => record.evidenceId === conflictingRaceId).length;
+    conflictingWriterA.close();
+    conflictingWriterB.close();
+
     const mutationDb = await new Promise((resolve, reject) => {
       const request = indexedDB.open(databaseName);
       request.onerror = () => reject(request.error);
@@ -628,6 +678,14 @@ async function runEvidenceExportScenario(page) {
       staleAccepted,
       staleConflictCode,
       staleArchivePresent: staleArchive !== null,
+      identicalRace,
+      identicalRaceCount,
+      identicalRaceDigest: identicalRaceArchive?.digestHex ?? null,
+      identicalExpectedDigest: identicalRaceBundle.integrity.digestHex,
+      conflictingRace,
+      conflictingRaceCount,
+      conflictingRaceDigest: conflictingRaceArchive?.digestHex ?? null,
+      conflictingExpectedDigests: conflictingRaceRecords.map(record => record.digestHex),
       validDigest,
       tamperedAccepted,
       before,
@@ -650,6 +708,18 @@ async function runEvidenceExportScenario(page) {
   assert.equal(result.staleAccepted, false, "stale evidence snapshot was archived after a concurrent source mutation");
   assert.equal(result.staleConflictCode, "evidenceSnapshotConflict", "stale evidence conflict was not classified");
   assert.equal(result.staleArchivePresent, false, "conflicted evidence archive entry was persisted");
+  assert.deepEqual(result.identicalRace, [
+    { accepted: true, code: null }, { accepted: true, code: null },
+  ], "concurrent identical archive writes did not both resolve as idempotent success");
+  assert.equal(result.identicalRaceCount, 1, "concurrent identical writes created duplicate archive rows");
+  assert.equal(result.identicalRaceDigest, result.identicalExpectedDigest, "concurrent identical write changed the stored payload");
+  assert.equal(result.conflictingRace.filter(result => result.accepted).length, 1,
+    "concurrent conflicting writes did not produce exactly one winner");
+  assert.equal(result.conflictingRace.filter(result => result.code === "evidenceIdConflict").length, 1,
+    "losing concurrent conflicting write did not return evidenceIdConflict");
+  assert.equal(result.conflictingRaceCount, 1, "concurrent conflicting writes created multiple archive rows");
+  assert.ok(result.conflictingExpectedDigests.includes(result.conflictingRaceDigest),
+    "stored concurrent winner does not match either submitted payload");
   assert.equal(result.validDigest, true, "SHA-256 evidence digest did not verify");
   assert.equal(result.tamperedAccepted, false, "tampered evidence bundle passed SHA-256 verification");
   assert.deepEqual(result.exported, result.before, "export did not preserve raw IndexedDB records");

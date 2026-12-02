@@ -692,6 +692,8 @@ export class PlanetaryThermalApplicationSession {
       await this.refreshAuthoritativeState([regionId], true);
       return !this.quarantinedRegions.has(regionId);
     } catch (error) {
+      this.regionalSnapshots.delete(regionId);
+      this.recoveredScopes.delete(`regional:${regionId}`);
       if (!isThermalScopeCorruption(error)) throw error;
       await this.persistRegionalQuarantine(regionId, error instanceof Error ? error.message : String(error));
       return false;

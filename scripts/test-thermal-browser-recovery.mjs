@@ -549,6 +549,31 @@ async function runEvidenceExportScenario(page) {
     if (archiveIndex.length !== 1) throw new Error("durable evidence archive index did not contain exactly one entry");
     const archiveEntry = await adapter.readRecoveryEvidence(archiveIndex[0].evidenceId);
     if (!archiveEntry) throw new Error("durable evidence archive readback returned no bundle");
+
+    // Repeating the exact archive payload with the same ID must be a successful no-op.
+    const idempotencyStore = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 778 });
+    const originalArchiveRecord = await idempotencyStore.readRecoveryEvidence(archiveIndex[0].evidenceId);
+    if (!originalArchiveRecord) throw new Error("original archive record disappeared before idempotency verification");
+    const duplicateAccepted = await idempotencyStore.putRecoveryEvidence(originalArchiveRecord, before);
+
+    // Reusing that ID for a different, correctly sealed payload must be rejected explicitly.
+    const conflictingBundle = await createThermalRecoveryEvidence(scope, before, 778);
+    let conflictingIdRejected = false;
+    let conflictingIdCode = null;
+    try {
+      await idempotencyStore.putRecoveryEvidence({
+        ...originalArchiveRecord,
+        capturedAtUnixMs: conflictingBundle.exportedAtUnixMs,
+        digestHex: conflictingBundle.integrity.digestHex,
+        bundle: conflictingBundle,
+      }, before);
+    } catch (error) {
+      conflictingIdRejected = true;
+      conflictingIdCode = error?.code ?? null;
+    }
+    const archiveAfterDuplicate = await idempotencyStore.listRecoveryEvidence(scope);
+    const originalAfterDuplicate = await idempotencyStore.readRecoveryEvidence(archiveIndex[0].evidenceId);
+    idempotencyStore.close();
     adapter.close();
 
     // Reopen the same IndexedDB database to prove the archive survives adapter/browser-session recreation.
@@ -612,6 +637,11 @@ async function runEvidenceExportScenario(page) {
       digest: bundle.integrity.digestHex,
       archiveCount: archiveIndex.length,
       archiveDigest: archiveEntry.integrity.digestHex,
+      duplicateAccepted,
+      conflictingIdRejected,
+      conflictingIdCode,
+      archiveCountAfterDuplicate: archiveAfterDuplicate.length,
+      originalDigestAfterDuplicate: originalAfterDuplicate?.digestHex ?? null,
       restartArchiveCount: restoredIndex.length,
       restartDigest: restored?.integrity.digestHex ?? null,
     };
@@ -630,6 +660,11 @@ async function runEvidenceExportScenario(page) {
   assert.equal(result.exportedAt, 777);
   assert.equal(result.archiveCount, 1, "evidence archive did not contain the newly exported bundle");
   assert.equal(result.archiveDigest, result.digest, "durable archive readback changed the evidence digest");
+  assert.equal(result.duplicateAccepted, true, "repeating the exact archive payload was not idempotently accepted");
+  assert.equal(result.conflictingIdRejected, true, "reusing an evidence ID for a different payload was accepted");
+  assert.equal(result.conflictingIdCode, "evidenceIdConflict", "evidence ID collision was not classified");
+  assert.equal(result.archiveCountAfterDuplicate, 1, "idempotent retry created a duplicate archive row");
+  assert.equal(result.originalDigestAfterDuplicate, result.digest, "ID collision overwrote the original archived payload");
   assert.equal(result.restartArchiveCount, 1, "evidence archive did not survive adapter restart");
   assert.equal(result.restartDigest, result.digest, "reopened IndexedDB returned a different evidence payload");
   console.log("PASS Chromium raw evidence export, SHA-256 integrity and IndexedDB immutability");

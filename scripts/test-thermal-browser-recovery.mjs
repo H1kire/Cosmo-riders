@@ -952,7 +952,9 @@ async function runEvidenceRetentionConcurrentMutationScenario(page) {
         const request = archive.get("retention-race-old");
         request.onsuccess = () => {
           const entry = request.result;
-          entry.digestHex = "f".repeat(64);
+          const forgedDigest = "f".repeat(64);
+          entry.digestHex = forgedDigest;
+          entry.bundle.integrity.digestHex = forgedDigest;
           archive.put(entry);
         };
         tx.oncomplete = resolve;

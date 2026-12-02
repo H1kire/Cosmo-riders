@@ -317,6 +317,9 @@ test("application lifecycle restores pinned physical models and supplies them to
   assert.equal(runtimeCreated, 1);
   assert.equal(modelStore.value?.revision, "1");
   assert.equal(modelStore.value?.planetSeed, "42");
+  const loadedConfiguration = await session.loadPhysicalEventModelConfiguration();
+  assert.equal(loadedConfiguration.ok, true);
+  if (loadedConfiguration.ok) assert.equal(loadedConfiguration.configuration.revision, "1");
   assert.equal(typeof receivedProvider, "function");
 
   const resolved = await receivedProvider!(
@@ -415,5 +418,32 @@ test("lifecycle persists default model selections before lazily activating a new
   assert.equal(modelStore.value?.revision, "2");
   assert.equal(modelStore.value?.scopeBindings.some(binding =>
     binding.scope.kind === "regional" && binding.scope.regionId === 6), true);
+  await session.close();
+});
+
+
+test("session configuration updates cannot remove Global or already-loaded Regional bindings", async () => {
+  const thermalPersistence = new FakePersistence();
+  const modelStore = new FakePhysicalModelConfigurationStore();
+  const lifecycle = new PlanetaryThermalApplicationLifecycle({
+    async openPersistence() { return thermalPersistence; },
+    createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
+    physicalEventModels: {
+      createRegistry: () => physicalModelRegistry(),
+      async initialSelections() { return initialPhysicalSelections; },
+      async openConfiguration(bodyId, registry) {
+        return new PlanetaryPhysicalEventModelPersistence(bodyId, modelStore, registry);
+      },
+    },
+    createRuntime() {
+      return { async tick() { return { ok: false, error: "unused" }; }, dispose() {} };
+    },
+  });
+  const session = await lifecycle.activate({ bodyId: "earth", activeRegionIds: [5] });
+  assert.deepEqual(await session.updatePhysicalEventModels("1", [{
+    scope: { kind: "global" },
+    selections: [{ modelId: "test-weather", version: "1.0.0" }],
+  }]), { ok: false, error: "scopeMismatch", detail: "activeScopeBindingRequired" });
+  assert.equal(modelStore.value?.revision, "1");
   await session.close();
 });

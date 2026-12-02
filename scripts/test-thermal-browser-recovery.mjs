@@ -291,7 +291,7 @@ async function runBrowserIntegrityScenario(page) {
     durable.close();
 
     const raw = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(dbName + ":corruption", 3);
+      const request = indexedDB.open(dbName + ":corruption");
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });
@@ -329,7 +329,7 @@ async function runBrowserIntegrityScenario(page) {
     await checkpointDb.initialize(globalScope, makeSnapshot(globalScope, "0"));
     checkpointDb.close();
     const checkpointRaw = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(dbName + ":checkpoint-corruption", 3);
+      const request = indexedDB.open(dbName + ":checkpoint-corruption");
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });
@@ -501,7 +501,7 @@ async function runEvidenceExportScenario(page) {
 
     const readRaw = async () => {
       const database = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(databaseName, 3);
+        const request = indexedDB.open(databaseName);
         request.onerror = () => reject(request.error);
         request.onsuccess = () => resolve(request.result);
       });
@@ -585,7 +585,7 @@ async function runRepairPreflightScenario(page) {
     await adapter.releaseLease();
 
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(databaseName, 3);
+      const request = indexedDB.open(databaseName);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });

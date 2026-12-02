@@ -662,20 +662,22 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
   async readEvidence(scope: ThermalScope): Promise<ThermalPersistenceRawEvidence> {
     const key = scopeKey(scope);
     const stores = scope.kind === "regional"
-      ? [HEADS, CHECKPOINTS, JOURNAL, QUARANTINES]
-      : [HEADS, CHECKPOINTS, JOURNAL];
+      ? [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS, QUARANTINES]
+      : [HEADS, CHECKPOINTS, JOURNAL, TRANSACTIONS];
     const transaction = this.database.transaction(stores, "readonly");
     const done = transactionDone(transaction);
     const headRequest = transaction.objectStore(HEADS).get(key);
     const checkpointRequest = transaction.objectStore(CHECKPOINTS).get(key);
     const journalRequest = transaction.objectStore(JOURNAL).index("byScope").getAll(key);
+    const identityRequest = transaction.objectStore(TRANSACTIONS).getAll();
     const quarantineRequest = scope.kind === "regional"
       ? transaction.objectStore(QUARANTINES).get(key)
       : null;
-    const [head, checkpoint, journal, quarantine] = await Promise.all([
+    const [head, checkpoint, journal, identities, quarantine] = await Promise.all([
       requestValue(headRequest),
       requestValue(checkpointRequest),
       requestValue(journalRequest),
+      requestValue(identityRequest),
       quarantineRequest ? requestValue(quarantineRequest) : Promise.resolve(null),
     ]);
     await done;
@@ -684,6 +686,7 @@ export class PlanetaryThermalIndexedDbStore implements PlanetaryThermalPersisten
       checkpoint: checkpoint ?? null,
       journal: journal ?? [],
       quarantine: quarantine ?? null,
+      transactionIdentities: (identities as StoredTransaction[]).filter(identity => identity.scopeKey === key),
     };
   }
 

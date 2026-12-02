@@ -105,7 +105,7 @@ test("adapter rejects stale opening and does not publish corrupted head", async 
   await adapter.initialize(scope, snapshot("0"));
   assert.equal(await adapter.readRevision(scope, snapshot("5")), null);
   store.head = { scope, revision: "8", snapshot: snapshot("8") };
-  await assert.rejects(() => adapter.loadRecovered(scope), /doesNotMatchJournal/);
+  await assert.rejects(() => adapter.loadRecovered(scope), /thermalPersistenceHeadDoesNotMatchJournal/);
 });
 
 test("adapter checkpoints recovered revision and sequence", async () => {

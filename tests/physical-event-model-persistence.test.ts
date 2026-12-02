@@ -20,7 +20,7 @@ class MemoryConfigurationStore implements PlanetaryPhysicalEventModelConfigurati
     expectedRevision: string | null,
     next: Omit<PlanetaryPhysicalEventModelConfiguration, "revision" | "updatedAtUnixMs">,
   ) {
-    if (this.value?.revision !== expectedRevision || next.bodyId !== bodyId) return null;
+    if ((this.value?.revision ?? null) !== expectedRevision || next.bodyId !== bodyId) return null;
     this.value = structuredClone({
       ...next,
       revision: (BigInt(this.value?.revision ?? "0") + 1n).toString(),

@@ -56,3 +56,10 @@ The application lifecycle acquires one IndexedDB lease per planet before activat
 
 
 - authoritative cross-tab recovery: after lease acquisition and before each tick, Global and active Regional state is reconstructed from verified checkpoint+journal data, including revision, applied event IDs and deterministic event cursors; stale lease generations reject work.
+
+
+## Event replay and recovery verification
+
+The event execution tests assert that a source event already present in the recovered identity ledger is skipped before its physical effect resolver is called. Runtime integration tests restore the ledger and cursor set, execute a replayed interval without emitting a duplicate transfer, persist the recovered cursor set atomically, and plan the following interval from that cursor. Checkpoint compaction tests verify that applied IDs and cursor state survive journal truncation.
+
+The idempotency guarantee is scoped to each durable Global or Regional stream and depends on atomic snapshot+journal+event-ledger commits. It does not claim exactly-once execution for side effects outside this persistence transaction.

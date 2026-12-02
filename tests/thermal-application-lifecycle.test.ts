@@ -137,12 +137,15 @@ test("deactivation aborts and waits for an in-flight tick before releasing persi
   const persistence = new FakePersistence();
   let runtimeDisposed = 0;
   let tickAborted = false;
+  let markTickStarted!: () => void;
+  const runtimeTickStarted = new Promise<void>(resolve => { markTickStarted = resolve; });
   const lifecycle = new PlanetaryThermalApplicationLifecycle({
     async openPersistence() { return persistence; },
     createInitialSnapshot(scope) { return Promise.resolve(snapshot(scope)); },
     createRuntime() {
       return {
         tick(input) {
+          markTickStarted();
           return new Promise(resolve => {
             input.signal?.addEventListener("abort", () => {
               tickAborted = true;
@@ -156,7 +159,7 @@ test("deactivation aborts and waits for an in-flight tick before releasing persi
   });
   const session = await lifecycle.activate({ bodyId: "venus", activeRegionIds: [] });
   const ticking = session.tick({ activeRegionIds: [], targetGameMicros: "10" });
-  await Promise.resolve();
+  await runtimeTickStarted;
   const closing = session.close();
   assert.equal(persistence.closed, 0);
   await closing;

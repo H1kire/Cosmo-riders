@@ -72,3 +72,25 @@ test("invalid effect output is rejected without returning a partial batch", () =
   });
   assert.deepEqual(result, { ok: false, error: "invalidEffect", detail: "bad" });
 });
+
+
+test("already-applied replay skips physical effect resolution entirely", () => {
+  let resolverCalls = 0;
+  const result = buildThermalEventExecutionPlan({
+    intervalStartGameMicros: "100", intervalEndGameMicros: "200",
+    events: [event("committed-storm", "150")],
+    nextEventCursors: [{ eventTypeId: "storm", nextBucketIndex: "8" }],
+    alreadyAppliedEventIds: ["committed-storm"],
+    firstTransferSequence: "12",
+    maxSourceEvents: 2,
+    maxTransferEvents: 2,
+    resolveEffects() { resolverCalls++; return [effect]; },
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(resolverCalls, 0);
+  assert.deepEqual(result.plan.batch.events, []);
+  assert.deepEqual(result.plan.batch.sourceEventIds, []);
+  assert.deepEqual(result.plan.skippedAlreadyAppliedEventIds, ["committed-storm"]);
+  assert.deepEqual(result.plan.batch.nextEventCursors, [{ eventTypeId: "storm", nextBucketIndex: "8" }]);
+});

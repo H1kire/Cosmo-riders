@@ -71,7 +71,7 @@ test("recovery retains applied source event IDs across checkpoint and journal", 
   const next = entry({
     appliedEventIds: ["event-after-checkpoint"],
     batch: {
-      intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [],
+      intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [{ eventId: "event-after-checkpoint:0", sequence: "1", occurredAtGameMicros: "125", process: "other" as const, sourceReservoirId: "surface", destinationReservoirId: "atmosphere", energyJ: 1 }],
       sourceEventIds: ["event-after-checkpoint"],
     },
   });
@@ -83,12 +83,12 @@ test("recovery retains applied source event IDs across checkpoint and journal", 
 test("recovery rejects duplicate source event identities across transactions", () => {
   const first = entry({
     appliedEventIds: ["storm-1"],
-    batch: { intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [], sourceEventIds: ["storm-1"] },
+    batch: { intervalStartGameMicros: "100", intervalEndGameMicros: "150", events: [{ eventId: "storm-1:0", sequence: "1", occurredAtGameMicros: "125", process: "other" as const, sourceReservoirId: "surface", destinationReservoirId: "atmosphere", energyJ: 1 }], sourceEventIds: ["storm-1"] },
   });
   const second = entry({
     transactionId: "tx-14", sequence: "14", previousRevision: "5", nextRevision: "6",
     appliedEventIds: ["storm-1"],
-    batch: { intervalStartGameMicros: "150", intervalEndGameMicros: "200", events: [], sourceEventIds: ["storm-1"] },
+    batch: { intervalStartGameMicros: "150", intervalEndGameMicros: "200", events: [{ eventId: "storm-1:0", sequence: "2", occurredAtGameMicros: "175", process: "other" as const, sourceReservoirId: "surface", destinationReservoirId: "atmosphere", energyJ: 1 }], sourceEventIds: ["storm-1"] },
     snapshot: snap("200"),
   });
   const result = recoverThermalPersistence(checkpoint, [first, second], scope);

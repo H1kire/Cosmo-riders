@@ -25,8 +25,19 @@ export interface ThermalRecoveryResult {
   readonly eventCursors: readonly PlanetaryEventCursor[];
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isScope(value: unknown): value is ThermalScope {
+  if (!isRecord(value)) return false;
+  if (value.kind === "global") return true;
+  return value.kind === "regional" && Number.isSafeInteger(value.regionId)
+    && (value.regionId as number) >= 0;
+}
+
 function sameScope(a: ThermalScope, b: ThermalScope): boolean {
-  return a.kind === b.kind && (a.kind === "global"
+  return isScope(a) && isScope(b) && a.kind === b.kind && (a.kind === "global"
     || (b.kind === "regional" && a.regionId === b.regionId));
 }
 
@@ -54,6 +65,16 @@ export function recoverThermalPersistence(
   expectedScope: ThermalScope,
 ): ThermalRecoveryResult | { readonly ok: false; readonly error: ThermalRecoveryError; readonly detail?: string } {
   if (!checkpoint) return { ok: false, error: "missingCheckpoint" };
+  if (!isRecord(checkpoint) || !isScope(checkpoint.scope)
+      || !isRecord(checkpoint.snapshot) || !isScope(checkpoint.snapshot.scope)
+      || typeof checkpoint.snapshot.accountedAtGameMicros !== "string"
+      || !Array.isArray(checkpoint.snapshot.reservoirs)
+      || (checkpoint.appliedEventIds !== undefined
+        && (!Array.isArray(checkpoint.appliedEventIds)
+          || !checkpoint.appliedEventIds.every(id => typeof id === "string")))
+      || (checkpoint.eventCursors !== undefined && !Array.isArray(checkpoint.eventCursors))) {
+    return { ok: false, error: "invalidCheckpoint" };
+  }
   const checkpointSequence = decimal(checkpoint.checkpointSequence);
   const checkpointRevision = decimal(checkpoint.revision);
   if (checkpointSequence === null || checkpointRevision === null
@@ -73,7 +94,17 @@ export function recoverThermalPersistence(
   }
 
   const entries: ThermalPersistenceJournalEntry[] = [];
-  for (const entry of journal) {
+  for (const rawEntry of journal as readonly unknown[]) {
+    if (!isRecord(rawEntry) || !isScope(rawEntry.scope)
+        || typeof rawEntry.transactionId !== "string"
+        || typeof rawEntry.sequence !== "string"
+        || !isRecord(rawEntry.batch) || !Array.isArray(rawEntry.batch.events)
+        || !isRecord(rawEntry.snapshot) || !isScope(rawEntry.snapshot.scope)
+        || typeof rawEntry.snapshot.accountedAtGameMicros !== "string"
+        || !Array.isArray(rawEntry.snapshot.reservoirs)) {
+      return { ok: false, error: "invalidJournalEntry" };
+    }
+    const entry = rawEntry as unknown as ThermalPersistenceJournalEntry;
     const sequence = decimal(entry.sequence);
     if (sequence === null) return { ok: false, error: "invalidJournalEntry" };
     if (sequence > checkpointSequence) entries.push(entry);
@@ -97,6 +128,14 @@ export function recoverThermalPersistence(
     transactionIds.add(entry.transactionId);
     sequenceIds.add(entry.sequence);
     const batchSourceIds = entry.batch.sourceEventIds ?? [];
+    if (!Array.isArray(batchSourceIds)
+        || !batchSourceIds.every(id => typeof id === "string")
+        || (entry.appliedEventIds !== undefined
+          && (!Array.isArray(entry.appliedEventIds)
+            || !entry.appliedEventIds.every(id => typeof id === "string")))
+        || entry.batch.events.some(event => !isRecord(event) || typeof event.eventId !== "string")) {
+      return { ok: false, error: "invalidJournalEntry", detail: entry.transactionId };
+    }
     if (entry.appliedEventIds !== undefined
         && (entry.appliedEventIds.length !== batchSourceIds.length
           || entry.appliedEventIds.some((id, index) => id !== batchSourceIds[index]))) {

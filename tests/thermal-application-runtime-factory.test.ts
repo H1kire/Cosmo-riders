@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createPlanetaryThermalApplicationRuntimeFactory } from "../src/planetary-simulation/thermal-application-runtime-factory.ts";
 import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
 import type { ThermalTransferBatch } from "../src/planetary-simulation/contracts/thermal-transfer.ts";
-import type { PlanetaryThermalPersistence } from "../src/planetary-simulation/thermal-runtime.ts";
+import type { ThermalApplicationPersistence } from "../src/planetary-simulation/thermal-application-lifecycle.ts";
 
 const snapshot = (scope: ThermalScope, time = "0"): ThermalReservoirSnapshot => ({
   scope,
@@ -30,7 +30,7 @@ test("lifecycle runtime factory executes distinct pinned models for Global and e
   const commits: { scope: ThermalScope; batch: ThermalTransferBatch }[] = [];
   const resolvedEventTypes: string[] = [];
 
-  const persistence: PlanetaryThermalPersistence & { initialize: (scope: ThermalScope, snapshot: ThermalReservoirSnapshot) => Promise<boolean>; close: () => void } = {
+  const persistence: ThermalApplicationPersistence = {
     async initialize() { return true; },
     close() {},
     async acquireLease() { return null; },

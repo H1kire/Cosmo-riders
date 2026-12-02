@@ -1,17 +1,18 @@
 # Planetary Real Browser IndexedDB Recovery Tests
 
-This stage adds an end-to-end Chromium test against the production IndexedDB store and the actual browser page lifecycle.
+End-to-end Chromium coverage for the production IndexedDB persistence adapter and browser page lifecycle.
 
-## What the browser test exercises
+## Browser scenarios
 
-1. Starts a real headless Chromium process with a persistent user-data directory and connects through the Chrome DevTools Protocol.
-2. Opens the Vite-served TypeScript modules in Chromium and uses the real `PlanetaryThermalPersistenceRuntimeAdapter` and IndexedDB implementation.
-3. Creates independent Global and Regional snapshots and commits a transfer batch, source event identity, and deterministic event cursor to each scope.
-4. Compacts the Global stream into a checkpoint while leaving the Regional stream in its journal.
-5. Exercises a real back/forward navigation. The test requires Chromium to report `pagehide.persisted === true` and `pageshow.persisted === true`; the browser lifecycle binding must suspend and reactivate the planet without duplicate sessions.
-6. Terminates the Chromium OS process with `SIGKILL`, without calling the browser or context close APIs first.
-7. Starts a new Chromium process with the same profile, waits for the old one-second lease to expire, and recovers both scopes from the same on-disk IndexedDB database.
-8. Verifies checkpoint recovery for Global, journal replay for Regional, exact event IDs and cursors, lease fencing generation advancement, and rejection of an already-applied source event.
+1. Launch a real headless Chromium process with a persistent user-data directory and connect over Chrome DevTools Protocol.
+2. Use the production PlanetaryThermalPersistenceRuntimeAdapter against native IndexedDB.
+3. Persist independent Global and Regional snapshots, transfer journal entries, source event identities, and deterministic event cursors.
+4. Compact Global into a checkpoint while Regional remains journal-backed.
+5. Navigate away and back; require actual pagehide.persisted and pageshow.persisted BFCache events. The browser automation waits for navigation commit separately from restored-page readiness because a BFCache restoration does not necessarily dispatch a fresh DOMContentLoaded event.
+6. Inject a transaction abort after the journal write and verify the head and recovered snapshot remain at revision zero.
+7. Corrupt a Regional journal revision link and a Global checkpoint revision in native IndexedDB. Recovery must reject each corrupt scope, while the unaffected Global scope remains recoverable.
+8. Verify readRevision returns null for a corrupt scope rather than exposing a partial candidate.
+9. Terminate Chromium with SIGKILL and reopen the same profile; verify checkpoint/journal recovery, event IDs, cursors, duplicate-event rejection, and lease fencing generation.
 
 ## Run locally
 
@@ -21,12 +22,12 @@ npx playwright install --with-deps chromium
 npm run test:browser
 ```
 
-The test is also part of `npm run audit` and the `test` branch GitHub Actions quality gate.
+The browser test is part of npm run audit and the test branch GitHub Actions quality gate.
 
 ## Scope and limits
 
-- The SIGKILL scenario verifies recovery after abrupt Chromium process termination on the current host filesystem. It is not a physical power-loss test and does not claim to simulate disk/controller failure.
-- The BFCache assertion is deliberately strict: a browser/configuration that does not actually cache and restore the page fails the test rather than silently treating an ordinary reload as BFCache coverage.
-- The test uses real Chromium IndexedDB, not fake-indexeddb or an in-memory store.
+- SIGKILL tests abrupt Chromium process termination on the current host filesystem. It is not a physical power-loss or storage-controller failure test.
+- BFCache coverage is strict: if Chromium does not actually restore from BFCache, the test fails rather than counting a normal reload.
+- Tests use native Chromium IndexedDB, not fake-indexeddb or an in-memory store.
 - Global and Regional are the only simulation scopes; there is no Local scope.
-- Browser process startup, IndexedDB persistence, and BFCache support are exercised in CI on Ubuntu Chromium. Other browser engines remain separate compatibility work.
+- The current browser CI target is Ubuntu Chromium. Other browser engines remain separate compatibility work.

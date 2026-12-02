@@ -107,7 +107,7 @@ async function runBfCacheScenario(page) {
   `);
 
   await page.goto(`http://127.0.0.1:${serverPort}/index.html?thermal-bfcache-away=1`, { waitUntil: "domcontentloaded" });
-  await page.goBack({ waitUntil: "domcontentloaded" });
+  await page.goBack({ waitUntil: "commit" });
   await page.waitForFunction(() => window.__thermalBinding?.currentBodyId === "earth-bfcache"
     && window.__thermalLifecycle?.activePlanetIds?.length === 1, null, { timeout: 10_000 });
   const result = await evaluate(page, `
@@ -246,6 +246,141 @@ async function verifyAfterCrash(page) {
   console.log("PASS SIGKILL restart: Global checkpoint + Regional journal + event IDs/cursors + lease fencing");
 }
 
+
+async function runBrowserIntegrityScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, \`
+    const { PlanetaryThermalPersistenceRuntimeAdapter } = await import("/src/planetary-simulation/thermal-persistence-runtime-adapter.ts");
+    const dbName = "cosmo-browser-integrity-faults";
+    const globalScope = { kind: "global" };
+    const regionalScope = { kind: "regional", regionId: 29 };
+    const makeSnapshot = (scope, time) => ({ scope, accountedAtGameMicros: time, reservoirs: [] });
+
+    const faulted = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: dbName + ":atomic",
+      createTransactionId: () => "fault-" + crypto.randomUUID(),
+      faultInjector: point => point === "commit.afterJournalWrite",
+    });
+    await faulted.initialize(globalScope, makeSnapshot(globalScope, "0"));
+    let injectedAbort = false;
+    try {
+      await faulted.compareAndCommit({
+        scope: globalScope, expectedRevision: "0",
+        opening: makeSnapshot(globalScope, "0"),
+        candidate: makeSnapshot(globalScope, "10"),
+        batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
+      });
+    } catch (error) { injectedAbort = String(error).includes("transactionFailed"); }
+    const afterAbort = await faulted.loadRecovered(globalScope);
+    faulted.close();
+
+    const durable = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: dbName + ":corruption",
+      createTransactionId: () => "valid-" + crypto.randomUUID(),
+    });
+    await durable.initialize(globalScope, makeSnapshot(globalScope, "0"));
+    await durable.initialize(regionalScope, makeSnapshot(regionalScope, "0"));
+    for (const scope of [globalScope, regionalScope]) {
+      await durable.compareAndCommit({
+        scope, expectedRevision: "0",
+        opening: makeSnapshot(scope, "0"),
+        candidate: makeSnapshot(scope, "10"),
+        batch: { intervalStartGameMicros: "0", intervalEndGameMicros: "10", events: [] },
+      });
+    }
+    durable.close();
+
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(dbName + ":corruption", 2);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalJournal"], "readwrite");
+      const store = tx.objectStore("thermalJournal");
+      const request = store.get(["regional:29", "1"]);
+      request.onsuccess = () => {
+        const entry = request.result;
+        if (!entry) { tx.abort(); reject(new Error("expected Regional journal entry missing")); return; }
+        store.put({ ...entry, nextRevision: "77" });
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error ?? new Error("corruption transaction aborted"));
+      tx.onerror = () => reject(tx.error ?? new Error("corruption transaction failed"));
+    });
+    raw.close();
+
+    const verify = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: dbName + ":corruption",
+      createTransactionId: () => "verify-" + crypto.randomUUID(),
+    });
+    const global = await verify.loadRecovered(globalScope);
+    let regionalRejected = false;
+    let regionalError = "";
+    try { await verify.loadRecovered(regionalScope); }
+    catch (error) { regionalRejected = true; regionalError = String(error); }
+    const regionalRevision = await verify.readRevision(regionalScope, makeSnapshot(regionalScope, "10"));
+    verify.close();
+
+    const checkpointDb = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: dbName + ":checkpoint-corruption",
+      createTransactionId: () => "checkpoint-" + crypto.randomUUID(),
+    });
+    await checkpointDb.initialize(globalScope, makeSnapshot(globalScope, "0"));
+    checkpointDb.close();
+    const checkpointRaw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(dbName + ":checkpoint-corruption", 2);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = checkpointRaw.transaction(["thermalCheckpoints"], "readwrite");
+      const store = tx.objectStore("thermalCheckpoints");
+      const request = store.get("global");
+      request.onsuccess = () => {
+        const checkpoint = request.result;
+        if (!checkpoint) { tx.abort(); reject(new Error("expected Global checkpoint missing")); return; }
+        store.put({ ...checkpoint, revision: "not-a-revision" });
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error ?? new Error("checkpoint corruption transaction aborted"));
+      tx.onerror = () => reject(tx.error ?? new Error("checkpoint corruption transaction failed"));
+    });
+    checkpointRaw.close();
+    const checkpointVerify = await PlanetaryThermalPersistenceRuntimeAdapter.open({
+      databaseName: dbName + ":checkpoint-corruption",
+      createTransactionId: () => "checkpoint-verify-" + crypto.randomUUID(),
+    });
+    let checkpointRejected = false;
+    let checkpointError = "";
+    try { await checkpointVerify.loadRecovered(globalScope); }
+    catch (error) { checkpointRejected = true; checkpointError = String(error); }
+    checkpointVerify.close();
+
+    return {
+      injectedAbort,
+      afterAbortRevision: afterAbort.revision,
+      afterAbortTime: afterAbort.snapshot.accountedAtGameMicros,
+      globalRevision: global.revision,
+      regionalRejected,
+      regionalError,
+      regionalRevision,
+      checkpointRejected,
+      checkpointError,
+    };
+  \`);
+  assert.equal(result.injectedAbort, true, "injected IndexedDB abort was not surfaced");
+  assert.equal(result.afterAbortRevision, "0", "partial commit advanced authoritative revision");
+  assert.equal(result.afterAbortTime, "0", "partial commit changed authoritative snapshot");
+  assert.equal(result.globalRevision, "1", "corrupt Regional data contaminated independent Global recovery");
+  assert.equal(result.regionalRejected, true, "corrupt Regional revision chain was accepted");
+  assert.match(result.regionalError, /revisionChainMismatch/);
+  assert.equal(result.regionalRevision, null, "readRevision exposed a partially recovered Regional state");
+  assert.equal(result.checkpointRejected, true, "corrupt checkpoint was accepted");
+  assert.match(result.checkpointError, /invalidCheckpoint/);
+  console.log("PASS Chromium IndexedDB abort, checkpoint/journal corruption rejection and scope isolation");
+}
+
 async function stopChromiumGracefully() {
   try { await browser?.close(); } catch { /* process may already be gone */ }
   if (browserProcess && browserProcess.exitCode === null && browserProcess.signalCode === null) {
@@ -264,6 +399,7 @@ try {
   ({ child: browserProcess, browser, context } = await launchChromium());
   const page = await context.newPage();
   await runBfCacheScenario(page);
+  await runBrowserIntegrityScenario(page);
   await seedCrashRecoveryData(page);
 
   const killed = browserProcess;

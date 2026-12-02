@@ -25,6 +25,8 @@ export interface PersistedPhysicalEventModelScopeBinding {
 export interface PlanetaryPhysicalEventModelConfiguration {
   readonly schemaVersion: 1;
   readonly bodyId: string;
+  /** Exact deterministic planet seed used by the registered event models. */
+  readonly planetSeed: string;
   readonly revision: string;
   readonly updatedAtUnixMs: number;
   readonly models: readonly PersistedPhysicalEventModel[];

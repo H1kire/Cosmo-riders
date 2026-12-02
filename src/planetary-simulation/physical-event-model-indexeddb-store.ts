@@ -95,8 +95,14 @@ export class PlanetaryPhysicalEventModelIndexedDbStore implements PlanetaryPhysi
     const request = store.get(this.bodyId);
     let saved: PlanetaryPhysicalEventModelConfiguration | null = null;
     let conflict = false;
+    let invalidInput = false;
     request.onsuccess = () => {
       const current = request.result as PlanetaryPhysicalEventModelConfiguration | undefined;
+      if (current && !DECIMAL.test(current.revision)) {
+        invalidInput = true;
+        transaction.abort();
+        return;
+      }
       if ((current?.revision ?? null) !== expectedRevision) {
         conflict = true;
         transaction.abort();
@@ -104,7 +110,7 @@ export class PlanetaryPhysicalEventModelIndexedDbStore implements PlanetaryPhysi
       }
       const timestamp = this.now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
-        conflict = true;
+        invalidInput = true;
         transaction.abort();
         return;
       }
@@ -117,6 +123,7 @@ export class PlanetaryPhysicalEventModelIndexedDbStore implements PlanetaryPhysi
       return saved;
     } catch (error) {
       if (conflict) return null;
+      if (invalidInput) throw new PhysicalEventModelIndexedDbError("Invalid stored revision or clock value", "invalidInput");
       throw new PhysicalEventModelIndexedDbError(String(error), "transactionFailed");
     }
   }

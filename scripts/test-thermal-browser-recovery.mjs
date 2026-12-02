@@ -918,6 +918,84 @@ async function runEvidenceRetentionPolicyScenario(page) {
   console.log("PASS Chromium evidence retention quarantine protection, per-scope minimum and bounded pruning");
 }
 
+
+async function runEvidenceRetentionConcurrentMutationScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-concurrent-mutation";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 200 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["retention-race-old", 10], ["retention-race-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("concurrent mutation scenario archive seed rejected");
+    }
+
+    const originalList = store.listRecoveryEvidence.bind(store);
+    store.listRecoveryEvidence = async (...args) => {
+      const verified = await originalList(...args);
+      const raw = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(databaseName);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => resolve(request.result);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+        const archive = tx.objectStore("thermalRecoveryEvidence");
+        const request = archive.get("retention-race-old");
+        request.onsuccess = () => {
+          const entry = request.result;
+          entry.digestHex = "f".repeat(64);
+          archive.put(entry);
+        };
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error("concurrent archive mutation failed"));
+      });
+      raw.close();
+      return verified;
+    };
+
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 1,
+      });
+    } catch (error) {
+      rejection = { message: error.message, code: error.code ?? null };
+    }
+
+    const verifyDb = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const ids = await new Promise((resolve, reject) => {
+      const tx = verifyDb.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(entry => entry.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    verifyDb.close();
+    store.close();
+    return { rejection, ids };
+  `);
+  assert.equal(result.rejection?.message, "Recovery evidence archive changed during retention preflight",
+    "retention did not reject an archive mutation between verification and deletion");
+  assert.deepEqual(result.ids, ["retention-race-new", "retention-race-old"],
+    "retention deleted evidence after detecting a concurrent archive mutation");
+  console.log("PASS Chromium evidence retention detects concurrent archive mutation and preserves all entries");
+}
+
+
 async function runRepairPreflightScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1135,6 +1213,7 @@ try {
   await runEvidenceExportScenario(page);
   await runEvidenceRetentionAbortScenario(page);
   await runEvidenceRetentionPolicyScenario(page);
+  await runEvidenceRetentionConcurrentMutationScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);
   await seedCrashRecoveryData(page);

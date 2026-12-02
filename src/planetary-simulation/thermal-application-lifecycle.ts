@@ -270,7 +270,7 @@ export class PlanetaryThermalApplicationLifecycle {
         ensureModelScope = ensureScope;
         const requiredScopes: ThermalScope[] = [
           { kind: "global" },
-          ...input.activeRegionIds.map(regionId => ({ kind: "regional" as const, regionId })),
+          ...input.activeRegionIds.filter(regionId => !quarantinedRegions.has(regionId)).map(regionId => ({ kind: "regional" as const, regionId })),
         ];
         for (const scope of requiredScopes) {
           await ensureScope(scope);
@@ -337,21 +337,18 @@ export class PlanetaryThermalApplicationLifecycle {
       await session.refreshAuthoritativeState(input.activeRegionIds);
       if (input.currentGameMicros !== undefined) {
         const healthyRegionIds = input.activeRegionIds.filter(id => !quarantinedRegions.has(id));
-        const catchUp = quarantinedRegions.size > 0
-          ? {
-              status: "blocked" as const,
-              steps: 0,
-              elapsedWallClockMs: 0,
-              targetGameMicros: input.currentGameMicros,
-              remainingScopes: [...quarantinedRegions.keys()].sort((a, b) => a - b).map(id => `regional:${id}`),
-              reason: `thermalRegionalScopesQuarantined:${[...quarantinedRegions.keys()].sort((a, b) => a - b).join(",")}`,
-            }
-          : await session.catchUp({
-              targetGameMicros: input.currentGameMicros,
-              activeRegionIds: healthyRegionIds,
-              budget: input.catchUpBudget ?? { maxSteps: 8, maxWallClockMs: 12 },
-            });
-        session.setLastCatchUpResult(catchUp);
+        const catchUp = await session.catchUp({
+          targetGameMicros: input.currentGameMicros,
+          activeRegionIds: healthyRegionIds,
+          budget: input.catchUpBudget ?? { maxSteps: 8, maxWallClockMs: 12 },
+        });
+        const quarantinedIds = [...quarantinedRegions.keys()].sort((a, b) => a - b);
+        session.setLastCatchUpResult(quarantinedIds.length > 0 ? {
+          ...catchUp,
+          status: "blocked",
+          remainingScopes: [...catchUp.remainingScopes, ...quarantinedIds.map(id => `regional:${id}`)],
+          reason: `thermalRegionalScopesQuarantined:${quarantinedIds.join(",")}` ,
+        } : catchUp);
       }
       return session;
     } catch (error) {

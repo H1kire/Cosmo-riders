@@ -200,7 +200,7 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
     readonly leaseTtlMs: number;
     readonly repairId: string;
   }): Promise<{
-    readonly status: "committed" | "leaseUnavailable" | "staleSource" | "rejected" | "unsupported" | "failed";
+    readonly status: "committed" | "alreadyCommitted" | "leaseUnavailable" | "staleSource" | "rejected" | "unsupported" | "failed";
     readonly audit: ThermalRecoveryRepairAuditRecord | null;
     readonly failureCode: string | null;
     readonly leaseReleased: boolean;
@@ -240,6 +240,65 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       input.scope,
     );
     if (recovered.ok === false) return rejected("rejected", "thermalControlledRepairRecoveryChainInvalid");
+    const inspectExistingRepair = async (): Promise<{
+      readonly status: "alreadyCommitted" | "rejected";
+      readonly audit: ThermalRecoveryRepairAuditRecord | null;
+      readonly failureCode: string | null;
+      readonly leaseReleased: boolean;
+    } | null> => {
+      if (!this.store.listRepairAudits || !this.store.readRepairBackup) return null;
+      const existingAudits = await this.store.listRepairAudits();
+      const existingAudit = existingAudits.find(item => item.repairId === input.repairId) ?? null;
+      const existingBackup = await this.store.readRepairBackup(input.repairId);
+      if (!existingAudit) {
+        return existingBackup
+          ? { status: "rejected", audit: null, failureCode: "thermalControlledRepairOrphanBackupIdCollision", leaseReleased: true }
+          : null;
+      }
+      const prior = input.evidence.records.head as (ThermalPersistenceHead & { lastSequence?: string }) | null;
+      const priorMatches = existingAudit.priorHead === null ? prior === null
+        : !!prior && existingAudit.priorHead.revision === prior.revision
+          && existingAudit.priorHead.lastSequence === (prior.lastSequence ?? "0")
+          && sameSnapshot(existingAudit.priorHead.snapshot, prior.snapshot);
+      const intentMatches = existingAudit.outcome === "committed"
+        && existingAudit.repairId === input.repairId
+        && sameScope(existingAudit.scope, input.scope)
+        && existingAudit.diagnosticStatus === input.preflight.diagnosticStatus
+        && existingAudit.sourceDigestHex === input.evidence.integrity.digestHex
+        && existingAudit.backupDigestHex === input.preflight.backup!.integrity.digestHex
+        && priorMatches
+        && existingAudit.restoredHead.revision === recovered.head.revision
+        && existingAudit.restoredHead.lastSequence === recovered.lastSequence
+        && sameSnapshot(existingAudit.restoredHead.snapshot, recovered.head.snapshot);
+      const backupMatches = !!existingBackup
+        && await verifyThermalRecoveryEvidence(existingBackup)
+        && existingBackup.integrity.digestHex === existingAudit.backupDigestHex
+        && existingAudit.sourceDigestHex === existingAudit.backupDigestHex
+        && sameScope(existingBackup.scope, input.scope)
+        && JSON.stringify(existingBackup.records) === JSON.stringify(input.evidence.records);
+      if (!intentMatches || !backupMatches) {
+        return {
+          status: "rejected", audit: existingAudit,
+          failureCode: "thermalControlledRepairRepairIdConflictOrIntegrityFailure",
+          leaseReleased: true,
+        };
+      }
+      const verification = await this.verifyRepairCommit(input.repairId);
+      if (verification.status !== "verified") {
+        return {
+          status: "rejected", audit: existingAudit,
+          failureCode: `thermalControlledRepairExistingCommitNotVerified:${verification.status}`,
+          leaseReleased: true,
+        };
+      }
+      return { status: "alreadyCommitted", audit: existingAudit, failureCode: null, leaseReleased: true };
+    };
+    try {
+      const existing = await inspectExistingRepair();
+      if (existing) return existing;
+    } catch {
+      return rejected("failed", "thermalControlledRepairExistingRecordInspectionFailed");
+    }
     const diagnostic = inspectThermalRecovery(input.scope, {
       head: input.evidence.records.head as ThermalPersistenceHead | null,
       checkpoint: input.evidence.records.checkpoint as ThermalPersistenceCheckpoint | null,
@@ -313,6 +372,14 @@ export class PlanetaryThermalPersistenceRuntimeAdapter implements PlanetaryTherm
       audit = null;
     } finally {
       leaseReleased = await this.releaseLease().catch(() => false);
+    }
+    if (status === "failed" || status === "staleSource") {
+      try {
+        const existing = await inspectExistingRepair();
+        if (existing) return existing;
+      } catch {
+        // Preserve the original execution result; verification can be retried separately.
+      }
     }
     return { status, audit, failureCode, leaseReleased };
   }

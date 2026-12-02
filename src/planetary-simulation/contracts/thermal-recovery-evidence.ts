@@ -6,6 +6,8 @@ export interface ThermalPersistenceRawEvidence {
   readonly checkpoint: unknown | null;
   readonly journal: readonly unknown[];
   readonly quarantine: unknown | null;
+  /** Scope-filtered durable transaction identity rows captured with the same evidence snapshot. */
+  readonly transactionIdentities?: readonly unknown[];
 }
 
 export interface ThermalRecoveryEvidenceRecordReference {

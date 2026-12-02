@@ -171,3 +171,45 @@ test("evidence export fails closed when the store has no raw evidence reader", a
     /thermalPersistenceEvidenceExportUnsupported/,
   );
 });
+
+test("adapter exports integrity diagnostics and stable selectors for damaged records", async () => {
+  const integrity = {
+    valid: false,
+    scopesExamined: 1,
+    headsExamined: 1,
+    checkpointsExamined: 1,
+    journalEntriesExamined: 1,
+    transactionIdentitiesExamined: 2,
+    issues: ["orphan-transaction-identity:orphan-tx-9"],
+    diagnostics: [{
+      code: "orphan-transaction-identity",
+      category: "referential-integrity" as const,
+      severity: "error" as const,
+      recoveryHint: "Preserve the raw evidence and inspect linked records before any repair.",
+    }],
+  };
+  const store: PlanetaryThermalPersistenceStore = {
+    async initialize() { return false; },
+    async load() { return { head: null, checkpoint: null, journal: [] }; },
+    async readEvidence() { return structuredClone(records); },
+    async verifyDataIntegrity() { return integrity; },
+    async putRecoveryEvidence() { return true; },
+    async commit() { return false; },
+    async checkpoint() { return false; },
+  };
+  const adapter = new PlanetaryThermalPersistenceRuntimeAdapter(store, {
+    createTransactionId: () => "unused",
+    now: () => 505,
+  });
+
+  const bundle = await adapter.exportRecoveryEvidence(scope);
+  assert.deepEqual(bundle.diagnostic?.integrity, integrity);
+  assert.ok(bundle.diagnostic?.recordReferences.some(reference =>
+    reference.store === "thermalTransactions"
+      && reference.selector.transactionId === "orphan-tx-9"
+      && reference.issueCodes.includes("orphan-transaction-identity:orphan-tx-9")));
+  assert.ok(bundle.diagnostic?.recordReferences.some(reference =>
+    reference.store === "thermalJournal"
+      && reference.selector.transactionId === "tx-3"));
+  assert.equal(await verifyThermalRecoveryEvidence(bundle), true);
+});

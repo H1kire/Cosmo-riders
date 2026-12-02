@@ -718,7 +718,7 @@ export class PlanetaryThermalApplicationSession {
         this.maintenanceConsecutiveFailures++;
         const config = this.recoveryEvidenceMaintenance;
         if (config) {
-          const maxBackoffMs = config.maxBackoffMs ?? 15 * 60_000;
+          const maxBackoffMs = config.maxBackoffMs ?? Math.max(config.intervalMs, 15 * 60_000);
           const exponent = Math.min(this.maintenanceConsecutiveFailures - 1, 30);
           const delayMs = Math.min(config.intervalMs * (2 ** exponent), maxBackoffMs);
           this.maintenanceNextEligibleAtUnixMs = finishedAtUnixMs + delayMs;

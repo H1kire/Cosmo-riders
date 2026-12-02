@@ -96,4 +96,8 @@ export interface PlanetaryThermalPersistenceStore {
     readonly expectedSequence: string;
     readonly createdAtUnixMs: number;
   }): Promise<boolean>;
+  /** Optional diagnostic registry; production IndexedDB implements lease-fenced mutations. */
+  listQuarantines?(): Promise<readonly ThermalQuarantineRecord[]>;
+  putQuarantine?(record: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<ThermalQuarantineRecord>;
+  clearQuarantine?(expected: ThermalQuarantineRecord, token: ThermalLeaseToken): Promise<boolean>;
 }

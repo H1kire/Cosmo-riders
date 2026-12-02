@@ -39,3 +39,18 @@ The preflight backup uses the original evidence export timestamp. Because prefli
 - If the repair transaction committed but its response was lost, a later verification can still establish the durable result from the audit and backup.
 - This stage does not make duplicate repair execution idempotent; retry semantics remain a separate guarded change.
 - The repair still only restores a missing or mismatched authoritative Head when the existing checkpoint+journal chain is valid. It does not reconstruct damaged checkpoints or journals.
+
+
+## Idempotent retry semantics
+
+A repair request uses `repairId` as its durable idempotency key.
+
+- The first valid request may return `committed` after its atomic IndexedDB transaction.
+- A retry with the same `repairId` is accepted as `alreadyCommitted` only when the existing audit, sealed backup, source digest, scope, diagnostic status, prior Head and restored Head all match the original request, and a fresh `verifyRepairCommit` returns `verified`.
+- The retry does not acquire a new lease or write another Head, backup, audit, or quarantine mutation.
+- Reusing an ID for another scope/source/repair result is rejected.
+- An orphan backup without its audit is treated as an ID collision and is not overwritten.
+- If the first response was lost after the IndexedDB transaction committed, a subsequent identical request can return `alreadyCommitted` from durable records.
+- If the existing records cannot be independently verified, the retry fails closed. It does not attempt a second write.
+
+This is operation-level idempotency, not a general retry of arbitrary repair inputs. The caller must retain the original evidence and preflight request for a retry. Re-exporting evidence after the repair changes the source snapshot and is intentionally not considered the same operation.

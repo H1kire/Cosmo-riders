@@ -642,6 +642,35 @@ async function runEvidenceExportScenario(page) {
     conflictingWriterA.close();
     conflictingWriterB.close();
 
+    // Abort after the archive add request but before transaction commit; no partial row may survive.
+    const abortedEvidenceId = "aborted-archive-must-not-persist";
+    const abortedBundle = await createThermalRecoveryEvidence(scope, capturedRecords, 783);
+    const abortedRecord = {
+      evidenceId: abortedEvidenceId, scope,
+      capturedAtUnixMs: abortedBundle.exportedAtUnixMs,
+      digestHex: abortedBundle.integrity.digestHex,
+      bundle: abortedBundle,
+    };
+    const abortingStore = await PlanetaryThermalIndexedDbStore.open({
+      databaseName, now: () => 783,
+      faultInjector: point => point === "evidence.afterArchiveWrite",
+    });
+    let abortedAccepted = true;
+    let abortErrorCode = null;
+    try {
+      abortedAccepted = await abortingStore.putRecoveryEvidence(abortedRecord, capturedRecords);
+    } catch (error) {
+      abortedAccepted = false;
+      abortErrorCode = error?.code ?? null;
+    }
+    const abortedReadback = await abortingStore.readRecoveryEvidence(abortedEvidenceId);
+    abortingStore.close();
+    const abortRecoveryStore = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 784 });
+    const abortedAfterReopen = await abortRecoveryStore.readRecoveryEvidence(abortedEvidenceId);
+    const abortedArchiveCount = (await abortRecoveryStore.listRecoveryEvidence(scope))
+      .filter(record => record.evidenceId === abortedEvidenceId).length;
+    abortRecoveryStore.close();
+
     const mutationDb = await new Promise((resolve, reject) => {
       const request = indexedDB.open(databaseName);
       request.onerror = () => reject(request.error);
@@ -686,6 +715,11 @@ async function runEvidenceExportScenario(page) {
       conflictingRaceCount,
       conflictingRaceDigest: conflictingRaceArchive?.digestHex ?? null,
       conflictingExpectedDigests: conflictingRaceRecords.map(record => record.digestHex),
+      abortedAccepted,
+      abortErrorCode,
+      abortedReadbackPresent: abortedReadback !== null,
+      abortedAfterReopenPresent: abortedAfterReopen !== null,
+      abortedArchiveCount,
       validDigest,
       tamperedAccepted,
       before,
@@ -720,6 +754,11 @@ async function runEvidenceExportScenario(page) {
   assert.equal(result.conflictingRaceCount, 1, "concurrent conflicting writes created multiple archive rows");
   assert.ok(result.conflictingExpectedDigests.includes(result.conflictingRaceDigest),
     "stored concurrent winner does not match either submitted payload");
+  assert.equal(result.abortedAccepted, false, "fault-injected evidence transaction unexpectedly committed");
+  assert.equal(result.abortErrorCode, "transactionFailed", "aborted archive transaction was not classified");
+  assert.equal(result.abortedReadbackPresent, false, "aborted archive row remained visible on the original connection");
+  assert.equal(result.abortedAfterReopenPresent, false, "aborted archive row survived database reopen");
+  assert.equal(result.abortedArchiveCount, 0, "aborted archive transaction left a partial durable row");
   assert.equal(result.validDigest, true, "SHA-256 evidence digest did not verify");
   assert.equal(result.tamperedAccepted, false, "tampered evidence bundle passed SHA-256 verification");
   assert.deepEqual(result.exported, result.before, "export did not preserve raw IndexedDB records");

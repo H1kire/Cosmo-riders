@@ -684,8 +684,8 @@ export class PlanetaryThermalApplicationSession {
     if (!this.quarantinedRegions.has(regionId)) return this.regionalSnapshots.has(regionId);
     validateRegionIds([regionId]);
     try {
-      const snapshot = await this.loadRegion({ kind: "regional", regionId });
-      this.regionalSnapshots.set(regionId, snapshot);
+      const recovered = await this.persistence.loadRecovered({ kind: "regional", regionId });
+      this.regionalSnapshots.set(regionId, recovered.snapshot);
       await this.refreshAuthoritativeState([regionId], true);
       return !this.quarantinedRegions.has(regionId);
     } catch (error) {

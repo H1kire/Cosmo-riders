@@ -4,7 +4,7 @@ import { PlanetaryThermalApplicationLifecycle } from "../src/planetary-simulatio
 import type { ThermalApplicationPersistence, ThermalApplicationRuntime } from "../src/planetary-simulation/thermal-application-lifecycle.ts";
 import type { ThermalReservoirSnapshot, ThermalScope } from "../src/planetary-simulation/contracts/thermal-reservoir.ts";
 import type { RecoveredThermalScope } from "../src/planetary-simulation/thermal-persistence-runtime-adapter.ts";
-import type { ThermalLeaseRecord, ThermalLeaseStatus } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
+import type { ThermalLeaseRecord, ThermalLeaseStatus, ThermalQuarantineRecord } from "../src/planetary-simulation/contracts/thermal-persistence.ts";
 import { ThermalBrowserLifecycleBinding, type ThermalBrowserPageEventTarget } from "../src/planetary-simulation/thermal-browser-lifecycle.ts";
 
 function snapshot(scope: ThermalScope, time = "0"): ThermalReservoirSnapshot {
@@ -25,7 +25,7 @@ class SharedBrowserPersistence implements ThermalApplicationPersistence {
 
   async listQuarantines() { return []; }
 
-  async putQuarantine() { throw new Error("unused"); }
+  async putQuarantine(_record: ThermalQuarantineRecord): Promise<ThermalQuarantineRecord> { throw new Error("unused"); }
 
   async clearQuarantine() { return false; }
 

@@ -70,8 +70,10 @@ test("preflight rejects evidence and source scope mismatches", async () => {
 
 test("preflight rejects stale evidence when current IndexedDB records have changed", async () => {
   const bundle = await evidence();
-  const changed = structuredClone(source);
-  changed.head = { ...(changed.head as object), revision: "5" };
+  const changed: ThermalPersistenceRawEvidence = {
+    ...structuredClone(source),
+    head: { ...(source.head as object), revision: "5" },
+  };
   const report = await createThermalRecoveryRepairPreflight({
     scope, evidence: bundle, currentRecords: changed, inspectedAtUnixMs: 603,
   });

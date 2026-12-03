@@ -1849,6 +1849,7 @@ try {
   await runEvidenceRetentionAgeThresholdScenario(page);
   await runEvidenceRetentionTimestampTieBreakScenario(page);
   await runEvidenceRetentionByteBudgetScenario(page);
+  await runEvidenceRetentionCombinedBudgetsScenario(page);
   await runEvidenceRetentionByteBudgetBoundaryScenario(page);
   await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);

@@ -1788,6 +1788,7 @@ try {
   await runEvidenceExportScenario(page);
   await runEvidenceRetentionAbortScenario(page);
   await runEvidenceRetentionPolicyScenario(page);
+  await runEvidenceRetentionPerScopeMinimumScenario(page);
   await runEvidenceRetentionBoundedContinuationScenario(page);
   await runEvidenceRetentionAgeThresholdScenario(page);
   await runEvidenceRetentionTimestampTieBreakScenario(page);

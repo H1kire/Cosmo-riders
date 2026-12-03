@@ -1646,8 +1646,10 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
   `);
   assert.equal(result.rejection?.code, "invalidInput",
     "retention did not reject malformed archive metadata during verification");
+  assert.equal(result.keyRejection?.code, "invalidInput",
+    "retention did not reject a non-string archive scope key");
   assert.deepEqual(result.remaining, ["malformed-archive-new", "malformed-archive-old"],
-    "retention deleted archive evidence after detecting malformed archive metadata");
+    "retention deleted archive evidence after detecting malformed archive metadata or scope key");
   console.log("PASS Chromium evidence retention rejects malformed archive metadata without deleting evidence");
 }
 

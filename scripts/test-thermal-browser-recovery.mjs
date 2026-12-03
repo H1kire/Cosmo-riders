@@ -2216,6 +2216,80 @@ async function runEvidenceRetentionRejectsMalformedDigestEncodingScenario(page) 
   console.log("PASS Chromium evidence retention rejects noncanonical digest encoding without deleting evidence");
 }
 
+
+async function runEvidenceRetentionRejectsUnsupportedIntegrityAlgorithmScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-unsupported-integrity-algorithm";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 950 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["unsupported-algorithm-old", 10], ["unsupported-algorithm-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("unsupported algorithm archive seed rejected: " + evidenceId);
+    }
+
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const objectStore = tx.objectStore("thermalRecoveryEvidence");
+      const request = objectStore.get("unsupported-algorithm-old");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before integrity algorithm corruption"));
+          return;
+        }
+        objectStore.put({
+          ...request.result,
+          bundle: {
+            ...request.result.bundle,
+            integrity: { ...request.result.bundle.integrity, algorithm: "SHA-512" },
+          },
+        });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("integrity algorithm corruption fixture aborted"));
+    });
+
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      rejection = { code: error.code ?? null, message: error.message };
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    store.close();
+    return { rejection, remaining };
+  `);
+  assert.equal(result.rejection?.code, "invalidInput",
+    "retention accepted an archive bundle with an unsupported integrity algorithm");
+  assert.deepEqual(result.remaining, ["unsupported-algorithm-new", "unsupported-algorithm-old"],
+    "retention deleted evidence after detecting an unsupported integrity algorithm");
+  console.log("PASS Chromium evidence retention rejects unsupported integrity algorithms without deleting evidence");
+}
+
 async function runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -2527,6 +2601,7 @@ try {
   await runEvidenceRetentionRejectsTamperedPayloadScenario(page);
   await runEvidenceRetentionRejectsMismatchedArchiveDigestScenario(page);
   await runEvidenceRetentionRejectsMalformedDigestEncodingScenario(page);
+  await runEvidenceRetentionRejectsUnsupportedIntegrityAlgorithmScenario(page);
   await runEvidenceRetentionRejectsUnsafeTimestampScenario(page);
   await runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);

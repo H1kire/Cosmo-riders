@@ -37,7 +37,7 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
   const drawn = renderer.draw(pass, '0:root', { viewProjection: new Float32Array(16), model: new Float32Array(16), radiusM: 10, pageLayer: 0, lightIntensity: 0.25, thermalEmission: { emissive: [1, 0.25, 0.05], emissiveIntensity: 2.5 } });
   assert.equal(drawn, true);
   assert.equal(uniformWrites.at(-1)?.[43], 0.25, 'solar irradiance occupies the previously unused camera.w lane');
-  assert.deepEqual(Array.from(uniformWrites.at(-1)!.slice(84, 88)), [1, 0.25, 0.05, 2.5], 'thermal emission is passed through the per-body uniform');
+  assert.ok(Array.from(uniformWrites.at(-1)!.slice(84, 88)).every((value, index) => Math.abs(value - [1, 0.25, 0.05, 2.5][index]) < 1e-6), 'thermal emission is passed through the per-body float32 uniform');
   assert.equal(buffers.find(buffer => buffer.label?.startsWith('Geodesic tile uniforms'))?.size, 352);
   assert.deepEqual(calls.slice(-2), ['index', 'draw:3']);
   assert.equal(buffers.length, 5);
@@ -183,7 +183,7 @@ test('geodesic surface forwards its profile baseline temperature into blackbody 
  const {readFile}=await import('node:fs/promises');
  const [system,generator]=await Promise.all([
   readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8'),
-  readFile(new URL('../src/rendering/geodesic/geodesic-surface-runtime.ts',import.meta.url),'utf8')
+  readFile(new URL('../src/rendering/webgpu/webgpu-surface-runtime.ts',import.meta.url),'utf8')
  ]);
  assert.ok(system.includes('thermalEmissionForSurface(profile.temperatureK)'));
  assert.ok(system.includes('thermalEmission: options.thermalEmission'));

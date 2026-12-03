@@ -1607,6 +1607,33 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
     } catch (error) {
       rejection = { code: error.code ?? null, message: error.message };
     }
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const archive = tx.objectStore("thermalRecoveryEvidence");
+      const oldRequest = archive.get("malformed-archive-old");
+      const newRequest = archive.get("malformed-archive-new");
+      let ready = 0;
+      const finish = () => {
+        ready++;
+        if (ready !== 2) return;
+        archive.put({ ...oldRequest.result, scope, scopeKey: "global" });
+        archive.put({ ...newRequest.result, scopeKey: null });
+      };
+      oldRequest.onsuccess = finish;
+      newRequest.onsuccess = finish;
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("archive key corruption fixture aborted"));
+    });
+    let keyRejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      keyRejection = { code: error.code ?? null, message: error.message };
+    }
     const remaining = await new Promise((resolve, reject) => {
       const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
       const request = tx.objectStore("thermalRecoveryEvidence").getAll();
@@ -1615,7 +1642,7 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
     });
     raw.close();
     store.close();
-    return { rejection, remaining };
+    return { rejection, keyRejection, remaining };
   `);
   assert.equal(result.rejection?.code, "invalidInput",
     "retention did not reject malformed archive metadata during verification");

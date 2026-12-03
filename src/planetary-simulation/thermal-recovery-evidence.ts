@@ -92,7 +92,7 @@ function verifyDiagnosticReferences(bundle: ThermalRecoveryEvidenceBundle): bool
   const seen = new Set<string>();
   for (const reference of diagnostic.recordReferences) {
     if (!reference || !reference.selector || reference.selector.scopeKey !== key
-        || !Array.isArray(reference.issueCodes)
+        || !Array.isArray(reference.issueCodes) || reference.issueCodes.length === 0
         || reference.issueCodes.some(code => typeof code !== "string" || !issues.has(code))) return false;
     const selector = reference.selector;
     let resolves = false;

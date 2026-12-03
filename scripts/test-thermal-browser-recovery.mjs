@@ -1236,6 +1236,82 @@ async function runEvidenceRetentionRejectsMalformedQuarantineScenario(page) {
 }
 
 
+async function runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-current-quarantine";
+    const scope = { kind: "regional", regionId: 813 };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 400 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["current-quarantine-old", 10], ["current-quarantine-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("current quarantine archive seed rejected");
+    }
+    const writer = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 400 });
+    const lease = await writer.acquireLease("retention-quarantine-clear-writer", 5000);
+    if (!lease) throw new Error("current quarantine writer lease acquisition failed");
+    await writer.putQuarantine({
+      schemaVersion: 1, scope,
+      reason: "retention-quarantine-cleared-during-preflight",
+      detectedAtUnixMs: 350,
+    }, lease);
+    await writer.releaseLease(lease);
+    writer.close();
+
+    const originalList = store.listRecoveryEvidence.bind(store);
+    let quarantineCleared = false;
+    store.listRecoveryEvidence = async (...args) => {
+      const verified = await originalList(...args);
+      if (!quarantineCleared) {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open(databaseName);
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => resolve(request.result);
+        });
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(["thermalQuarantines"], "readwrite");
+          tx.objectStore("thermalQuarantines").delete("regional:813");
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error ?? new Error("quarantine clear race failed"));
+        });
+        db.close();
+        quarantineCleared = true;
+      }
+      return verified;
+    };
+
+    const report = await store.pruneRecoveryEvidence({
+      maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 2,
+    });
+    const remaining = await store.listRecoveryEvidence(scope);
+    const quarantines = await store.listQuarantines();
+    store.close();
+    return {
+      report,
+      remainingIds: remaining.map(record => record.evidenceId).sort(),
+      quarantineCount: quarantines.length,
+    };
+  `);
+  assert.deepEqual(result.report.deletedEvidenceIds, ["current-quarantine-old"],
+    "retention used a stale quarantine snapshot and failed to prune eligible evidence");
+  assert.deepEqual(result.remainingIds, ["current-quarantine-new"],
+    "retention did not preserve exactly the newest per-scope evidence after quarantine removal");
+  assert.deepEqual(result.report.protectedQuarantinedScopes, [],
+    "retention reported a quarantine that was removed before its transaction snapshot");
+  assert.equal(result.quarantineCount, 0, "quarantine registry was not cleared before retention");
+  console.log("PASS Chromium evidence retention uses the current quarantine transaction snapshot after concurrent clear");
+}
+
+
 async function runRepairPreflightScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1458,6 +1534,7 @@ try {
   await runEvidenceRetentionConcurrentMutationScenario(page);
   await runEvidenceRetentionQuarantineSnapshotScenario(page);
   await runEvidenceRetentionRejectsMalformedQuarantineScenario(page);
+  await runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);
   await seedCrashRecoveryData(page);

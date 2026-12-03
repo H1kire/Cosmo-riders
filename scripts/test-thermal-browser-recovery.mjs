@@ -1102,6 +1102,69 @@ async function runEvidenceRetentionByteBudgetScenario(page) {
 }
 
 
+async function runEvidenceRetentionByteBudgetBoundaryScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-byte-boundary";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["byte-boundary-old", 10], ["byte-boundary-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("byte boundary archive seed rejected: " + evidenceId);
+    }
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const sizes = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => ({
+        id: record.evidenceId,
+        bytes: new TextEncoder().encode(JSON.stringify(record)).byteLength,
+      })));
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    const totalBytes = sizes.reduce((sum, entry) => sum + entry.bytes, 0);
+    const exact = await store.pruneRecoveryEvidence({
+      maxEntries: 10, maxBytes: totalBytes, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 2,
+    });
+    const exactIds = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+    const below = await store.pruneRecoveryEvidence({
+      maxEntries: 10, maxBytes: totalBytes - 1, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 2,
+    });
+    const belowIds = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+    store.close();
+    return { sizes, totalBytes, exact, exactIds, below, belowIds };
+  `);
+  assert.equal(result.exact.estimatedBytesBefore, result.totalBytes);
+  assert.equal(result.exact.estimatedBytesAfter, result.totalBytes);
+  assert.deepEqual(result.exact.deletedEvidenceIds, [],
+    "retention deleted evidence when archive size exactly equaled the byte budget");
+  assert.equal(result.exact.overBudget, false);
+  assert.deepEqual(result.exactIds, ["byte-boundary-new", "byte-boundary-old"]);
+  assert.deepEqual(result.below.deletedEvidenceIds, ["byte-boundary-old"],
+    "one-byte budget reduction did not prune the oldest eligible evidence");
+  assert.equal(result.below.remainingEntries, 1);
+  assert.equal(result.below.estimatedBytesAfter, result.sizes.find(entry => entry.id === "byte-boundary-new").bytes);
+  assert.equal(result.below.overBudget, false);
+  assert.deepEqual(result.belowIds, ["byte-boundary-new"]);
+  console.log("PASS Chromium evidence retention honors exact and one-byte-below archive budgets");
+}
+
+
 async function runEvidenceRetentionPolicyValidationScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1676,6 +1739,7 @@ try {
   await runEvidenceRetentionAgeThresholdScenario(page);
   await runEvidenceRetentionTimestampTieBreakScenario(page);
   await runEvidenceRetentionByteBudgetScenario(page);
+  await runEvidenceRetentionByteBudgetBoundaryScenario(page);
   await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);
   await runEvidenceRetentionQuarantineSnapshotScenario(page);

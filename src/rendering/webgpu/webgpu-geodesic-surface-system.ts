@@ -9,6 +9,8 @@ import { WebGPUSurfaceRuntime } from './webgpu-surface-runtime.ts';
 import { WebGPUGeodesicSurfaceRenderer } from './webgpu-geodesic-surface-renderer.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
 import { thermalEmissionForSurface, type ThermalEmission } from '../materials/thermal-emission.ts';
+import { resolveRegionalThermalEmissions, type RegionalThermalSurfaceBinding } from '../materials/regional-thermal-emission.ts';
+import type { ThermalReservoirSnapshot } from '../../planetary-simulation/contracts/thermal-reservoir.ts';
 import { GeodesicSurfaceResidencyManager, isSurfaceDetailInRange } from '../geodesic/geodesic-surface-residency-manager.ts';
 
 export interface WebGPUGeodesicSurfaceSettings {
@@ -83,6 +85,8 @@ export class WebGPUGeodesicSurfaceSystem {
   private readonly residency = new GeodesicSurfaceResidencyManager();
   private readonly runtimes = new Map<string, WebGPUSurfaceRuntime>();
   private readonly topologies = new Map<string, PlanetTopology>();
+  /** Regional emissions are keyed by stable geodesic tile IDs, never transient draw order. */
+  private readonly regionalThermalEmissions = new Map<string, ReadonlyMap<string, ThermalEmission>>();
   private readonly active = new Set<string>();
   /** Parent bodies kept at canonical root detail while one of their satellites is in view. */
   private retainedRootBodies = new Set<string>();
@@ -180,6 +184,24 @@ export class WebGPUGeodesicSurfaceSystem {
     this.rendererPromise=null;
     this.rendererInitializationError=null;
     this.initializeStep();
+  }
+
+  /** Publishes authoritative regional snapshots for the next surface draw. */
+  setRegionalThermalState(
+    bodyId: string,
+    snapshots: readonly ThermalReservoirSnapshot[],
+    bindings: readonly RegionalThermalSurfaceBinding[],
+    emissivity = 1
+  ): void {
+    if (this.disposed) throw new Error("Cannot update thermal state on a disposed surface system.");
+    if (!bodyId.trim()) throw new TypeError("Thermal surface body ID must be non-empty.");
+    const resolved = resolveRegionalThermalEmissions(snapshots, bindings, emissivity);
+    this.regionalThermalEmissions.set(bodyId, new Map(resolved.emissions));
+  }
+
+  /** Removes regional overrides; the existing body-wide profile emission remains the fallback. */
+  clearRegionalThermalState(bodyId: string): void {
+    this.regionalThermalEmissions.delete(bodyId);
   }
 
   recordFrameError(error: unknown): void {
@@ -762,6 +784,8 @@ export class WebGPUGeodesicSurfaceSystem {
   ): void {
     for (const item of items) {
       if (item.layer === undefined) continue;
+      const bodyId = item.key.slice(0, item.key.indexOf('|'));
+      const regionalEmission = this.regionalThermalEmissions.get(bodyId)?.get(item.state.tile.id.key);
       const drawn=renderer.draw(pass, item.key, {
         viewProjection, model, radiusM, pageLayer: item.layer, lightDirection,
         lightIntensity: this.currentSunIntensity,
@@ -770,7 +794,7 @@ export class WebGPUGeodesicSurfaceSystem {
         sunRadius: this.frameSunRadius,
         shadowOccluders: this.frameShadowOccluders,
         shadowsEnabled: this.frameShadowsEnabled,
-        thermalEmission: options.thermalEmission,
+        thermalEmission: regionalEmission ?? options.thermalEmission,
         pageResolution: this.settings.pageResolution, gutter: 2,
         // All tiles on a body share one displacement phase, even when uploads finish asynchronously.
         morph: options.forceMorph ? 1 : Math.max(0, Math.min(1, options.morph ?? 1)),

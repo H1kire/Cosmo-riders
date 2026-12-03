@@ -1,13 +1,14 @@
 # Regional thermal emission binding
 
 This stage introduces an explicit presentation adapter between authoritative
-Regional thermal snapshots and the geodesic renderer's stable tile keys.
+Regional thermal snapshots and the geodesic renderer's tile keys.
 
 ## Mapping contract
 
 - A caller supplies `regionId -> tileKeys` bindings. Region IDs are not
   inferred from geodesic face numbers or quadtree paths.
-- Each tile key has exactly one regional owner.
+- Each tile has exactly one regional owner. Overlapping ancestor/descendant
+  bindings are accepted only when they name the same physical region.
 - A region's visible-surface temperature is the heat-capacity-weighted mean
   of its `surfaceSolid`, `surfaceLiquid`, `surfaceIce`,
   `gasGiantAtmosphere`, and `iceGiantAtmosphere` reservoirs.
@@ -15,34 +16,43 @@ Regional thermal snapshots and the geodesic renderer's stable tile keys.
   surface emission; they require their own atmospheric rendering path.
 - A region without a valid surface reservoir produces no emission. No
   fallback or fabricated temperature is used.
-- The resulting blackbody emission is copied to each tile explicitly bound
-  to that region.
+
+## LOD split/merge resolution
+
+`resolveRegionalThermalLeafBindings(activeLeaves, bindings)` projects the
+physical-region bindings onto the current active geodesic leaf cover:
+
+- When a bound tile splits, all descendant leaves inherit that tile's region.
+  This is valid because a binding explicitly assigns the entire parent tile.
+- When a parent is restored by merging, it receives a region only if all four
+  child subtrees are completely covered by that same region.
+- Mixed-region and partially covered merged parents remain unmapped. The
+  resolver never averages or guesses region ownership at a boundary.
+- Conflicting ownership between an ancestor and descendant is rejected.
+- The resolver is deterministic and side-effect free; it does not mutate
+  simulation snapshots or the geodesic runtime.
+
+The caller must run this resolver when the active leaf cover changes, then
+publish the resulting leaf bindings with the regional snapshots. The helper
+does not subscribe to topology events or perform per-frame work.
 
 ## Scope and limitations
 
-The adapter is deterministic and side-effect free. It does not mutate thermal
-snapshots, generate geometry, assign physical meaning to region IDs, or connect
-itself to the live simulation lifecycle. The host still needs to publish
-authoritative regional snapshots and maintain stable bindings as geodesic LOD
-splits and merges. Since child tile keys differ from their parent, the host
-must resolve bindings against the active leaf cover before drawing.
-
-This is a data bridge, not yet a complete in-game regional heat map. The next
-integration step is to supply current snapshots and active tile bindings to
-the WebGPU draw path, with a bounded cache so unchanged regions do not trigger
-per-frame recomputation.
+This is still an explicit data bridge, not an automatic physical-region
+partitioner. A thermal region must have authoritative tile coverage supplied
+by the simulation host. The resolver preserves that coverage through LOD
+refinement/coarsening; it does not create new physical regions or split their
+thermal reservoirs.
 
 ## WebGPU draw integration
 
 `WebGPUGeodesicSurfaceSystem.setRegionalThermalState(bodyId, snapshots, bindings)`
-resolves the snapshots once when the host publishes a new thermal state and
-stores a per-body tile-key map. During drawing, each active tile receives its
-region's emission; tiles without a regional mapping retain the body-wide
-profile emission fallback. `clearRegionalThermalState(bodyId)` removes the
-override when a body's regional simulation is unloaded.
+resolves snapshots once when the host publishes a thermal state and stores a
+per-body tile-key map. During drawing, each active tile receives its region's
+emission; unmapped tiles retain the body-wide profile emission fallback.
+`clearRegionalThermalState(bodyId)` removes the override when a body's
+regional simulation is unloaded.
 
-The mapping is keyed by each tile's stable `GeoTileId.key`, so it is independent
-of draw ordering and remains deterministic across frames. The host must still
-refresh bindings for the active leaf cover after LOD topology changes; this
-adapter does not guess child-region ownership or automatically subdivide a
-physical region.
+The host must refresh the leaf bindings after the active LOD cover changes.
+The new resolver provides the deterministic mapping operation needed for
+that refresh; automatic lifecycle publication is a separate integration step.

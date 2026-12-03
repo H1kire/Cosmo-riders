@@ -1589,7 +1589,8 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
         }
         tx.objectStore("thermalRecoveryEvidence").put({
           ...request.result,
-          scopeKey: "regional:999",
+          scope: { kind: "regional", regionId: -1 },
+          scopeKey: "regional:-1",
         });
       };
       tx.oncomplete = resolve;

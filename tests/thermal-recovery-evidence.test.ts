@@ -288,9 +288,7 @@ test("adapter exports integrity diagnostics and stable selectors for damaged rec
       && reference.selector.transactionId === "orphan-tx-9"
       && reference.selector.sequence === "9"
       && reference.issueCodes.includes("orphan-transaction-identity:orphan-tx-9")));
-  assert.ok(bundle.diagnostic?.recordReferences.some(reference =>
-    reference.store === "thermalJournal"
-      && reference.selector.transactionId === "tx-3"));
+  assert.ok(bundle.diagnostic?.recordReferences.every(reference => reference.issueCodes.length > 0));
   assert.equal(await verifyThermalRecoveryEvidence(bundle), true);
 });
 

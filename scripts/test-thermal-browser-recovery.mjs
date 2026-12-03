@@ -1769,6 +1769,7 @@ async function runEvidenceRetentionRejectsOverlongEvidenceIdScenario(page) {
     const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
     const databaseName = "cosmo-thermal-evidence-retention-overlong-evidence-id";
     const scope = { kind: "global" };
+    const overlongEvidenceId = "x".repeat(257);
     const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 575 });
     await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
     const rawEvidence = await store.readEvidence(scope);
@@ -1778,7 +1779,7 @@ async function runEvidenceRetentionRejectsOverlongEvidenceIdScenario(page) {
         evidenceId, scope, capturedAtUnixMs: timestamp,
         digestHex: bundle.integrity.digestHex, bundle,
       }, rawEvidence);
-      if (!accepted) throw new Error("blank-id archive seed rejected: " + evidenceId);
+      if (!accepted) throw new Error("overlong-id archive seed rejected: " + evidenceId);
     }
 
     const raw = await new Promise((resolve, reject) => {
@@ -1797,7 +1798,7 @@ async function runEvidenceRetentionRejectsOverlongEvidenceIdScenario(page) {
           return;
         }
         objectStore.delete("overlong-id-old");
-        objectStore.put({ ...request.result, evidenceId: ${ "x".repeat(257) } });
+        objectStore.put({ ...request.result, evidenceId: overlongEvidenceId });
       };
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
@@ -1824,9 +1825,9 @@ async function runEvidenceRetentionRejectsOverlongEvidenceIdScenario(page) {
     return { rejection, remaining };
   `);
   assert.equal(result.rejection?.code, "invalidInput",
-    "retention accepted an archive record with a overlong evidence ID");
-  assert.deepEqual(result.remaining, [${ "x".repeat(257) }, "overlong-id-new"],
-    "retention deleted evidence after detecting a overlong evidence ID");
+    "retention accepted an archive record with an overlong evidence ID");
+  assert.deepEqual(result.remaining, ["x".repeat(257), "overlong-id-new"],
+    "retention deleted evidence after detecting an overlong evidence ID");
   console.log("PASS Chromium evidence retention rejects overlong archive evidence IDs without deleting evidence");
 }
 

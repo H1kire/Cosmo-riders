@@ -2101,6 +2101,35 @@ async function runEvidenceRetentionRejectsUnsafeTimestampScenario(page) {
     } catch (error) {
       rejection = { code: error.code ?? null, message: error.message };
     }
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const archive = tx.objectStore("thermalRecoveryEvidence");
+      const request = archive.get("unsafe-timestamp-old");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before bundle timestamp corruption"));
+          return;
+        }
+        archive.put({
+          ...request.result,
+          capturedAtUnixMs: 10,
+          bundle: { ...request.result.bundle, exportedAtUnixMs: Number.MAX_SAFE_INTEGER + 1 },
+        });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("bundle timestamp corruption fixture aborted"));
+    });
+    let bundleTimestampRejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      bundleTimestampRejection = { code: error.code ?? null, message: error.message };
+    }
     const remaining = await new Promise((resolve, reject) => {
       const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
       const request = tx.objectStore("thermalRecoveryEvidence").getAll();
@@ -2109,12 +2138,14 @@ async function runEvidenceRetentionRejectsUnsafeTimestampScenario(page) {
     });
     raw.close();
     store.close();
-    return { rejection, remaining };
+    return { rejection, bundleTimestampRejection, remaining };
   `);
   assert.equal(result.rejection?.code, "invalidInput",
     "retention accepted an archive entry with an unsafe integer capture timestamp");
+  assert.equal(result.bundleTimestampRejection?.code, "invalidInput",
+    "retention accepted a bundle with an unsafe exportedAtUnixMs timestamp");
   assert.deepEqual(result.remaining, ["unsafe-timestamp-new", "unsafe-timestamp-old"],
-    "retention deleted evidence after detecting an unsafe capture timestamp");
+    "retention deleted evidence after detecting an unsafe archive or bundle timestamp");
   console.log("PASS Chromium evidence retention rejects unsafe capture timestamps without deleting evidence");
 }
 

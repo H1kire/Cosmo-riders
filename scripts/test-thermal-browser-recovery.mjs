@@ -1155,6 +1155,62 @@ async function runEvidenceRetentionByteBudgetScenario(page) {
 }
 
 
+async function runEvidenceRetentionCombinedBudgetsScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-combined-budgets";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [suffix, timestamp] of [["oldest", 10], ["older", 20], ["newer", 30], ["newest", 40]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId: "combined-budget-" + suffix, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("combined budget archive seed rejected: " + suffix);
+    }
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const sizes = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => ({
+        id: record.evidenceId,
+        bytes: new TextEncoder().encode(JSON.stringify(record)).byteLength,
+      })));
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    const byId = new Map(sizes.map(entry => [entry.id, entry.bytes]));
+    const maxBytes = byId.get("combined-budget-newer") + byId.get("combined-budget-newest");
+    const report = await store.pruneRecoveryEvidence({
+      maxEntries: 2, maxBytes, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 3,
+    });
+    const remaining = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+    store.close();
+    return { sizes, maxBytes, report, remaining };
+  `);
+  assert.deepEqual(result.report.deletedEvidenceIds, [
+    "combined-budget-oldest", "combined-budget-older",
+  ], "combined entry and byte limits did not prune the two oldest eligible records");
+  assert.equal(result.report.examinedEntries, 4);
+  assert.equal(result.report.remainingEntries, 2);
+  assert.equal(result.report.estimatedBytesAfter, result.maxBytes,
+    "combined retention did not stop at the exact byte budget");
+  assert.equal(result.report.overBudget, false);
+  assert.deepEqual(result.remaining, ["combined-budget-newer", "combined-budget-newest"]);
+  console.log("PASS Chromium evidence retention satisfies entry-count and byte budgets together");
+}
+
+
 async function runEvidenceRetentionByteBudgetBoundaryScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `

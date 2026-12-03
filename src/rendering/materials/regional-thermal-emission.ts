@@ -76,7 +76,7 @@ export function resolveRegionalThermalLeafBindings(
 }
 
 function parseThermalTileKey(key: string): { face: number; path: string } {
-  const match = /^(\\d+):(root|[0-3]+)$/.exec(key);
+  const match = /^([0-9a-j]+):(root|[0-3]+)$/.exec(key);
   if (!match) throw new TypeError(`Invalid geodesic thermal tile key: ${key}.`);
   const face = parseInt(match[1], 36);
   if (!Number.isInteger(face) || face < 0 || face >= 20) {

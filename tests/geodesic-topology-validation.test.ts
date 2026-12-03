@@ -63,5 +63,5 @@ test('runtime split is atomic when the 2:1 balancing refinement exceeds its tile
   assert.deepEqual(runtime.activeTiles.map(tile=>tile.id.key).sort(),before,'failed split must preserve the exact active leaf cover');
   assert.equal(runtime.version,version,'failed split must not publish a new topology version');
   assert.equal(runtime.topologyAudit?.valid,true,'the previously committed topology must remain valid');
- }finally{runtime.dispose?.();}
+ }
 });

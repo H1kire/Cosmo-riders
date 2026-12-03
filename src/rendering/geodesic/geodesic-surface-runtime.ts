@@ -74,11 +74,18 @@ export class GeodesicSurfaceRuntime {
 
  split(tileKey:string):boolean{
   const parent=this.active.get(tileKey);if(!parent||parent.id.level>=this.options.maxDepth||this.active.size+3>this.options.maxTiles)return false;
-  const children=childrenOf(parent);
-  if(children.some(child=>this.active.has(child.id.key)))throw new Error('Split would create duplicate active leaves.');
-  this.active.delete(tileKey);this.visible.delete(tileKey);this.priorities.delete(tileKey);this.lastDesiredSignature=null;
-  for(const child of children)this.active.set(child.id.key,child);
-  this.balanceAndRebuild();
+  const children=childrenOf(parent),candidate=new Map(this.active);
+  if(children.some(child=>candidate.has(child.id.key)))throw new Error('Split would create duplicate active leaves.');
+  candidate.delete(tileKey);
+  for(const child of children)candidate.set(child.id.key,child);
+  // Prepare and validate the complete balanced cover before mutating live state.
+  const balanced=balanceGeodesicTiles([...candidate.values()],{maxDepth:this.options.maxDepth,maxTiles:this.options.maxTiles});
+  if(balanced.violations>0)return false;
+  const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
+  if(!audit.valid)return false;
+  this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
+  this.visible.delete(tileKey);this.priorities.delete(tileKey);this.lastDesiredSignature=null;
+  this.rebuildTopology(nextNeighbors);
   return true;
  }
 
@@ -136,14 +143,6 @@ export class GeodesicSurfaceRuntime {
   this.rebuildTopology(nextNeighbors);
  }
 
- private balanceAndRebuild():void{
-  this.lastDesiredSignature=null;
-  const balanced=balanceGeodesicTiles([...this.active.values()],{maxDepth:this.options.maxDepth,maxTiles:this.options.maxTiles});
-  const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
-  if(!audit.valid)throw new Error('Geodesic topology coverage audit failed: '+JSON.stringify(audit));
-  this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
-  this.rebuildTopology(nextNeighbors);
- }
  private rebuildTopology(precomputedNeighbors?:TileNeighborMap):void{
   const started=now(),previousLinks=new Set(this.neighbors.links.map(link=>link.tile.id.key+'>'+link.neighbor.id.key+':'+link.edge));
   this.neighbors=precomputedNeighbors??findTileNeighbors([...this.active.values()]);

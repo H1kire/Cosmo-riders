@@ -1634,6 +1634,31 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
     } catch (error) {
       keyRejection = { code: error.code ?? null, message: error.message };
     }
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const archive = tx.objectStore("thermalRecoveryEvidence");
+      const request = archive.get("malformed-archive-new");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before scope-key mismatch"));
+          return;
+        }
+        archive.put({ ...request.result, scopeKey: "regional:999" });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("archive scope-key mismatch fixture aborted"));
+    });
+    let mismatchRejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      mismatchRejection = { code: error.code ?? null, message: error.message };
+    }
     const remaining = await new Promise((resolve, reject) => {
       const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
       const request = tx.objectStore("thermalRecoveryEvidence").getAll();
@@ -1642,12 +1667,14 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
     });
     raw.close();
     store.close();
-    return { rejection, keyRejection, remaining };
+    return { rejection, keyRejection, mismatchRejection, remaining };
   `);
   assert.equal(result.rejection?.code, "invalidInput",
     "retention did not reject malformed archive metadata during verification");
   assert.equal(result.keyRejection?.code, "invalidInput",
     "retention did not reject a non-string archive scope key");
+  assert.equal(result.mismatchRejection?.code, "invalidInput",
+    "retention did not reject an archive scope key that mismatches its scope");
   assert.deepEqual(result.remaining, ["malformed-archive-new", "malformed-archive-old"],
     "retention deleted archive evidence after detecting malformed archive metadata or scope key");
   console.log("PASS Chromium evidence retention rejects malformed archive metadata without deleting evidence");

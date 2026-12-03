@@ -962,6 +962,56 @@ async function runEvidenceRetentionBoundedContinuationScenario(page) {
 }
 
 
+async function runEvidenceRetentionAgeThresholdScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-age-threshold";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const raw = await store.readEvidence(scope);
+    for (const [suffix, timestamp] of [["older", 10], ["at-cutoff", 20], ["newer", 30]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, raw, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId: "age-threshold-" + suffix, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, raw);
+      if (!accepted) throw new Error("age threshold archive seed rejected: " + suffix);
+    }
+    const firstReport = await store.pruneRecoveryEvidence({
+      maxEntries: 1, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+      olderThanUnixMs: 20, maxDeletesPerRun: 3,
+    });
+    const firstIds = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+    const secondReport = await store.pruneRecoveryEvidence({
+      maxEntries: 1, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+      olderThanUnixMs: 21, maxDeletesPerRun: 3,
+    });
+    const secondIds = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+    store.close();
+    return {
+      first: { deleted: firstReport.deletedEvidenceIds, remaining: firstReport.remainingEntries, overBudget: firstReport.overBudget, ids: firstIds },
+      second: { deleted: secondReport.deletedEvidenceIds, remaining: secondReport.remainingEntries, overBudget: secondReport.overBudget, ids: secondIds },
+    };
+  `);
+  assert.deepEqual(result.first.deleted, ["age-threshold-older"],
+    "retention did not exclude an entry whose timestamp equals the exclusive age cutoff");
+  assert.equal(result.first.remaining, 2);
+  assert.equal(result.first.overBudget, true,
+    "retention failed to report over-budget while the age cutoff blocked further deletion");
+  assert.deepEqual(result.first.ids, ["age-threshold-at-cutoff", "age-threshold-newer"]);
+  assert.deepEqual(result.second.deleted, ["age-threshold-at-cutoff"],
+    "retention did not make the boundary entry eligible after the cutoff advanced");
+  assert.equal(result.second.remaining, 1);
+  assert.equal(result.second.overBudget, false);
+  assert.deepEqual(result.second.ids, ["age-threshold-newer"],
+    "age-gated cleanup failed to preserve the newest evidence");
+  console.log("PASS Chromium evidence retention enforces the exclusive age threshold across runs");
+}
+
+
 async function runEvidenceRetentionByteBudgetScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1573,6 +1623,7 @@ try {
   await runEvidenceRetentionAbortScenario(page);
   await runEvidenceRetentionPolicyScenario(page);
   await runEvidenceRetentionBoundedContinuationScenario(page);
+  await runEvidenceRetentionAgeThresholdScenario(page);
   await runEvidenceRetentionByteBudgetScenario(page);
   await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);

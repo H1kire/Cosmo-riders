@@ -919,6 +919,49 @@ async function runEvidenceRetentionPolicyScenario(page) {
 }
 
 
+async function runEvidenceRetentionBoundedContinuationScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-bounded-continuation";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const raw = await store.readEvidence(scope);
+    for (const [suffix, timestamp] of [["oldest", 10], ["older", 20], ["newer", 30], ["newest", 40]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, raw, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId: "continuation-" + suffix, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, raw);
+      if (!accepted) throw new Error("bounded continuation archive seed rejected: " + suffix);
+    }
+    const policy = {
+      maxEntries: 1, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 1,
+    };
+    const runs = [];
+    for (let index = 0; index < 3; index++) {
+      const report = await store.pruneRecoveryEvidence(policy);
+      const ids = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+      runs.push({ deleted: report.deletedEvidenceIds, remaining: report.remainingEntries, overBudget: report.overBudget, ids });
+    }
+    store.close();
+    return { runs };
+  `);
+  assert.deepEqual(result.runs.map(run => run.deleted), [
+    ["continuation-oldest"], ["continuation-older"], ["continuation-newer"],
+  ], "successive retention runs did not continue oldest-first within the per-run deletion bound");
+  assert.deepEqual(result.runs.map(run => run.remaining), [3, 2, 1]);
+  assert.deepEqual(result.runs.map(run => run.overBudget), [true, true, false],
+    "retention over-budget status did not converge as bounded cleanup progressed");
+  assert.deepEqual(result.runs[2]?.ids, ["continuation-newest"],
+    "bounded cleanup did not preserve the newest per-scope evidence after continuation");
+  console.log("PASS Chromium evidence retention resumes bounded oldest-first pruning across runs");
+}
+
+
 async function runEvidenceRetentionByteBudgetScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1529,6 +1572,7 @@ try {
   await runEvidenceExportScenario(page);
   await runEvidenceRetentionAbortScenario(page);
   await runEvidenceRetentionPolicyScenario(page);
+  await runEvidenceRetentionBoundedContinuationScenario(page);
   await runEvidenceRetentionByteBudgetScenario(page);
   await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);

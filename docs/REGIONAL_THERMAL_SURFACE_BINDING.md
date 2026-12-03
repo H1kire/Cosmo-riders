@@ -31,3 +31,18 @@ This is a data bridge, not yet a complete in-game regional heat map. The next
 integration step is to supply current snapshots and active tile bindings to
 the WebGPU draw path, with a bounded cache so unchanged regions do not trigger
 per-frame recomputation.
+
+## WebGPU draw integration
+
+`WebGPUGeodesicSurfaceSystem.setRegionalThermalState(bodyId, snapshots, bindings)`
+resolves the snapshots once when the host publishes a new thermal state and
+stores a per-body tile-key map. During drawing, each active tile receives its
+region's emission; tiles without a regional mapping retain the body-wide
+profile emission fallback. `clearRegionalThermalState(bodyId)` removes the
+override when a body's regional simulation is unloaded.
+
+The mapping is keyed by each tile's stable `GeoTileId.key`, so it is independent
+of draw ordering and remains deterministic across frames. The host must still
+refresh bindings for the active leaf cover after LOD topology changes; this
+adapter does not guess child-region ownership or automatically subdivide a
+physical region.

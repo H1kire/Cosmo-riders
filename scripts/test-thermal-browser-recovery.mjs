@@ -1551,6 +1551,76 @@ async function runEvidenceRetentionRejectsMalformedQuarantineScenario(page) {
 }
 
 
+async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-malformed-archive";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 500 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["malformed-archive-old", 10], ["malformed-archive-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("malformed archive seed rejected: " + evidenceId);
+    }
+
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const request = tx.objectStore("thermalRecoveryEvidence").get("malformed-archive-old");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before corruption"));
+          return;
+        }
+        tx.objectStore("thermalRecoveryEvidence").put({
+          ...request.result,
+          scopeKey: "regional:999",
+        });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("archive corruption fixture aborted"));
+    });
+
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      rejection = { code: error.code ?? null, message: error.message };
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    store.close();
+    return { rejection, remaining };
+  `);
+  assert.equal(result.rejection?.code, "invalidInput",
+    "retention did not reject malformed archive metadata during verification");
+  assert.deepEqual(result.remaining, ["malformed-archive-new", "malformed-archive-old"],
+    "retention deleted archive evidence after detecting malformed archive metadata");
+  console.log("PASS Chromium evidence retention rejects malformed archive metadata without deleting evidence");
+}
+
+
 async function runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1855,6 +1925,7 @@ try {
   await runEvidenceRetentionConcurrentMutationScenario(page);
   await runEvidenceRetentionQuarantineSnapshotScenario(page);
   await runEvidenceRetentionRejectsMalformedQuarantineScenario(page);
+  await runEvidenceRetentionRejectsMalformedArchiveScenario(page);
   await runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);

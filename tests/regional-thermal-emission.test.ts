@@ -60,3 +60,53 @@ test("regional thermal mapping rejects ambiguous ownership and invalid snapshots
     [{ regionId: 1, tileKeys: ["0:root"] }],
   ), /Invalid surface thermal reservoir/);
 });
+
+import { baseGeoTiles, childrenOf } from "../src/rendering/geodesic/icosphere.ts";
+import { resolveRegionalThermalLeafBindings } from "../src/rendering/materials/regional-thermal-emission.ts";
+
+test("regional ownership follows a parent binding through LOD split and merge", () => {
+  const parent = baseGeoTiles()[3];
+  const children = childrenOf(parent);
+  const split = resolveRegionalThermalLeafBindings(
+    children,
+    [{ regionId: 12, tileKeys: [parent.id.key] }],
+  );
+  assert.deepEqual(split, [{ regionId: 12, tileKeys: children.map(child => child.id.key) }]);
+
+  const merged = resolveRegionalThermalLeafBindings(
+    [parent],
+    [{ regionId: 12, tileKeys: children.map(child => child.id.key) }],
+  );
+  assert.deepEqual(merged, [{ regionId: 12, tileKeys: [parent.id.key] }]);
+});
+
+test("LOD merge does not invent a single region for mixed or partially covered children", () => {
+  const parent = baseGeoTiles()[4];
+  const children = childrenOf(parent);
+  const mixed = resolveRegionalThermalLeafBindings(
+    [parent],
+    [
+      { regionId: 1, tileKeys: [children[0].id.key, children[1].id.key] },
+      { regionId: 2, tileKeys: [children[2].id.key, children[3].id.key] },
+    ],
+  );
+  assert.deepEqual(mixed, []);
+
+  const partial = resolveRegionalThermalLeafBindings(
+    [parent],
+    [{ regionId: 1, tileKeys: children.slice(0, 3).map(child => child.id.key) }],
+  );
+  assert.deepEqual(partial, []);
+});
+
+test("regional LOD binding rejects conflicting ancestor and descendant ownership", () => {
+  const parent = baseGeoTiles()[5];
+  const child = childrenOf(parent)[0];
+  assert.throws(() => resolveRegionalThermalLeafBindings(
+    [child],
+    [
+      { regionId: 1, tileKeys: [parent.id.key] },
+      { regionId: 2, tileKeys: [child.id.key] },
+    ],
+  ), /Conflicting thermal ownership/);
+});

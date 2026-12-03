@@ -186,7 +186,7 @@ test('geodesic surface forwards its profile baseline temperature into blackbody 
   readFile(new URL('../src/rendering/webgpu/webgpu-surface-runtime.ts',import.meta.url),'utf8')
  ]);
  assert.ok(system.includes('thermalEmissionForSurface(profile.temperatureK)'));
- assert.ok(system.includes('thermalEmission: options.thermalEmission'));
+ assert.ok(system.includes('thermalEmission: regionalEmission ?? options.thermalEmission'), 'regional tile emission overrides the profile baseline while preserving it as fallback');
  assert.ok(system.includes('this.drawTileStates(pass,ready,renderer,viewProjection,body.model,profile.meanRadiusM,lightDirection,cameraPosition,{thermalEmission})'));
  assert.ok(generator.includes('requestTileMesh'));
  assert.ok(!system.includes('thermalTemperatureTexture'));

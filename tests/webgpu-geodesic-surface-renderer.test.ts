@@ -191,3 +191,21 @@ test('geodesic surface forwards its profile baseline temperature into blackbody 
  assert.ok(generator.includes('requestTileMesh'));
  assert.ok(!system.includes('thermalTemperatureTexture'));
 });
+
+
+test('adaptive geodesic LOD remains reachable and diagnostics report the selected leaf count', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
+  const drawStart = source.indexOf('  drawBody(');
+  const drawEnd = source.indexOf('  private drawCanonicalRootFaces(', drawStart);
+  assert.ok(drawStart >= 0 && drawEnd > drawStart, 'drawBody method must be present');
+  const drawBody = source.slice(drawStart, drawEnd);
+  const rangeGuard = drawBody.indexOf('if (!isSurfaceDetailInRange(cameraDistance))');
+  const lodSelection = drawBody.indexOf('selectGeodesicLod({');
+  const topologyCommit = drawBody.indexOf('topology.runtime.reconcile(');
+  assert.ok(rangeGuard >= 0 && lodSelection > rangeGuard, 'in-range bodies must reach adaptive LOD selection');
+  assert.ok(topologyCommit > lodSelection, 'selected LOD must be reconciled into the active topology');
+  assert.ok(!drawBody.includes('drawCanonicalRootFaces('), 'drawBody must not unconditionally bypass adaptive LOD');
+  assert.ok(drawBody.includes('projectedRadiusPx > 20 ? 560 : 20'), 'visible bodies must be eligible for the full 560-leaf target');
+  assert.ok(source.includes('selectedTiles:topology.lastSelection?.tiles.length??states.length'), 'topology diagnostics must report the selected leaf count instead of a constant 20');
+});

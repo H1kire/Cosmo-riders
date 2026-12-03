@@ -1621,6 +1621,97 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
 }
 
 
+async function runEvidenceRetentionRejectsTamperedPayloadScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence, verifyThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-tampered-payload";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 600 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["tampered-payload-old", 10], ["tampered-payload-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("tampered payload archive seed rejected: " + evidenceId);
+    }
+
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const originalDigest = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").get("tampered-payload-old");
+      request.onsuccess = () => resolve(request.result?.digestHex ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const request = tx.objectStore("thermalRecoveryEvidence").get("tampered-payload-old");
+      request.onsuccess = () => {
+        const entry = request.result;
+        entry.bundle.records.retentionTamperMarker = "payload-changed-without-resealing";
+        tx.objectStore("thermalRecoveryEvidence").put(entry);
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("payload tamper fixture aborted"));
+    });
+
+    const tampered = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").get("tampered-payload-old");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const bundleValid = await verifyThermalRecoveryEvidence(tampered.bundle);
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      rejection = { code: error.code ?? null, message: error.message };
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    store.close();
+    return {
+      originalDigest,
+      storedDigest: tampered.digestHex,
+      bundleDigest: tampered.bundle.integrity.digestHex,
+      bundleValid,
+      rejection,
+      remaining,
+    };
+  `);
+  assert.ok(result.originalDigest, "archive seed did not persist a digest");
+  assert.equal(result.storedDigest, result.originalDigest,
+    "payload tamper fixture unexpectedly changed the archive digest");
+  assert.equal(result.bundleDigest, result.originalDigest,
+    "payload tamper fixture unexpectedly changed the bundle seal");
+  assert.equal(result.bundleValid, false,
+    "recovery evidence verifier accepted a modified payload with the original SHA-256 seal");
+  assert.equal(result.rejection?.code, "invalidInput",
+    "retention did not reject an archive whose payload failed integrity verification");
+  assert.deepEqual(result.remaining, ["tampered-payload-new", "tampered-payload-old"],
+    "retention deleted evidence after detecting a tampered payload");
+  console.log("PASS Chromium evidence retention rejects tampered payloads with unchanged archive seals");
+}
+
+
 async function runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1926,6 +2017,7 @@ try {
   await runEvidenceRetentionQuarantineSnapshotScenario(page);
   await runEvidenceRetentionRejectsMalformedQuarantineScenario(page);
   await runEvidenceRetentionRejectsMalformedArchiveScenario(page);
+  await runEvidenceRetentionRejectsTamperedPayloadScenario(page);
   await runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);

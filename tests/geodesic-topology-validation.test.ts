@@ -4,6 +4,7 @@ import { baseGeoTiles, childrenOf } from '../src/rendering/geodesic/icosphere.ts
 import { auditGeodesicTopology, findTileNeighbors } from '../src/rendering/geodesic/tile-neighbors.ts';
 import { balanceGeodesicTiles } from '../src/rendering/geodesic/quadtree-balancer.ts';
 import { selectGeodesicLod } from '../src/rendering/geodesic/quadtree-selector.ts';
+import { GeodesicSurfaceRuntime } from '../src/rendering/geodesic/geodesic-surface-runtime.ts';
 
 test('topology audit accepts the complete twenty-face root icosphere',()=>{
  const roots=baseGeoTiles(),neighbors=findTileNeighbors(roots),audit=auditGeodesicTopology(roots,neighbors);
@@ -46,4 +47,21 @@ test('balanced LOD selections preserve complete face and shared-edge coverage fr
   assert.equal(audit.overcoveredEdges,0);
   assert.equal(audit.missingFaces.length,0);
  }
+});
+
+
+test('runtime split is atomic when the 2:1 balancing refinement exceeds its tile budget',()=>{
+ const roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('atomic-split',{maxDepth:8,maxTiles:26});
+ try{
+  assert.equal(runtime.split(roots[0].id.key),true);
+  const before=runtime.activeTiles.map(tile=>tile.id.key).sort();
+  const version=runtime.version;
+  const links=findTileNeighbors(runtime.activeTiles).links;
+  const boundaryChild=links.find(link=>link.tile.id.level===1&&link.neighbor.id.level===0)?.tile;
+  assert.ok(boundaryChild,'the first split must expose a level-one leaf next to a coarse root');
+  assert.equal(runtime.split(boundaryChild.id.key),false,'the second split needs an additional balancing split beyond the 26-tile budget');
+  assert.deepEqual(runtime.activeTiles.map(tile=>tile.id.key).sort(),before,'failed split must preserve the exact active leaf cover');
+  assert.equal(runtime.version,version,'failed split must not publish a new topology version');
+  assert.equal(runtime.topologyAudit?.valid,true,'the previously committed topology must remain valid');
+ }finally{runtime.dispose?.();}
 });

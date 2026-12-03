@@ -72,7 +72,7 @@ function createEvidenceDiagnostic(
     identity: string,
   ) => {
     const issueCodes = integrity.issues.filter(issue => issue.includes(identity) || (identity === key && issue.includes(key)));
-    references.push({ store, selector, issueCodes });
+    if (issueCodes.length > 0) references.push({ store, selector, issueCodes });
   };
   if (records.head !== null) add("thermalHeads", { scopeKey: key }, key);
   if (records.checkpoint !== null) add("thermalCheckpoints", { scopeKey: key }, key);

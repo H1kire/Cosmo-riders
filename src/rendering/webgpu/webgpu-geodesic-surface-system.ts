@@ -299,9 +299,7 @@ export class WebGPUGeodesicSurfaceSystem {
     const cameraDistance = Math.hypot(...localCamera);
     const residency = this.residency.update(body.id, cameraDistance);
     const existingRuntime = this.runtimes.get(body.id);
-    // Production surface topology is fixed: exactly twenty canonical icosahedron faces.
     const thermalEmission = thermalEmissionForSurface(profile.temperatureK) ?? undefined;
-    return this.drawCanonicalRootFaces(pass,body,profile,localCamera,sunPosition,viewProjection,cameraPosition,remainingSurfaceBodies,thermalEmission);
 
     // Beyond the Saturn–Titan apocentre range, render the lightweight native
     // WebGPU body sphere only. Keep cached surface data during the 15 s grace

@@ -2289,6 +2289,95 @@ async function runEvidenceRetentionRejectsUnsupportedIntegrityAlgorithmScenario(
     "retention deleted evidence after detecting an unsupported integrity algorithm");
   console.log("PASS Chromium evidence retention rejects unsupported integrity algorithms without deleting evidence");
 }
+async function runEvidenceRetentionRejectsUnresolvedDiagnosticReferenceScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-unresolved-diagnostic-reference";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 975 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["unresolved-reference-old", 10], ["unresolved-reference-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("unresolved diagnostic archive seed rejected: " + evidenceId);
+    }
+
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const objectStore = tx.objectStore("thermalRecoveryEvidence");
+      const request = objectStore.get("unresolved-reference-old");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before diagnostic reference corruption"));
+          return;
+        }
+        objectStore.put({
+          ...request.result,
+          bundle: {
+            ...request.result.bundle,
+            diagnostic: {
+              integrity: {
+                valid: false, scopesExamined: 1, headsExamined: 1,
+                checkpointsExamined: 0, journalEntriesExamined: 0,
+                transactionIdentitiesExamined: 0,
+                issues: ["missing-head-reference"],
+                diagnostics: [{
+                  code: "missing-head-reference", category: "record-shape",
+                  severity: "error", recoveryHint: "inspect the archived head record",
+                }],
+              },
+              recordReferences: [{
+                store: "thermalHeads",
+                selector: { scopeKey: "global" },
+                issueCodes: ["missing-head-reference"],
+              }],
+            },
+          },
+        });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("diagnostic reference corruption fixture aborted"));
+    });
+
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      rejection = { code: error.code ?? null, message: error.message };
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    store.close();
+    return { rejection, remaining };
+  `);
+  assert.equal(result.rejection?.code, "invalidInput",
+    "retention accepted a diagnostic reference that does not resolve to an archived source record");
+  assert.deepEqual(result.remaining, ["unresolved-reference-new", "unresolved-reference-old"],
+    "retention deleted evidence after detecting an unresolved diagnostic reference");
+  console.log("PASS Chromium evidence retention rejects unresolved diagnostic references without deleting evidence");
+}
+
 
 async function runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page) {
   await openPage(page);
@@ -2602,6 +2691,7 @@ try {
   await runEvidenceRetentionRejectsMismatchedArchiveDigestScenario(page);
   await runEvidenceRetentionRejectsMalformedDigestEncodingScenario(page);
   await runEvidenceRetentionRejectsUnsupportedIntegrityAlgorithmScenario(page);
+  await runEvidenceRetentionRejectsUnresolvedDiagnosticReferenceScenario(page);
   await runEvidenceRetentionRejectsUnsafeTimestampScenario(page);
   await runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);

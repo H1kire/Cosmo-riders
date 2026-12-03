@@ -919,6 +919,59 @@ async function runEvidenceRetentionPolicyScenario(page) {
 }
 
 
+async function runEvidenceRetentionPerScopeMinimumScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-per-scope-minimum";
+    const scopes = [
+      { kind: "regional", regionId: 821 },
+      { kind: "regional", regionId: 822 },
+    ];
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    for (const scope of scopes) {
+      await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+      const raw = await store.readEvidence(scope);
+      for (const [suffix, timestamp] of [["old", 10], ["middle", 20], ["new", 30]]) {
+        const bundle = await createThermalRecoveryEvidence(scope, raw, timestamp);
+        const evidenceId = "retained-" + scope.regionId + "-" + suffix;
+        const accepted = await store.putRecoveryEvidence({
+          evidenceId, scope, capturedAtUnixMs: timestamp,
+          digestHex: bundle.integrity.digestHex, bundle,
+        }, raw);
+        if (!accepted) throw new Error("per-scope minimum archive seed rejected: " + evidenceId);
+      }
+    }
+    const report = await store.pruneRecoveryEvidence({
+      maxEntries: 4, maxBytes: 1024 * 1024, minRetainedPerScope: 2,
+      olderThanUnixMs: 100, maxDeletesPerRun: 2,
+    });
+    const remaining = {};
+    for (const scope of scopes) {
+      remaining[scope.regionId] = (await store.listRecoveryEvidence(scope))
+        .map(record => record.evidenceId).sort();
+    }
+    store.close();
+    return { report, remaining };
+  `);
+  assert.deepEqual(result.report.deletedEvidenceIds, [
+    "retained-821-old", "retained-822-old",
+  ], "retention did not prune only the oldest entry from each scope");
+  assert.equal(result.report.examinedEntries, 6);
+  assert.equal(result.report.remainingEntries, 4);
+  assert.equal(result.report.overBudget, false,
+    "retention reported over-budget after preserving the configured per-scope minimum");
+  assert.deepEqual(result.remaining[821], [
+    "retained-821-middle", "retained-821-new",
+  ]);
+  assert.deepEqual(result.remaining[822], [
+    "retained-822-middle", "retained-822-new",
+  ]);
+  console.log("PASS Chromium evidence retention preserves the configured minimum independently for every scope");
+}
+
+
 async function runEvidenceRetentionBoundedContinuationScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `

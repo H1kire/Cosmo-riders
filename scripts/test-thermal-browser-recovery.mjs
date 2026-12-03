@@ -1826,7 +1826,7 @@ async function runEvidenceRetentionRejectsOverlongEvidenceIdScenario(page) {
   `);
   assert.equal(result.rejection?.code, "invalidInput",
     "retention accepted an archive record with an overlong evidence ID");
-  assert.deepEqual(result.remaining, ["x".repeat(257), "overlong-id-new"],
+  assert.deepEqual(result.remaining, ["overlong-id-new", "x".repeat(257)],
     "retention deleted evidence after detecting an overlong evidence ID");
   console.log("PASS Chromium evidence retention rejects overlong archive evidence IDs without deleting evidence");
 }

@@ -1514,6 +1514,8 @@ async function runEvidenceRetentionRejectsMalformedQuarantineScenario(page) {
       { schemaVersion: 1, scope, reason: "bad-time", detectedAtUnixMs: -1, scopeKey: "regional:812" },
       { schemaVersion: 1, scope, reason: "unsafe-time", detectedAtUnixMs: Number.MAX_SAFE_INTEGER + 1, scopeKey: "regional:812" },
       { schemaVersion: 1, scope, reason: "bad-key", detectedAtUnixMs: 1, scopeKey: "regional:813" },
+      { schemaVersion: 1, scope: { kind: "regional", regionId: -1 }, reason: "negative-region", detectedAtUnixMs: 1, scopeKey: "regional:-1" },
+      { schemaVersion: 1, scope: { kind: "regional", regionId: 812.5 }, reason: "fractional-region", detectedAtUnixMs: 1, scopeKey: "regional:812.5" },
     ];
     const outcomes = [];
     for (const record of malformed) {
@@ -1544,7 +1546,7 @@ async function runEvidenceRetentionRejectsMalformedQuarantineScenario(page) {
     store.close();
     return { outcomes, remaining };
   `);
-  assert.deepEqual(result.outcomes, ["invalidInput", "invalidInput", "invalidInput", "invalidInput", "invalidInput"],
+  assert.deepEqual(result.outcomes, ["invalidInput", "invalidInput", "invalidInput", "invalidInput", "invalidInput", "invalidInput", "invalidInput"],
     "retention accepted malformed quarantine metadata that listQuarantines rejects");
   assert.deepEqual(result.remaining, ["malformed-quarantine-new", "malformed-quarantine-old"],
     "retention deleted evidence after encountering malformed quarantine metadata");

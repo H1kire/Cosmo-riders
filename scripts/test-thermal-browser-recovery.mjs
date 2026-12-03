@@ -2051,6 +2051,93 @@ async function runEvidenceRetentionRejectsMismatchedArchiveDigestScenario(page) 
 }
 
 
+
+async function runEvidenceRetentionRejectsUndeclaredDiagnosticIssueCodeScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-undeclared-diagnostic-issue-code";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 985 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["undeclared-issue-old", 10], ["undeclared-issue-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("undeclared issue archive seed rejected: " + evidenceId);
+    }
+
+    const diagnostic = {
+      integrity: {
+        valid: false, scopesExamined: 1, headsExamined: 1,
+        checkpointsExamined: 0, journalEntriesExamined: 0,
+        transactionIdentitiesExamined: 0,
+        issues: [],
+        diagnostics: [],
+      },
+      recordReferences: [{
+        store: "thermalHeads",
+        selector: { scopeKey: "global" },
+        issueCodes: ["undeclared-diagnostic-code"],
+      }],
+    };
+    const invalidBundle = await createThermalRecoveryEvidence(scope, rawEvidence, 10, diagnostic);
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const objectStore = tx.objectStore("thermalRecoveryEvidence");
+      const request = objectStore.get("undeclared-issue-old");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before issue-code corruption"));
+          return;
+        }
+        objectStore.put({
+          ...request.result,
+          digestHex: invalidBundle.integrity.digestHex,
+          bundle: invalidBundle,
+        });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("diagnostic issue-code fixture aborted"));
+    });
+
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      rejection = { code: error.code ?? null, message: error.message };
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    store.close();
+    return { rejection, remaining };
+  `);
+  assert.equal(result.rejection?.code, "invalidInput",
+    "retention accepted a diagnostic reference whose issue code is absent from the integrity issue list");
+  assert.deepEqual(result.remaining, ["undeclared-issue-new", "undeclared-issue-old"],
+    "retention deleted evidence after detecting an undeclared diagnostic issue code");
+  console.log("PASS Chromium evidence retention rejects undeclared diagnostic issue codes without deleting evidence");
+}
+
 async function runEvidenceRetentionRejectsUnsafeTimestampScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -2692,6 +2779,7 @@ try {
   await runEvidenceRetentionRejectsMalformedDigestEncodingScenario(page);
   await runEvidenceRetentionRejectsUnsupportedIntegrityAlgorithmScenario(page);
   await runEvidenceRetentionRejectsUnresolvedDiagnosticReferenceScenario(page);
+  await runEvidenceRetentionRejectsUndeclaredDiagnosticIssueCodeScenario(page);
   await runEvidenceRetentionRejectsUnsafeTimestampScenario(page);
   await runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);

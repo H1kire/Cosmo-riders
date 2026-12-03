@@ -1622,6 +1622,77 @@ async function runEvidenceRetentionRejectsMalformedArchiveScenario(page) {
 }
 
 
+async function runEvidenceRetentionRejectsMismatchedBundleScopeScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-mismatched-bundle-scope";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 550 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["bundle-scope-old", 10], ["bundle-scope-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("bundle-scope archive seed rejected: " + evidenceId);
+    }
+
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const objectStore = tx.objectStore("thermalRecoveryEvidence");
+      const request = objectStore.get("bundle-scope-old");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before bundle scope corruption"));
+          return;
+        }
+        objectStore.put({
+          ...request.result,
+          bundle: { ...request.result.bundle, scope: { kind: "regional", regionId: 999 } },
+        });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("bundle scope corruption fixture aborted"));
+    });
+
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      rejection = { code: error.code ?? null, message: error.message };
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    store.close();
+    return { rejection, remaining };
+  `);
+  assert.equal(result.rejection?.code, "invalidInput",
+    "retention accepted an archive whose bundle scope disagreed with its archive scope");
+  assert.deepEqual(result.remaining, ["bundle-scope-new", "bundle-scope-old"],
+    "retention deleted evidence after detecting a mismatched bundle scope");
+  console.log("PASS Chromium evidence retention rejects mismatched archive/bundle scopes without deleting evidence");
+}
+
+
 async function runEvidenceRetentionRejectsTamperedPayloadScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -2221,6 +2292,7 @@ try {
   await runEvidenceRetentionQuarantineSnapshotScenario(page);
   await runEvidenceRetentionRejectsMalformedQuarantineScenario(page);
   await runEvidenceRetentionRejectsMalformedArchiveScenario(page);
+  await runEvidenceRetentionRejectsMismatchedBundleScopeScenario(page);
   await runEvidenceRetentionRejectsTamperedPayloadScenario(page);
   await runEvidenceRetentionRejectsMismatchedArchiveDigestScenario(page);
   await runEvidenceRetentionRejectsMalformedDigestEncodingScenario(page);

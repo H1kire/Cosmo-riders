@@ -9,7 +9,7 @@ import { WebGPUSurfaceRuntime } from './webgpu-surface-runtime.ts';
 import { WebGPUGeodesicSurfaceRenderer } from './webgpu-geodesic-surface-renderer.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
 import { thermalEmissionForSurface, type ThermalEmission } from '../materials/thermal-emission.ts';
-import { resolveRegionalThermalEmissions, type RegionalThermalSurfaceBinding } from '../materials/regional-thermal-emission.ts';
+import { resolveRegionalThermalEmissions, resolveRegionalThermalLeafBindings, type RegionalThermalSurfaceBinding } from '../materials/regional-thermal-emission.ts';
 import type { ThermalReservoirSnapshot } from '../../planetary-simulation/contracts/thermal-reservoir.ts';
 import { GeodesicSurfaceResidencyManager, isSurfaceDetailInRange } from '../geodesic/geodesic-surface-residency-manager.ts';
 
@@ -35,6 +35,13 @@ interface TopologyTransition {
   blendStartedAt: number | null;
   readonly completedSourceKeys: Set<string>;
   readonly blendStartedAtBySource: Map<string,number>;
+}
+interface RegionalThermalRenderState {
+  readonly snapshots: readonly ThermalReservoirSnapshot[];
+  readonly bindings: readonly RegionalThermalSurfaceBinding[];
+  readonly emissivity: number;
+  topologyVersion: number;
+  emissions: ReadonlyMap<string, ThermalEmission>;
 }
 interface PlanetTopology {
   readonly runtime: GeodesicSurfaceRuntime;
@@ -85,8 +92,8 @@ export class WebGPUGeodesicSurfaceSystem {
   private readonly residency = new GeodesicSurfaceResidencyManager();
   private readonly runtimes = new Map<string, WebGPUSurfaceRuntime>();
   private readonly topologies = new Map<string, PlanetTopology>();
-  /** Regional emissions are keyed by stable geodesic tile IDs, never transient draw order. */
-  private readonly regionalThermalEmissions = new Map<string, ReadonlyMap<string, ThermalEmission>>();
+  /** Authoritative thermal inputs plus emissions projected onto the current LOD leaf cover. */
+  private readonly regionalThermalStates = new Map<string, RegionalThermalRenderState>();
   private readonly active = new Set<string>();
   /** Parent bodies kept at canonical root detail while one of their satellites is in view. */
   private retainedRootBodies = new Set<string>();
@@ -195,13 +202,25 @@ export class WebGPUGeodesicSurfaceSystem {
   ): void {
     if (this.disposed) throw new Error("Cannot update thermal state on a disposed surface system.");
     if (!bodyId.trim()) throw new TypeError("Thermal surface body ID must be non-empty.");
-    const resolved = resolveRegionalThermalEmissions(snapshots, bindings, emissivity);
-    this.regionalThermalEmissions.set(bodyId, new Map(resolved.emissions));
+    const topology = this.topologyFor(bodyId);
+    const state: RegionalThermalRenderState = {
+      snapshots: snapshots.map(snapshot => ({
+        ...snapshot,
+        scope: { ...snapshot.scope },
+        reservoirs: snapshot.reservoirs.map(reservoir => ({ ...reservoir })),
+      })),
+      bindings: bindings.map(binding => ({ regionId: binding.regionId, tileKeys: [...binding.tileKeys] })),
+      emissivity,
+      topologyVersion: -1,
+      emissions: new Map(),
+    };
+    this.regionalThermalStates.set(bodyId, state);
+    this.refreshRegionalThermalState(bodyId, topology);
   }
 
   /** Removes regional overrides; the existing body-wide profile emission remains the fallback. */
   clearRegionalThermalState(bodyId: string): void {
-    this.regionalThermalEmissions.delete(bodyId);
+    this.regionalThermalStates.delete(bodyId);
   }
 
   recordFrameError(error: unknown): void {
@@ -440,6 +459,7 @@ export class WebGPUGeodesicSurfaceSystem {
       topology.runtime.activeTiles, lodCamera, profile.meanRadiusM
     );
     topology.runtime.setVisible(new Set(activeVisibleTiles.map(tile => tile.id.key)));
+    this.refreshRegionalThermalState(body.id, topology);
     // Поки поточний LOD crossfade не завершений, не замінюємо його цільовий набір новим.
     // Це не дозволяє руху камери нескінченно скидати blendStartedAt і закріплювати обидва набори сторінок.
 
@@ -630,6 +650,7 @@ export class WebGPUGeodesicSurfaceSystem {
     const roots=baseGeoTiles(),runtime=this.runtimes.get(body.id)??this.runtimeFor(body.id,profile),topology=this.topologyFor(body.id);
     this.active.add(body.id);runtime.setRootCpuResidencyPinned(true);
     topology.runtime.setVisible(new Set(roots.map(tile=>tile.id.key)));
+    this.refreshRegionalThermalState(body.id, topology);
     topology.visibleSignature=roots.map(tile=>tile.id.key).sort().join(',');
     const stats:GeodesicLodStats={tested:20,culledFrustum:0,culledHorizon:0,split:0,leaves:20,maxLevel:0,maxScreenErrorPx:0};
     topology.lastSelection={tiles:roots,stats};topology.lastStats=stats;topology.splitKeys.clear();topology.transition=null;
@@ -785,7 +806,7 @@ export class WebGPUGeodesicSurfaceSystem {
     for (const item of items) {
       if (item.layer === undefined) continue;
       const bodyId = item.key.slice(0, item.key.indexOf('|'));
-      const regionalEmission = this.regionalThermalEmissions.get(bodyId)?.get(item.state.tile.id.key);
+      const regionalEmission = this.regionalThermalStates.get(bodyId)?.emissions.get(item.state.tile.id.key);
       const drawn=renderer.draw(pass, item.key, {
         viewProjection, model, radiusM, pageLayer: item.layer, lightDirection,
         lightIntensity: this.currentSunIntensity,
@@ -803,6 +824,16 @@ export class WebGPUGeodesicSurfaceSystem {
       });
       if(drawn){const indexCount=renderer.getMeshIndexCount(item.key);this.meshLastUsedAt.set(item.key,clockNow());this.frameDrawCalls++;this.frameSubmittedVertices+=indexCount;this.frameTriangles+=Math.floor(indexCount/3);this.frameVisibleTiles.add(item.key);}
     }
+  }
+
+  /** Reprojects only after authoritative thermal input or the active LOD topology changes. */
+  private refreshRegionalThermalState(bodyId: string, topology: PlanetTopology): void {
+    const state = this.regionalThermalStates.get(bodyId);
+    if (!state || state.topologyVersion === topology.runtime.version) return;
+    const leafBindings = resolveRegionalThermalLeafBindings(topology.runtime.activeTiles, state.bindings);
+    const resolved = resolveRegionalThermalEmissions(state.snapshots, leafBindings, state.emissivity);
+    state.emissions = new Map(resolved.emissions);
+    state.topologyVersion = topology.runtime.version;
   }
 
   private topologyFor(id: string): PlanetTopology {
@@ -849,6 +880,7 @@ export class WebGPUGeodesicSurfaceSystem {
     for (const runtime of this.runtimes.values()) runtime.dispose();
     this.runtimes.clear();
     this.topologies.clear();
+    this.regionalThermalStates.clear();
     this.residency.clear();
     this.renderer?.dispose();
     this.renderer = null;

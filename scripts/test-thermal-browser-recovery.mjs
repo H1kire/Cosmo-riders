@@ -1780,6 +1780,74 @@ async function runEvidenceRetentionRejectsMismatchedArchiveDigestScenario(page) 
   console.log("PASS Chromium evidence retention rejects archive digest metadata mismatches without deleting evidence");
 }
 
+
+async function runEvidenceRetentionRejectsUnsafeTimestampScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-unsafe-timestamp";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 800 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const rawEvidence = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [["unsafe-timestamp-old", 10], ["unsafe-timestamp-new", 20]]) {
+      const bundle = await createThermalRecoveryEvidence(scope, rawEvidence, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, rawEvidence);
+      if (!accepted) throw new Error("unsafe timestamp archive seed rejected: " + evidenceId);
+    }
+
+    const raw = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readwrite");
+      const objectStore = tx.objectStore("thermalRecoveryEvidence");
+      const request = objectStore.get("unsafe-timestamp-old");
+      request.onsuccess = () => {
+        if (!request.result) {
+          tx.abort();
+          reject(new Error("expected archive record missing before timestamp corruption"));
+          return;
+        }
+        objectStore.put({ ...request.result, capturedAtUnixMs: Number.MAX_SAFE_INTEGER + 1 });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("timestamp corruption fixture aborted"));
+    });
+
+    let rejection = null;
+    try {
+      await store.pruneRecoveryEvidence({
+        maxEntries: 1, maxBytes: 1, minRetainedPerScope: 1,
+        olderThanUnixMs: 100, maxDeletesPerRun: 2,
+      });
+    } catch (error) {
+      rejection = { code: error.code ?? null, message: error.message };
+    }
+    const remaining = await new Promise((resolve, reject) => {
+      const tx = raw.transaction(["thermalRecoveryEvidence"], "readonly");
+      const request = tx.objectStore("thermalRecoveryEvidence").getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.evidenceId).sort());
+      request.onerror = () => reject(request.error);
+    });
+    raw.close();
+    store.close();
+    return { rejection, remaining };
+  `);
+  assert.equal(result.rejection?.code, "invalidInput",
+    "retention accepted an archive entry with an unsafe integer capture timestamp");
+  assert.deepEqual(result.remaining, ["unsafe-timestamp-new", "unsafe-timestamp-old"],
+    "retention deleted evidence after detecting an unsafe capture timestamp");
+  console.log("PASS Chromium evidence retention rejects unsafe capture timestamps without deleting evidence");
+}
+
 async function runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -2087,6 +2155,7 @@ try {
   await runEvidenceRetentionRejectsMalformedArchiveScenario(page);
   await runEvidenceRetentionRejectsTamperedPayloadScenario(page);
   await runEvidenceRetentionRejectsMismatchedArchiveDigestScenario(page);
+  await runEvidenceRetentionRejectsUnsafeTimestampScenario(page);
   await runEvidenceRetentionUsesCurrentQuarantineSnapshotScenario(page);
   await runRepairPreflightScenario(page);
   await runControlledRepairScenario(page);

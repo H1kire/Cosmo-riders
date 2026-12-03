@@ -1012,6 +1012,56 @@ async function runEvidenceRetentionAgeThresholdScenario(page) {
 }
 
 
+async function runEvidenceRetentionTimestampTieBreakScenario(page) {
+  await openPage(page);
+  const result = await evaluate(page, `
+    const { PlanetaryThermalIndexedDbStore } = await import("/src/planetary-simulation/thermal-indexeddb-store.ts");
+    const { createThermalRecoveryEvidence } = await import("/src/planetary-simulation/thermal-recovery-evidence.ts");
+    const databaseName = "cosmo-thermal-evidence-retention-timestamp-ties";
+    const scope = { kind: "global" };
+    const store = await PlanetaryThermalIndexedDbStore.open({ databaseName, now: () => 100 });
+    await store.initialize(scope, { scope, accountedAtGameMicros: "0", reservoirs: [] });
+    const raw = await store.readEvidence(scope);
+    for (const [evidenceId, timestamp] of [
+      ["tie-old-alpha", 10], ["tie-old-zeta", 10],
+      ["tie-new-alpha", 30], ["tie-new-zeta", 30],
+    ]) {
+      const bundle = await createThermalRecoveryEvidence(scope, raw, timestamp);
+      const accepted = await store.putRecoveryEvidence({
+        evidenceId, scope, capturedAtUnixMs: timestamp,
+        digestHex: bundle.integrity.digestHex, bundle,
+      }, raw);
+      if (!accepted) throw new Error("timestamp tie-break archive seed rejected: " + evidenceId);
+    }
+    const policy = {
+      maxEntries: 2, maxBytes: 1024 * 1024, minRetainedPerScope: 1,
+      olderThanUnixMs: 100, maxDeletesPerRun: 1,
+    };
+    const first = await store.pruneRecoveryEvidence(policy);
+    const afterFirst = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+    const second = await store.pruneRecoveryEvidence(policy);
+    const afterSecond = (await store.listRecoveryEvidence(scope)).map(record => record.evidenceId).sort();
+    store.close();
+    return {
+      first: { deleted: first.deletedEvidenceIds, remaining: first.remainingEntries, overBudget: first.overBudget, ids: afterFirst },
+      second: { deleted: second.deletedEvidenceIds, remaining: second.remainingEntries, overBudget: second.overBudget, ids: afterSecond },
+    };
+  `);
+  assert.deepEqual(result.first.deleted, ["tie-old-alpha"],
+    "equal-age candidates were not ordered by ascending evidence id");
+  assert.equal(result.first.remaining, 3);
+  assert.equal(result.first.overBudget, true);
+  assert.deepEqual(result.first.ids, ["tie-new-alpha", "tie-new-zeta", "tie-old-zeta"]);
+  assert.deepEqual(result.second.deleted, ["tie-old-zeta"],
+    "the next equal-age candidate was not selected deterministically on continuation");
+  assert.equal(result.second.remaining, 2);
+  assert.equal(result.second.overBudget, false);
+  assert.deepEqual(result.second.ids, ["tie-new-alpha", "tie-new-zeta"],
+    "equal-timestamp newest-entry protection did not retain the lexicographically greatest evidence id");
+  console.log("PASS Chromium evidence retention uses deterministic evidence-id tie-breaks");
+}
+
+
 async function runEvidenceRetentionByteBudgetScenario(page) {
   await openPage(page);
   const result = await evaluate(page, `
@@ -1624,6 +1674,7 @@ try {
   await runEvidenceRetentionPolicyScenario(page);
   await runEvidenceRetentionBoundedContinuationScenario(page);
   await runEvidenceRetentionAgeThresholdScenario(page);
+  await runEvidenceRetentionTimestampTieBreakScenario(page);
   await runEvidenceRetentionByteBudgetScenario(page);
   await runEvidenceRetentionPolicyValidationScenario(page);
   await runEvidenceRetentionConcurrentMutationScenario(page);

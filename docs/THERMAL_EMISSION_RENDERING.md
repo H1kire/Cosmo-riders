@@ -34,3 +34,10 @@ rises the emission becomes red, then progressively brighter and less red.
 A subsequent stage can pass regional thermal state into the surface renderer,
 combine this result with material emissivity, and keep the ordinary albedo
 texture unchanged when the material is not incandescent.
+
+
+## Geodesic surface integration — baseline stage
+
+The WebGPU geodesic renderer accepts an optional per-body thermal emission value and adds it as independent HDR radiance in the fragment shader. It is not multiplied by stellar illumination or shadow visibility, so thermal emission can remain visible on the night side. The normal albedo, five generated surface channels, geodesic topology, worker generator and LOD meshes are unchanged.
+
+The current bridge derives one uniform baseline from the surface profile's temperatureK. This is a coarse body-wide approximation, not a regional thermal simulation result: it must not be interpreted as a temperature map or as local lava/melting. A later stage must map authoritative Regional thermal snapshots to stable surface regions and provide per-region emission data.

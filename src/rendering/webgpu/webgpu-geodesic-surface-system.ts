@@ -8,6 +8,7 @@ import { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
 import { WebGPUSurfaceRuntime } from './webgpu-surface-runtime.ts';
 import { WebGPUGeodesicSurfaceRenderer } from './webgpu-geodesic-surface-renderer.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
+import { thermalEmissionForSurface, type ThermalEmission } from '../materials/thermal-emission.ts';
 import { GeodesicSurfaceResidencyManager, isSurfaceDetailInRange } from '../geodesic/geodesic-surface-residency-manager.ts';
 
 export interface WebGPUGeodesicSurfaceSettings {
@@ -258,7 +259,8 @@ export class WebGPUGeodesicSurfaceSystem {
     const residency = this.residency.update(body.id, cameraDistance);
     const existingRuntime = this.runtimes.get(body.id);
     // Production surface topology is fixed: exactly twenty canonical icosahedron faces.
-    return this.drawCanonicalRootFaces(pass,body,profile,localCamera,sunPosition,viewProjection,cameraPosition,remainingSurfaceBodies);
+    const thermalEmission = thermalEmissionForSurface(profile.temperatureK) ?? undefined;
+    return this.drawCanonicalRootFaces(pass,body,profile,localCamera,sunPosition,viewProjection,cameraPosition,remainingSurfaceBodies,thermalEmission);
 
     // Beyond the Saturn–Titan apocentre range, render the lightweight native
     // WebGPU body sphere only. Keep cached surface data during the 15 s grace
@@ -602,7 +604,7 @@ export class WebGPUGeodesicSurfaceSystem {
     return true;
   }
 
-  private drawCanonicalRootFaces(pass:any,body:BodyLike,profile:SurfaceProfile,localCamera:Vec3,sunPosition:readonly [number,number,number],viewProjection:ArrayLike<number>,cameraPosition:ArrayLike<number>,remainingSurfaceBodies:number):boolean{
+  private drawCanonicalRootFaces(pass:any,body:BodyLike,profile:SurfaceProfile,localCamera:Vec3,sunPosition:readonly [number,number,number],viewProjection:ArrayLike<number>,cameraPosition:ArrayLike<number>,remainingSurfaceBodies:number,thermalEmission?:ThermalEmission):boolean{
     const roots=baseGeoTiles(),runtime=this.runtimes.get(body.id)??this.runtimeFor(body.id,profile),topology=this.topologyFor(body.id);
     this.active.add(body.id);runtime.setRootCpuResidencyPinned(true);
     topology.runtime.setVisible(new Set(roots.map(tile=>tile.id.key)));
@@ -623,7 +625,7 @@ export class WebGPUGeodesicSurfaceSystem {
     const residentPages=items.filter(item=>item.layer!==undefined).length,residentMeshes=items.filter(item=>renderer.hasMesh(item.key)).length,ready=items.filter(item=>item.layer!==undefined&&renderer.hasMesh(item.key));
     this.frameBodyTileStats.set(body.id,{selected:20,targetResidentPages:residentPages,targetResidentMeshes:residentMeshes,targetReady:ready.length,targetPending:20-ready.length});
     this.frameMissingPageTiles+=20-residentPages;this.frameMissingMeshTiles+=20-residentMeshes;
-    this.drawTileStates(pass,ready,renderer,viewProjection,body.model,profile.meanRadiusM,lightDirection,cameraPosition);return ready.length>0;
+    this.drawTileStates(pass,ready,renderer,viewProjection,body.model,profile.meanRadiusM,lightDirection,cameraPosition,{thermalEmission});return ready.length>0;
   }
 
   afterSubmit(): void { this.renderer?.afterSubmit(); }
@@ -756,7 +758,7 @@ export class WebGPUGeodesicSurfaceSystem {
     radiusM: number,
     lightDirection: readonly [number, number, number],
     cameraPosition: ArrayLike<number>,
-    options: { readonly transitionAlpha?: number; readonly forceMorph?: boolean; readonly morph?: number; readonly transitionRole?: 'source' | 'blend' | 'depth' } = {}
+    options: { readonly transitionAlpha?: number; readonly forceMorph?: boolean; readonly morph?: number; readonly transitionRole?: 'source' | 'blend' | 'depth'; readonly thermalEmission?: ThermalEmission } = {}
   ): void {
     for (const item of items) {
       if (item.layer === undefined) continue;
@@ -768,6 +770,7 @@ export class WebGPUGeodesicSurfaceSystem {
         sunRadius: this.frameSunRadius,
         shadowOccluders: this.frameShadowOccluders,
         shadowsEnabled: this.frameShadowsEnabled,
+        thermalEmission: options.thermalEmission,
         pageResolution: this.settings.pageResolution, gutter: 2,
         // All tiles on a body share one displacement phase, even when uploads finish asynchronously.
         morph: options.forceMorph ? 1 : Math.max(0, Math.min(1, options.morph ?? 1)),

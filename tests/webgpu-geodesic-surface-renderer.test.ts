@@ -34,9 +34,11 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
     setVertexBuffer() { calls.push('vertex'); }, setIndexBuffer() { calls.push('index'); },
     drawIndexed(count: number) { calls.push('draw:'+count); }
   };
-  const drawn = renderer.draw(pass, '0:root', { viewProjection: new Float32Array(16), model: new Float32Array(16), radiusM: 10, pageLayer: 0, lightIntensity: 0.25 });
+  const drawn = renderer.draw(pass, '0:root', { viewProjection: new Float32Array(16), model: new Float32Array(16), radiusM: 10, pageLayer: 0, lightIntensity: 0.25, thermalEmission: { emissive: [1, 0.25, 0.05], emissiveIntensity: 2.5 } });
   assert.equal(drawn, true);
   assert.equal(uniformWrites.at(-1)?.[43], 0.25, 'solar irradiance occupies the previously unused camera.w lane');
+  assert.deepEqual(Array.from(uniformWrites.at(-1)!.slice(84, 88)), [1, 0.25, 0.05, 2.5], 'thermal emission is passed through the per-body uniform');
+  assert.equal(buffers.find(buffer => buffer.label?.startsWith('Geodesic tile uniforms'))?.size, 352);
   assert.deepEqual(calls.slice(-2), ['index', 'draw:3']);
   assert.equal(buffers.length, 5);
   renderer.releaseMesh('0:root');
@@ -94,7 +96,7 @@ test('geodesic uniform updates reuse per-mesh storage and avoid allocations per 
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('uniformData: Float32Array'));
-  assert.ok(source.includes('uniformData: new Float32Array(84)'));
+  assert.ok(source.includes('uniformData: new Float32Array(88)'));
   assert.ok(source.includes('const data = mesh.uniformData'));
   assert.ok(!source.includes('Array.from(draw.model).slice'));
   assert.ok(source.includes('occluderCount==0u||u.sunPosition.w<=0.0'));
@@ -169,7 +171,23 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
  assert.ok(shader.includes('if (materialId == 14) { metallic = 0.42; }'));
  assert.ok(shader.includes('if (materialId == 18)'));
  assert.ok(shader.includes('emissive = baseColor * vec3<f32>(2.8, 0.78, 0.18)'));
- assert.ok(shader.includes('direct + ambientDiffuse + ambientSpecular + emissive'));
+ assert.ok(shader.includes('direct + ambientDiffuse + ambientSpecular + emissive + thermalRadiance'));
+ assert.ok(shader.includes('thermalEmission: vec4<f32>'));
+ assert.ok(shader.includes('thermalRadiance = u.thermalEmission.rgb * max(u.thermalEmission.w, 0.0)'));
 });
 
 
+
+
+test('geodesic surface forwards its profile baseline temperature into blackbody shading without changing tile generation',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [system,generator]=await Promise.all([
+  readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/geodesic-surface-runtime.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(system.includes('thermalEmissionForSurface(profile.temperatureK)'));
+ assert.ok(system.includes('thermalEmission: options.thermalEmission'));
+ assert.ok(system.includes('this.drawTileStates(pass,ready,renderer,viewProjection,body.model,profile.meanRadiusM,lightDirection,cameraPosition,{thermalEmission})'));
+ assert.ok(generator.includes('requestTileMesh'));
+ assert.ok(!system.includes('thermalTemperatureTexture'));
+});

@@ -1,5 +1,6 @@
 import type { GeodesicTileMesh } from '../geodesic/tile-mesh.ts';
 import type { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
+import type { ThermalEmission } from '../materials/thermal-emission.ts';
 
 const USAGE = { COPY_DST: 0x0008, INDEX: 0x0010, VERTEX: 0x0020, UNIFORM: 0x0040 };
 interface GpuMesh { positions: any; normals: any; uv: any; indices: any; uniform: any; uniformData: Float32Array; bindGroup: any; indexCount: number; }
@@ -19,6 +20,8 @@ export interface WebGPUGeodesicDraw {
   readonly sunRadius?: number;
   readonly shadowOccluders?: Float32Array;
   readonly shadowsEnabled?: boolean;
+  /** Optional body-wide baseline emission; omitted values preserve the normal surface. */
+  readonly thermalEmission?: ThermalEmission;
   readonly morph?: number;
   /** Частка дочірнього кольору під час піксельного переходу LOD. */
   readonly transitionAlpha?: number;
@@ -53,7 +56,7 @@ export class WebGPUGeodesicSurfaceRenderer {
     const errors = info.messages.filter((item: any) => item.type === 'error');
     if (errors.length) throw new Error('Geodesic WGSL compilation failed: ' + errors.map((item: any) => item.message).join('; '));
     const layout = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 336 } },
+      { binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 352 } },
       { binding: 1, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 2, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 3, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
@@ -121,7 +124,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       this.device.queue.writeBuffer(buffer, 0, data);
       return buffer;
     };
-    const uniform = this.device.createBuffer({ label: 'Geodesic tile uniforms ' + meshKey, size: 336, usage: USAGE.UNIFORM | USAGE.COPY_DST });
+    const uniform = this.device.createBuffer({ label: 'Geodesic tile uniforms ' + meshKey, size: 352, usage: USAGE.UNIFORM | USAGE.COPY_DST });
     const bindGroup = this.device.createBindGroup({ layout: this.layout, entries: [
       { binding: 0, resource: { buffer: uniform } },
       { binding: 1, resource: this.pages.albedoView },
@@ -136,7 +139,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       normals: make(mesh.normals, USAGE.VERTEX),
       uv: make(mesh.textureCoordinates, USAGE.VERTEX),
       indices: make(mesh.indices, USAGE.INDEX),
-      uniform, uniformData: new Float32Array(84), bindGroup, indexCount: mesh.indices.length
+      uniform, uniformData: new Float32Array(88), bindGroup, indexCount: mesh.indices.length
     });
   }
 
@@ -211,6 +214,11 @@ export class WebGPUGeodesicSurfaceRenderer {
     data.set([sun[0], sun[1], sun[2], draw.shadowsEnabled === false ? 0 : (draw.sunRadius ?? 0)], 48);
     if (occluders) data.set(occluders.subarray(0, 32), 52);
     else data.fill(0, 52, 84);
+    const emission = draw.thermalEmission;
+    data[84] = emission && Number.isFinite(emission.emissive[0]) ? Math.max(0, emission.emissive[0]) : 0;
+    data[85] = emission && Number.isFinite(emission.emissive[1]) ? Math.max(0, emission.emissive[1]) : 0;
+    data[86] = emission && Number.isFinite(emission.emissive[2]) ? Math.max(0, emission.emissive[2]) : 0;
+    data[87] = emission && Number.isFinite(emission.emissiveIntensity) ? Math.max(0, emission.emissiveIntensity) : 0;
     this.device.queue.writeBuffer(mesh.uniform, 0, data);
     return mesh.uniform;
   }
@@ -225,7 +233,7 @@ export class WebGPUGeodesicSurfaceRenderer {
 }
 
 const WGSL = `
-struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirection: vec4<f32>, cameraPosition: vec4<f32>, pageInfo: vec4<f32>, sunPosition: vec4<f32>, shadowOccluders: array<vec4<f32>, 8>, };
+struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirection: vec4<f32>, cameraPosition: vec4<f32>, pageInfo: vec4<f32>, sunPosition: vec4<f32>, shadowOccluders: array<vec4<f32>, 8>, thermalEmission: vec4<f32>, };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var albedoTex: texture_2d_array<f32>;
 @group(0) @binding(2) var normalTex: texture_2d_array<f32>;
@@ -360,7 +368,9 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
     let crackPattern = 0.72 + 0.28 * clamp(baseColor.r * 1.5, 0.0, 1.0);
     emissive = baseColor * vec3<f32>(2.8, 0.78, 0.18) * crackPattern;
   }
-  let radiance = direct + ambientDiffuse + ambientSpecular + emissive;
+  // Thermal emission is independent of stellar illumination and remains visible on the night side.
+  let thermalRadiance = u.thermalEmission.rgb * max(u.thermalEmission.w, 0.0);
+  let radiance = direct + ambientDiffuse + ambientSpecular + emissive + thermalRadiance;
   return vec4<f32>(radiance, clamp(u.lightDirection.w, 0.0, 1.0));
 }
 `;

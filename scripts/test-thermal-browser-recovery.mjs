@@ -1727,6 +1727,7 @@ async function runEvidenceRetentionRejectsBlankEvidenceIdScenario(page) {
           reject(new Error("expected archive record missing before evidence ID corruption"));
           return;
         }
+        objectStore.delete("blank-id-old");
         objectStore.put({ ...request.result, evidenceId: "   " });
       };
       tx.oncomplete = resolve;

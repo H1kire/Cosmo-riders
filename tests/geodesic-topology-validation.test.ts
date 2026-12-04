@@ -133,6 +133,30 @@ test('runtime transfers priorities to leaves created by cross-face balancing ref
  assert.equal(runtime.topologyAudit?.balanceViolations,0);
 });
 
+test('runtime priorities remain stable through repeated split-merge LOD cycles',()=>{
+ const root=baseGeoTiles()[0],roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('priority-repeated-lod',{maxDepth:8,maxTiles:256});
+ for(const tile of roots)runtime.setPriority(tile.id.key,10+tile.id.face);
+ for(let cycle=0;cycle<12;cycle++){
+  const rootPriority=100+cycle*10;
+  runtime.setPriority(root.id.key,rootPriority);
+  assert.equal(runtime.split(root.id.key),true,'split cycle '+cycle);
+  const children=childrenOf(root),afterSplit=runtime.getTileStates();
+  for(const child of children){
+   assert.equal(afterSplit.find(state=>state.tile.id.key===child.id.key)?.priority,rootPriority,'children inherit the current parent priority in cycle '+cycle);
+  }
+  const promotedPriority=rootPriority+cycle+1;
+  runtime.setPriority(children[cycle%4].id.key,promotedPriority);
+  assert.equal(runtime.merge(root.id.key),true,'merge cycle '+cycle);
+  const afterMerge=runtime.getTileStates();
+  assert.equal(afterMerge.length,20,'merge must not leave stale active leaves in cycle '+cycle);
+  assert.equal(afterMerge.find(state=>state.tile.id.key===root.id.key)?.priority,promotedPriority,'parent receives the highest child priority in cycle '+cycle);
+  for(const otherRoot of roots.slice(1)){
+   assert.equal(afterMerge.find(state=>state.tile.id.key===otherRoot.id.key)?.priority,10+otherRoot.id.face,'unmodified root priorities remain stable in cycle '+cycle);
+  }
+  assert.equal(runtime.topologyAudit?.valid,true,'topology remains valid in cycle '+cycle);
+ }
+});
+
 test('runtime repeated split-merge cycles preserve full topology and visible descendants',()=>{
  const root=baseGeoTiles()[0],runtime=new GeodesicSurfaceRuntime('repeated-lod-cycles',{maxDepth:8,maxTiles:128});
  runtime.setVisible(new Set([root.id.key]));

@@ -94,9 +94,12 @@ function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,mate
  const seed=p.seed>>>0,palette=hash((seed|0)+17,31,73,seed);
  const regional=fbm([d[0]*2.7,d[1]*2.7,d[2]*2.7],seed+1709,3);
  const detail=fbm([d[0]*13,d[1]*13,d[2]*13],seed+1741,3);
- const warm=palette<.34,cool=palette>.68;
- const shift:Vec3=warm?[.075,.018,-.025]:cool?[-.025,.018,.075]:[.018,.025,.012];
- const saturation=1.12+palette*.12,luma=input[0]*.2126+input[1]*.7152+input[2]*.0722;
+ const shift:Vec3=palette<.2?[.085,.018,-.035]
+  :palette<.4?[.07,.035,-.045]
+  :palette<.6?[.012,.022,.018]
+  :palette<.8?[-.035,.018,.085]
+  :[.045,-.025,.085];
+ const saturation=1.16+palette*.2,luma=input[0]*.2126+input[1]*.7152+input[2]*.0722;
  let color:[number,number,number]=[0,1,2].map(i=>luma+(input[i]-luma)*saturation+shift[i]*(.35+regional*.65)) as [number,number,number];
  if(material===2||material===6){color[0]+=.025+detail*.035;color[1]+=detail*.018;}
  else if(material===3||material===9){color[2]+=.025+regional*.035;}

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WebGPUGeodesicSurfaceRenderer } from '../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts';
+import { resolveSurfaceUploadAllowance } from '../src/rendering/webgpu/webgpu-geodesic-surface-system.ts';
 
 test('geodesic renderer creates indexed GPU buffers and submits page-backed draws', async () => {
   const buffers: any[] = [], calls: string[] = [], uniformWrites: Float32Array[] = [];
@@ -217,4 +218,29 @@ test('adaptive geodesic LOD remains reachable and diagnostics report the selecte
   assert.ok(!drawBody.includes('drawCanonicalRootFaces('), 'drawBody must not unconditionally bypass adaptive LOD');
   assert.ok(drawBody.includes('projectedRadiusPx > 20 ? 560 : 20'), 'visible bodies must be eligible for the full 560-leaf target');
   assert.ok(source.includes('selectedTiles:topology.lastSelection?.tiles.length??states.length'), 'topology diagnostics must report the selected leaf count instead of a constant 20');
+});
+
+
+test('shared surface upload allowance is distributed across remaining visible bodies without starving later planets', () => {
+  let remaining = 4;
+  const allowances: number[] = [];
+  for (const bodiesAfterCurrent of [2, 1, 0]) {
+    const allowance = resolveSurfaceUploadAllowance(remaining, bodiesAfterCurrent);
+    allowances.push(allowance);
+    remaining -= allowance;
+  }
+  assert.deepEqual(allowances, [2, 1, 1]);
+  assert.equal(remaining, 0);
+  assert.equal(resolveSurfaceUploadAllowance(4, 3), 1);
+  assert.equal(resolveSurfaceUploadAllowance(0, 2), 0);
+  assert.equal(resolveSurfaceUploadAllowance(4, 0), 4);
+});
+
+test('a planet with no eligible uploads leaves its unused share available to later planets', () => {
+  const firstShare = resolveSurfaceUploadAllowance(4, 2);
+  const startedByFirstBody = 0;
+  const afterFirstBody = 4 - startedByFirstBody;
+  const secondShare = resolveSurfaceUploadAllowance(afterFirstBody, 1);
+  assert.equal(firstShare, 2);
+  assert.equal(secondShare, 2);
 });

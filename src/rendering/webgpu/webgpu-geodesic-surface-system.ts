@@ -81,6 +81,12 @@ export function resolveAvailableSurfacePageBudget(
   const futureReserve = Math.min(safeRemaining * safeMinimum, freeCapacity - safeMinimum);
   return Math.max(0, freeCapacity - futureReserve);
 }
+/** Fair per-body share of the remaining frame upload allowance. Bodies with no eligible pages consume nothing. */
+export function resolveSurfaceUploadAllowance(remainingUploads: number, remainingBodies: number): number {
+  const uploads = Number.isFinite(remainingUploads) ? Math.max(0, Math.floor(remainingUploads)) : 0;
+  const bodies = Number.isFinite(remainingBodies) ? Math.max(0, Math.floor(remainingBodies)) : 0;
+  return uploads === 0 ? 0 : Math.ceil(uploads / (bodies + 1));
+}
 const LOD_CROSSFADE_MS = 420;
 const clockNow = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
 
@@ -491,7 +497,7 @@ export class WebGPUGeodesicSurfaceSystem {
         (runtimePriorityByKey.get(tile.id.key) ?? 0) -
         tile.id.level * 100 +
         dot(tileCenter(tile), localCamera) / Math.max(1, Math.hypot(...localCamera)),
-        Math.max(1,Math.ceil(this.uploadsRemainingThisFrame/(remainingSurfaceBodies+1)))
+        resolveSurfaceUploadAllowance(this.uploadsRemainingThisFrame, remainingSurfaceBodies)
       );
       this.uploadsRemainingThisFrame = Math.max(0, this.uploadsRemainingThisFrame - started);
     }

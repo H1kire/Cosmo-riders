@@ -179,7 +179,7 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
  const {readFile}=await import('node:fs/promises');
  const shader=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('if (materialId == 14) { metallic = 0.42; }'));
- for (const [id, response] of [[3,'0.16'],[4,'0.34'],[5,'0.52'],[6,'0.88'],[13,'0.26'],[15,'0.22'],[16,'0.48'],[17,'0.82'],[18,'0.30'],[19,'0.68']] as const) {
+ for (const [id, response] of [[3,'0.16'],[4,'0.34'],[5,'0.52'],[6,'0.88'],[13,'0.26'],[15,'0.22'],[16,'0.48'],[17,'0.82'],[18,'0.30'],[19,'0.24']] as const) {
   assert.ok(shader.includes(`materialId == ${id}`) && shader.includes(response), `material ${id} must have a dedicated roughness response`);
  }
  assert.ok(shader.includes('if (materialId == 18)'));

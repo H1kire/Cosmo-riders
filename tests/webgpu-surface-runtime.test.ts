@@ -132,7 +132,7 @@ test('visible page scheduler starts the highest-priority tile first under a tigh
  const started=runtime.startVisibleTileUploads(tile=>priorityByFace.get(tile.id.face)??0,1);
  assert.equal(started,1,'only one request may start with one available worker slot');
  assert.equal(manager.requests.length,1,'the scheduler must not enqueue lower-priority pages');
- assert.equal(manager.requests[0].tile.id.face,tiles[1].id.face,'the highest-priority visible page starts first');
+ assert.equal(manager.requests[0].tile.face,tiles[1].id.face,'the highest-priority visible page starts first');
  runtime.dispose();
 });
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveAvailableSurfacePageBudget } from '../src/rendering/webgpu/webgpu-geodesic-surface-system.ts';
+import { resolveAvailableSurfacePageBudget, resolveSurfaceUploadAllowance } from '../src/rendering/webgpu/webgpu-geodesic-surface-system.ts';
 
 test('shared WebGPU surface cache reserves 20 root pages for every later visible solid body', () => {
   assert.equal(resolveAvailableSurfacePageBudget(256, 0, 7), 116);
@@ -27,4 +27,11 @@ test('surface page reservation clamps invalid and fractional budget inputs safel
   assert.equal(resolveAvailableSurfacePageBudget(256, 999, 1), 0);
   assert.equal(resolveAvailableSurfacePageBudget(Number.NaN, 0, 0), 0);
   assert.equal(resolveAvailableSurfacePageBudget(256, 0, 2, 0), 254);
+});
+
+test('canonical-root uploads receive a fair share of the remaining frame allowance', () => {
+  assert.equal(resolveSurfaceUploadAllowance(12, 2), 4);
+  assert.equal(resolveSurfaceUploadAllowance(5, 2), 2);
+  assert.equal(resolveSurfaceUploadAllowance(1, 0), 1);
+  assert.equal(resolveSurfaceUploadAllowance(0, 3), 0);
 });

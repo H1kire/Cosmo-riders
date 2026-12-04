@@ -101,12 +101,16 @@ export class GeodesicSurfaceRuntime {
   const candidate=new Map(this.active);
   for(const key of childKeys)candidate.delete(key);
   candidate.set(parentTile.id.key,parentTile);
-  const validation=findTileNeighbors([...candidate.values()]);
+  const candidateTiles=[...candidate.values()];
+  const validation=findTileNeighbors(candidateTiles);
   if(validation.links.some(link=>Math.abs(link.tile.id.level-link.neighbor.id.level)>1))return false;
-  for(const key of childKeys){this.active.delete(key);this.visible.delete(key);this.priorities.delete(key);}
-  this.active.set(parentTile.id.key,parentTile);
+  const audit=auditGeodesicTopology(candidateTiles,validation);
+  if(!audit.valid)return false;
+  // Commit only after the replacement cover passes both balance and coverage checks.
+  this.active=candidate;
+  for(const key of childKeys){this.visible.delete(key);this.priorities.delete(key);}
   this.lastDesiredSignature=null;
-  this.rebuildTopology();
+  this.rebuildTopology(validation);
   return true;
  }
  /** Reconcile a complete desired leaf cover. Parents are replaced atomically by descendants and vice versa. */

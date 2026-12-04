@@ -74,6 +74,7 @@ export class GeodesicSurfaceRuntime {
 
  split(tileKey:string):boolean{
   const parent=this.active.get(tileKey);if(!parent||parent.id.level>=this.options.maxDepth||this.active.size+3>this.options.maxTiles)return false;
+  const wasVisible=this.visible.has(tileKey);
   const children=childrenOf(parent),candidate=new Map(this.active);
   if(children.some(child=>candidate.has(child.id.key)))throw new Error('Split would create duplicate active leaves.');
   candidate.delete(tileKey);
@@ -84,7 +85,9 @@ export class GeodesicSurfaceRuntime {
   const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
   if(!audit.valid)return false;
   this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
-  this.visible.delete(tileKey);this.priorities.delete(tileKey);this.lastDesiredSignature=null;
+  this.visible.delete(tileKey);
+  if(this.visibilityConfigured&&wasVisible)for(const child of children)this.visible.add(child.id.key);
+  this.priorities.delete(tileKey);this.lastDesiredSignature=null;
   this.rebuildTopology(nextNeighbors);
   return true;
  }
@@ -107,8 +110,10 @@ export class GeodesicSurfaceRuntime {
   const audit=auditGeodesicTopology(candidateTiles,validation);
   if(!audit.valid)return false;
   // Commit only after the replacement cover passes both balance and coverage checks.
+  const wasVisible=childKeys.some(key=>this.visible.has(key));
   this.active=candidate;
   for(const key of childKeys){this.visible.delete(key);this.priorities.delete(key);}
+  if(this.visibilityConfigured&&wasVisible)this.visible.add(parentTile.id.key);
   this.lastDesiredSignature=null;
   this.rebuildTopology(validation);
   return true;

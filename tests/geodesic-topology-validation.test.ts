@@ -76,3 +76,23 @@ test('runtime merge commits a complete parent only after validating the candidat
  assert.equal(runtime.topologyAudit?.uncoveredEdges,0);
  assert.equal(runtime.topologyAudit?.overcoveredEdges,0);
 });
+
+test('runtime split and merge preserve configured visibility across LOD transitions',()=>{
+ const root=baseGeoTiles()[0],runtime=new GeodesicSurfaceRuntime('visibility-transitions',{maxDepth:8,maxTiles:64});
+ runtime.setVisible(new Set([root.id.key]));
+ assert.equal(runtime.split(root.id.key),true);
+ const children=childrenOf(root);
+ const visibleAfterSplit=runtime.getTileStates().filter(state=>state.tile.id.level===1);
+ assert.equal(visibleAfterSplit.length,4);
+ assert.ok(visibleAfterSplit.every(state=>state.visible),'all children inherit the visible parent');
+ assert.equal(runtime.merge(root.id.key),true);
+ const parentState=runtime.getTileStates().find(state=>state.tile.id.key===root.id.key);
+ assert.equal(parentState?.visible,true,'merged parent remains visible when its children were visible');
+
+ const hidden=new GeodesicSurfaceRuntime('hidden-visibility-transitions',{maxDepth:8,maxTiles:64});
+ hidden.setVisible(new Set());
+ assert.equal(hidden.split(root.id.key),true);
+ assert.ok(hidden.getTileStates().filter(state=>state.tile.id.level===1).every(state=>!state.visible));
+ assert.equal(hidden.merge(root.id.key),true);
+ assert.equal(hidden.getTileStates().find(state=>state.tile.id.key===root.id.key)?.visible,false);
+});

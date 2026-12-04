@@ -484,9 +484,11 @@ export class WebGPUGeodesicSurfaceSystem {
     runtime.retainMeshes(retainedMeshKeys);
     runtime.setVisibleTiles(retainedTiles);
     const sourceKeys = new Set(sourceStates.map(state => state.tile.id.key));
+    const runtimePriorityByKey = new Map(states.map(state => [state.tile.id.key, state.priority] as const));
     if (this.pages.ready && this.uploadsRemainingThisFrame > 0) {
       const started = runtime.startVisibleTileUploads(tile =>
-        (sourceKeys.has(tile.id.key) ? 1_000_000 : 0) -
+        (sourceKeys.has(tile.id.key) ? 1_000_000 : 0) +
+        (runtimePriorityByKey.get(tile.id.key) ?? 0) -
         tile.id.level * 100 +
         dot(tileCenter(tile), localCamera) / Math.max(1, Math.hypot(...localCamera)),
         Math.max(1,Math.ceil(this.uploadsRemainingThisFrame/(remainingSurfaceBodies+1)))

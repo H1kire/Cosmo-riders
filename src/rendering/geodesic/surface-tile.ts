@@ -137,6 +137,20 @@ function plates(seed:number,profile:SurfaceProfile):Plate[]{
  }
  return out;
 }
+/** Material-specific micro-relief derived only from fields already sampled by geologicalSample. */
+function materialRelief(material:number,province:number,detail:number,frost:number,volcanic:number,micro:number):number{
+ switch(material){
+  case 11:return(province-.5)*.010+(detail-.5)*.003;
+  case 13:return(frost-.5)*.008+(detail-.5)*.002;
+  case 14:return(province-.5)*.008+(detail-.5)*.004;
+  case 15:return(frost-.5)*.006+(micro-.5)*.002;
+  case 16:return(detail-.5)*.012+(micro-.5)*.004;
+  case 18:return(volcanic-.5)*.018;
+  case 19:return(volcanic-.5)*.010+(micro-.5)*.004;
+  default:return 0;
+ }
+}
+
 function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
@@ -227,6 +241,10 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);
   const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);
   if(forestMask>.35){color=[color[0]*(1-forestMask)+.035*forestMask,color[1]*(1-forestMask)+.22*forestMask,color[2]*(1-forestMask)+.055*forestMask];material=17;rough=clamp(rough*(1-forestMask*.25)+forestMask*.88);}
+ }
+ if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
+  // Material relief shares the height field used to derive normals, preserving page/LOD seams.
+  height+=materialRelief(material,materialProvince,detail,frost,volcanic,micro);
  }
  if(p.bodyId==='moon'){
   // Body-space impact weathering is shared by every geodesic face and LOD.

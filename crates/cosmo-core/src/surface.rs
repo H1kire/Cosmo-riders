@@ -39,6 +39,21 @@ fn plates(seed:u32,p:&SurfaceProfile)->Vec<Plate>{
  for i in 0..count{let y=1.0-2.0*(i as f64+0.5)/count as f64;let angle=i as f64*2.399963229728653+hash(i as i32,3,7,seed)*0.7;let r=(1.0-y*y).sqrt();
  out.push(Plate{direction:Vec3::new(angle.cos()*r,y,angle.sin()*r),elevation:(hash(i as i32,19,13,seed)-0.5)*0.12});}out
 }
+/// Small, material-specific relief accents reuse fields already evaluated by geology().
+/// Values stay in normalized height space and are converted to metres by generate_tile().
+fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,micro:f64)->f64{
+ match material{
+  11=>(province-0.5)*0.010+(detail-0.5)*0.003,
+  13=>(frost-0.5)*0.008+(detail-0.5)*0.002,
+  14=>(province-0.5)*0.008+(detail-0.5)*0.004,
+  15=>(frost-0.5)*0.006+(micro-0.5)*0.002,
+  16=>(detail-0.5)*0.012+(micro-0.5)*0.004,
+  18=>(volcanic-0.5)*0.018,
+  19=>(volcanic-0.5)*0.010+(micro-0.5)*0.004,
+  _=>0.0
+ }
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -136,6 +151,11 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let forest_mask=smooth(0.54,0.72,vegetation)*smooth(0.2,0.65,p.water_fraction);
    if forest_mask>0.35 { color=[color[0]*(1.0-forest_mask)+0.035*forest_mask,color[1]*(1.0-forest_mask)+0.22*forest_mask,color[2]*(1.0-forest_mask)+0.055*forest_mask]; material=17; rough=clamp(rough*(1.0-forest_mask*0.25)+forest_mask*0.88,0.0,1.0); }
   }
+ }
+ if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
+  // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
+  // receive shallow relief; the normal channel is derived from this same height field.
+  height+=material_relief(material,material_province,detail,frost,volcanic,micro);
  }
  if p.body_id=="moon" {
   // Body-space impact weathering shared by every geodesic face and LOD.
@@ -530,6 +550,14 @@ pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProf
 mod tests {
  use super::*;
  fn earth()->SurfaceProfile{SurfaceProfile{body_id:"earth".into(),seed:123456,kind:"oceanic".into(),mass_kg:5.9722e24,mean_radius_m:6_371_000.0,gravity_m_s2:9.81,temperature_k:288.0,pressure_pa:101325.0,water_fraction:0.71,ice_fraction:0.025,iron_fraction:0.32,silicate_fraction:0.62,volatile_fraction:0.03,sulfur_fraction:0.01,tectonic_activity:0.8,volcanic_activity:0.32,erosion:0.78,age:0.18,life_enabled:false}}
+ #[test]
+ fn geological_materials_add_distinct_shallow_relief_from_existing_fields(){
+  let province=0.83;let detail=0.71;let frost=0.92;let volcanic=0.88;let micro=0.27;
+  let values=[11,13,14,15,16,18,19].map(|id|material_relief(id,province,detail,frost,volcanic,micro));
+  assert!(values.iter().all(|value|value.is_finite()&&value.abs()<0.01));
+  for i in 0..values.len(){for j in i+1..values.len(){assert!((values[i]-values[j]).abs()>1e-7,"material relief signatures must differ");}}
+  assert_eq!(material_relief(1,province,detail,frost,volcanic,micro),0.0);
+ }
  #[test]
  fn generated_channels_have_expected_sizes_and_are_deterministic(){
   let p=earth();let a=generate_tile(0,"",8,2,&p).unwrap();let b=generate_tile(0,"",8,2,&p).unwrap();let count=12*12;

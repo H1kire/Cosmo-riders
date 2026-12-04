@@ -103,6 +103,15 @@ test('geodesic uniform updates reuse per-mesh storage and avoid allocations per 
   assert.ok(source.includes('i<occluderCount'));
 });
 
+test('runtime tile priorities participate in WebGPU surface upload ordering',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
+ assert.ok(source.includes('const runtimePriorityByKey = new Map(states.map(state => [state.tile.id.key, state.priority] as const));'));
+ assert.ok(source.includes('(runtimePriorityByKey.get(tile.id.key) ?? 0)'));
+ assert.ok(source.includes('(sourceKeys.has(tile.id.key) ? 1_000_000 : 0) +'));
+ assert.ok(source.includes('-\n        tile.id.level * 100'));
+});
+
 test('geodesic LOD caches immutable tile angular geometry between frames', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/geodesic/quadtree-selector.ts', import.meta.url), 'utf8');

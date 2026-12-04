@@ -356,9 +356,12 @@ fn enrich_palette(mut c:[f64;3], d:Vec3, p:&SurfaceProfile, material:u8)->[f64;3
  let palette=hash((seed as i32).wrapping_add(17),31,73,seed);
  let regional=fbm(d.scale(2.7),seed.wrapping_add(1709),3);
  let detail=fbm(d.scale(13.0),seed.wrapping_add(1741),3);
- let warm=palette<0.34; let cool=palette>0.68;
- let shift=if warm{[0.075,0.018,-0.025]}else if cool{[-0.025,0.018,0.075]}else{[0.018,0.025,0.012]};
- let saturation=1.12+(palette*0.12);
+ let shift=if palette<0.2{[0.085,0.018,-0.035]}
+  else if palette<0.4{[0.07,0.035,-0.045]}
+  else if palette<0.6{[0.012,0.022,0.018]}
+  else if palette<0.8{[-0.035,0.018,0.085]}
+  else{[0.045,-0.025,0.085]};
+ let saturation=1.16+(palette*0.2);
  let luma=c[0]*0.2126+c[1]*0.7152+c[2]*0.0722;
  for i in 0..3 { c[i]=luma+(c[i]-luma)*saturation+shift[i]*(0.35+regional*0.65); }
  // Material-specific accents: preserve dark crust and bright frost while

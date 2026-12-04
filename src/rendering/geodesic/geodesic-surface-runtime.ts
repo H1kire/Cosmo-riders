@@ -85,8 +85,14 @@ export class GeodesicSurfaceRuntime {
   const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
   if(!audit.valid)return false;
   this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
-  this.visible.delete(tileKey);
-  if(this.visibilityConfigured&&wasVisible)for(const child of children)this.visible.add(child.id.key);
+  if(this.visibilityConfigured){
+   const visibleAncestors=new Set(this.visible);
+   visibleAncestors.delete(tileKey);
+   if(wasVisible)visibleAncestors.add(tileKey);
+   this.visible=new Set(balanced.tiles
+    .filter(tile=>isVisibleLeafOrDescendant(tile,visibleAncestors))
+    .map(tile=>tile.id.key));
+  }
   this.priorities.delete(tileKey);this.lastDesiredSignature=null;
   this.rebuildTopology(nextNeighbors);
   return true;

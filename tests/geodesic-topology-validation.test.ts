@@ -96,3 +96,30 @@ test('runtime split and merge preserve configured visibility across LOD transiti
  assert.equal(hidden.merge(root.id.key),true);
  assert.equal(hidden.getTileStates().find(state=>state.tile.id.key===root.id.key)?.visible,false);
 });
+
+test('runtime repeated split-merge cycles preserve full topology and visible descendants',()=>{
+ const root=baseGeoTiles()[0],runtime=new GeodesicSurfaceRuntime('repeated-lod-cycles',{maxDepth:8,maxTiles:128});
+ runtime.setVisible(new Set([root.id.key]));
+ const assertValid=(stage:string)=>{
+  const audit=runtime.topologyAudit;
+  assert.equal(audit?.valid,true,stage+': '+JSON.stringify(audit));
+  assert.equal(audit?.uncoveredEdges,0,stage+': uncovered edges');
+  assert.equal(audit?.overcoveredEdges,0,stage+': overcovered edges');
+  assert.equal(audit?.balanceViolations,0,stage+': balance violations');
+  assert.equal(runtime.activeTiles.length,audit?.tileCount,stage+': tile count');
+  assert.ok(runtime.getTileStates().every(state=>state.visible),stage+': visible root subtree must remain visible');
+ };
+ for(let cycle=0;cycle<3;cycle++){
+  assert.equal(runtime.split(root.id.key),true,'root split '+cycle);
+  assertValid('root split '+cycle);
+  const child=childrenOf(root)[cycle%4];
+  assert.equal(runtime.split(child.id.key),true,'nested split '+cycle);
+  assertValid('nested split '+cycle);
+  const grandchildren=childrenOf(child);
+  assert.ok(runtime.getTileStates().filter(state=>grandchildren.some(tile=>tile.id.key===state.tile.id.key)).every(state=>state.visible),'grandchildren inherit visibility');
+  assert.equal(runtime.merge(child.id.key),true,'nested merge '+cycle);
+  assertValid('nested merge '+cycle);
+  assert.equal(runtime.merge(root.id.key),true,'root merge '+cycle);
+  assertValid('root merge '+cycle);
+ }
+});

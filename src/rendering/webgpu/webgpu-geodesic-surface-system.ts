@@ -6,6 +6,7 @@ import { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.ts';
 import type { SurfaceProfile } from '../geodesic/surface-tile.ts';
 import { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
 import { WebGPUSurfaceRuntime } from './webgpu-surface-runtime.ts';
+import { selectGlobalSurfaceUploadCandidates, type GlobalSurfaceUploadCandidate } from './global-surface-upload-scheduler.ts';
 import { WebGPUGeodesicSurfaceRenderer } from './webgpu-geodesic-surface-renderer.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
 import { thermalEmissionForSurface, type ThermalEmission } from '../materials/thermal-emission.ts';
@@ -124,6 +125,9 @@ export class WebGPUGeodesicSurfaceSystem {
   private frameSubmittedVertices=0;
   private uploadsRemainingThisFrame=0;
   private meshRequestsRemainingThisFrame=0;
+  private readonly frameUploadCandidates: GlobalSurfaceUploadCandidate[] = [];
+  private readonly frameUploadRuntimes = new Map<string, { runtime: WebGPUSurfaceRuntime; priorities: Map<string, number> }>();
+  private uploadBodyCursor = 0;
   private readonly frameVisibleTiles=new Set<string>();
   /** Per-body pipeline counters keep selected topology separate from pages/meshes actually ready to draw. */
   private readonly frameBodyTileStats=new Map<string,{selected:number;targetResidentPages:number;targetResidentMeshes:number;targetReady:number;targetPending:number}>();
@@ -237,7 +241,7 @@ export class WebGPUGeodesicSurfaceSystem {
   beginFrame(): void {
     this.active.clear();this.desiredMeshes.clear();this.frameRetainedRootBodies.clear();
     // Visible root-face pins persist across frames; setVisibleTiles() applies only actual set differences.
-    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameBodyTileStats.clear();this.frameReservedPageCount=0;this.frameBodiesAttempted=0;this.frameBodiesOutOfRange=0;this.frameBodiesBudgetBlocked=0;this.frameBodiesWaitingSource=0;this.frameBodiesWaitingTarget=0;this.frameBodiesWaitingRenderer=0;this.frameMissingPageTiles=0;this.frameMissingMeshTiles=0;
+    this.frameDrawCalls=0;this.frameTriangles=0;this.frameSubmittedVertices=0;this.uploadsRemainingThisFrame=this.settings.uploadsPerFrame;this.frameUploadCandidates.length=0;this.frameUploadRuntimes.clear();this.meshRequestsRemainingThisFrame=Math.min(4,this.manager.workerPool.maxPendingTasks);this.frameVisibleTiles.clear();this.frameBodyTileStats.clear();this.frameReservedPageCount=0;this.frameBodiesAttempted=0;this.frameBodiesOutOfRange=0;this.frameBodiesBudgetBlocked=0;this.frameBodiesWaitingSource=0;this.frameBodiesWaitingTarget=0;this.frameBodiesWaitingRenderer=0;this.frameMissingPageTiles=0;this.frameMissingMeshTiles=0;
   }
 
   /**
@@ -492,14 +496,12 @@ export class WebGPUGeodesicSurfaceSystem {
     const sourceKeys = new Set(sourceStates.map(state => state.tile.id.key));
     const runtimePriorityByKey = new Map(states.map(state => [state.tile.id.key, state.priority] as const));
     if (this.pages.ready && this.uploadsRemainingThisFrame > 0) {
-      const started = runtime.startVisibleTileUploads(tile =>
+      this.collectVisibleTileUploadCandidates(body.id, runtime, tile =>
         (sourceKeys.has(tile.id.key) ? 1_000_000 : 0) +
         (runtimePriorityByKey.get(tile.id.key) ?? 0) -
         tile.id.level * 100 +
-        dot(tileCenter(tile), localCamera) / Math.max(1, Math.hypot(...localCamera)),
-        resolveSurfaceUploadAllowance(this.uploadsRemainingThisFrame, remainingSurfaceBodies)
+        dot(tileCenter(tile), localCamera) / Math.max(1, Math.hypot(...localCamera))
       );
-      this.uploadsRemainingThisFrame = Math.max(0, this.uploadsRemainingThisFrame - started);
     }
 
     const renderer = this.renderer;
@@ -665,7 +667,7 @@ export class WebGPUGeodesicSurfaceSystem {
     if(available<20){this.frameBodiesBudgetBlocked++;return false;}this.frameReservedPageCount+=20;
     runtime.setVisibleTiles(roots);const states=topology.runtime.getTileStates();
     const meshKeys=new Set(states.map(state=>body.id+'|'+state.tile.id.key+'|s'+state.stitchMask));runtime.retainMeshes(meshKeys);
-    if(this.pages.ready&&this.uploadsRemainingThisFrame>0){const allowance=resolveSurfaceUploadAllowance(this.uploadsRemainingThisFrame,remainingSurfaceBodies);const started=runtime.startVisibleTileUploads(tile=>dot(tileCenter(tile),localCamera)/Math.max(1,Math.hypot(...localCamera)),allowance);this.uploadsRemainingThisFrame=Math.max(0,this.uploadsRemainingThisFrame-started);}
+    if(this.pages.ready&&this.uploadsRemainingThisFrame>0)this.collectVisibleTileUploadCandidates(body.id,runtime,tile=>dot(tileCenter(tile),localCamera)/Math.max(1,Math.hypot(...localCamera)));
     const renderer=this.renderer;if(!renderer){this.frameBodiesWaitingRenderer++;return false;}
     const lightDirection=normalize([sunPosition[0]-body.position[0],sunPosition[1]-body.position[1],sunPosition[2]-body.position[2]]),desired=new Set<string>();
     for(const state of states){const key=body.id+'|'+state.tile.id.key+'|s'+state.stitchMask;desired.add(key);if(this.meshRequestsRemainingThisFrame>0&&!renderer.hasMesh(key)&&!this.pendingMeshes.has(key)&&this.manager.pendingCount<this.manager.workerPool.maxPendingTasks){this.meshRequestsRemainingThisFrame--;this.pendingMeshes.add(key);void runtime.requestTileMesh(state.tile,profile.meanRadiusM,this.settings.meshResolution,0,100).then(mesh=>{if(!this.disposed&&this.renderer===renderer&&this.desiredMeshes.get(body.id)?.has(key))renderer.uploadMesh(mesh,key);}).catch(error=>{this.meshTaskErrors++;this.lastMeshTaskError=error instanceof Error?error.message:String(error);}).finally(()=>this.pendingMeshes.delete(key));}}
@@ -677,9 +679,46 @@ export class WebGPUGeodesicSurfaceSystem {
     this.drawTileStates(pass,ready,renderer,viewProjection,body.model,profile.meanRadiusM,lightDirection,cameraPosition,{thermalEmission});return ready.length>0;
   }
 
+  private collectVisibleTileUploadCandidates(
+    bodyId: string,
+    runtime: WebGPUSurfaceRuntime,
+    priority: (tile: GeoTile) => number
+  ): void {
+    const candidates = runtime.getVisibleTileUploadCandidates(priority);
+    if (candidates.length === 0) return;
+    let entry = this.frameUploadRuntimes.get(bodyId);
+    if (!entry) {
+      entry = { runtime, priorities: new Map<string, number>() };
+      this.frameUploadRuntimes.set(bodyId, entry);
+    }
+    for (const candidate of candidates) {
+      entry.priorities.set(candidate.tileKey, candidate.priority);
+      this.frameUploadCandidates.push({ bodyId, tileKey: candidate.tileKey, priority: candidate.priority });
+    }
+  }
+
   afterSubmit(): void { this.renderer?.afterSubmit(); }
 
   endFrame(): void {
+    if (this.pages.ready && this.uploadsRemainingThisFrame > 0 && this.frameUploadCandidates.length > 0) {
+      const workerSlots = Math.max(0, this.manager.workerPool.maxPendingTasks - this.manager.pendingCount);
+      const budget = Math.min(this.uploadsRemainingThisFrame, workerSlots);
+      const selection = selectGlobalSurfaceUploadCandidates(this.frameUploadCandidates, budget, this.uploadBodyCursor);
+      this.uploadBodyCursor = selection.nextBodyCursor;
+      const selectedByBody = new Map<string, Set<string>>();
+      for (const candidate of selection.candidates) {
+        let keys = selectedByBody.get(candidate.bodyId);
+        if (!keys) { keys = new Set<string>(); selectedByBody.set(candidate.bodyId, keys); }
+        keys.add(candidate.tileKey);
+      }
+      let startedTotal = 0;
+      for (const [bodyId, keys] of selectedByBody) {
+        const entry = this.frameUploadRuntimes.get(bodyId);
+        if (!entry) continue;
+        startedTotal += entry.runtime.startSelectedTileUploads(keys, tile => entry.priorities.get(tile.id.key) ?? 0);
+      }
+      this.uploadsRemainingThisFrame = Math.max(0, this.uploadsRemainingThisFrame - startedTotal);
+    }
     for (const [id, runtime] of this.runtimes) if (!this.active.has(id)) { runtime.setVisibleTiles([]); runtime.setRootCpuResidencyPinned(false); runtime.demoteGpuPages(); }
     for(const id of this.retainedRootBodies)if(!this.frameRetainedRootBodies.has(id)){
       const runtime=this.runtimes.get(id);

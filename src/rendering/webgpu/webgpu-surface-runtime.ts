@@ -157,6 +157,33 @@ export class WebGPUSurfaceRuntime {
   }
 
   /** Починає обмежену кількість завантажень і повертає кількість реально запущених запитів. */
+  getVisibleTileUploadCandidates(priority: (tile: GeoTile) => number = () => 0): { readonly tileKey: string; readonly priority: number }[] {
+    if (this.disposed || !this.pages.ready) return [];
+    const candidates: { tileKey: string; priority: number }[] = [];
+    for (const [tileKey, tile] of this.visible) {
+      const pageKey = this.pageKeyFor(tile);
+      if (this.pages.getLayer(pageKey) !== undefined || this.inFlight.has(pageKey)) continue;
+      const value = priority(tile);
+      if (!Number.isFinite(value)) continue;
+      candidates.push({ tileKey, priority: value });
+    }
+    return candidates;
+  }
+
+  /** Starts only the globally selected visible requests; selection is shared across all bodies. */
+  startSelectedTileUploads(
+    tileKeys: ReadonlySet<string>,
+    priority: (tile: GeoTile) => number = () => 0
+  ): number {
+    if (tileKeys.size === 0) return 0;
+    const prepared = this.prepareVisibleTileUploads(priority, tileKeys.size, tileKeys);
+    void Promise.all(prepared.tasks).catch(error => {
+      this.uploadTaskErrors++;
+      this.lastUploadTaskError=error instanceof Error?error.message:String(error);
+    });
+    return prepared.started;
+  }
+
   startVisibleTileUploads(priority: (tile: GeoTile) => number = () => 0, maxNewRequests = this.manager.workerPool.maxPendingTasks): number {
     const prepared = this.prepareVisibleTileUploads(priority, maxNewRequests);
     void Promise.all(prepared.tasks).catch(error => {
@@ -174,7 +201,8 @@ export class WebGPUSurfaceRuntime {
 
   private prepareVisibleTileUploads(
     priority: (tile: GeoTile) => number,
-    maxNewRequests: number
+    maxNewRequests: number,
+    allowedTileKeys?: ReadonlySet<string>
   ): { readonly started: number; readonly tasks: Promise<number | undefined>[] } {
     if (this.disposed) throw new Error('WebGPU surface runtime is disposed.');
     if (!this.pages.ready) throw new Error('WebGPU surface page arrays are not initialized.');
@@ -184,6 +212,7 @@ export class WebGPUSurfaceRuntime {
     let started = 0;
     const ordered = [...this.visible.entries()].sort((a, b) => priority(b[1]) - priority(a[1]));
     for (const [tileKey, tile] of ordered) {
+      if (allowedTileKeys && !allowedTileKeys.has(tileKey)) continue;
       const pageKey = this.pageKeyFor(tile);
       const request = this.requestFor(tile);
       const resident = this.pages.getLayer(pageKey);

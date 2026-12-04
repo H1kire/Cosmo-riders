@@ -63,3 +63,16 @@ test('runtime split is atomic when the 2:1 balancing refinement exceeds its tile
  assert.equal(runtime.version,version,'failed split must not publish a new topology version');
  assert.equal(runtime.topologyAudit?.valid,true,'the previously committed topology must remain valid');
 });
+test('runtime merge commits a complete parent only after validating the candidate topology',()=>{
+ const root=baseGeoTiles()[0],runtime=new GeodesicSurfaceRuntime('atomic-merge',{maxDepth:8,maxTiles:64});
+ assert.equal(runtime.split(root.id.key),true);
+ const splitVersion=runtime.version;
+ assert.equal(runtime.activeTiles.length,23);
+ assert.equal(runtime.merge(root.id.key),true);
+ assert.equal(runtime.activeTiles.length,20);
+ assert.equal(runtime.activeTiles.some(tile=>tile.id.key===root.id.key),true);
+ assert.equal(runtime.version,splitVersion+1);
+ assert.equal(runtime.topologyAudit?.valid,true);
+ assert.equal(runtime.topologyAudit?.uncoveredEdges,0);
+ assert.equal(runtime.topologyAudit?.overcoveredEdges,0);
+});

@@ -344,7 +344,9 @@ test('Pan-level shared material detail is applied to all non-Moon bodies without
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(profile.includes('algorithmVersion:14'));
+ assert.ok(profile.includes('algorithmVersion:15'));
+  for(const token of ['palette<.2','palette<.4','palette<.6','palette<.8','saturation=1.16+palette*.2'])assert.ok(ts.includes(token),token);
+  for(const token of ['palette<0.2','palette<0.4','palette<0.6','palette<0.8','saturation=1.16+(palette*0.2)'])assert.ok(rust.includes(token),token);
  assert.ok(rust.includes('Pan\'s broad equatorial ice-and-dust ridge'));
 });
 

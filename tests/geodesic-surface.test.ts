@@ -71,6 +71,18 @@ test('geodesic surface tiles are deterministic square virtual-texture pages',()=
  assert.equal(a.roughness.length,size);assert.equal(a.materialId.length,size);
  assert.ok(a.generationMs>=0);assert.ok(a.height.some(value=>value!==0));
 });
+test('volcanic lava channels use the canonical body-space field in both generators',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [rust,typescript]=await Promise.all([
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(rust.includes('let flow_noise=fbm(d.scale(lava_frequency*2.4),seed.wrapping_add(189),3)'));
+ assert.ok(typescript.includes('const flowNoise=fbm([d[0]*lavaFrequency*2.4,d[1]*lavaFrequency*2.4,d[2]*lavaFrequency*2.4],seed+189,3)'));
+ assert.ok(rust.includes('flow*0.012')&&typescript.includes('flow*.012'));
+ assert.ok(rust.includes('rough=0.58-flow*0.22')&&typescript.includes('rough=.58-flow*.22'));
+});
+
 test('different physical seeds produce different geological tiles',()=>{
  const a=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tileId(0),resolution:8,gutter:1,profile});
  const changed={...profile,seed:profile.seed+1};

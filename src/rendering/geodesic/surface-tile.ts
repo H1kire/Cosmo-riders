@@ -207,9 +207,11 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   rough=clamp(.24+(1-ice)*.58+generatorParams.impactRetention*.08+generatorParams.windActivity*.04);material=4;
  }else if(p.kind==='volcanic'){
   const lavaFrequency=ioLikeVolcanism?7:13;
-  const lava=smooth(.62,.86,fbm([d[0]*lavaFrequency,d[1]*lavaFrequency,d[2]*lavaFrequency],seed+181,5)+volcanic*.4),sulfur=clamp(p.sulfurFraction*1.4);
-  height=(macro-.5)*.08+volcanic*.16+boundary*.035;
-  color=[.13+lava*.55+sulfur*.12,.09+lava*.19+sulfur*.11,.055+lava*.04+sulfur*.02];rough=.58;material=5;
+  const lava=smooth(.62,.86,fbm([d[0]*lavaFrequency,d[1]*lavaFrequency,d[2]*lavaFrequency],seed+181,5)+volcanic*.4);
+  const flowNoise=fbm([d[0]*lavaFrequency*2.4,d[1]*lavaFrequency*2.4,d[2]*lavaFrequency*2.4],seed+189,3);
+  const flowChannel=1-Math.abs(flowNoise-.5)*2,flow=smooth(.42,.82,flowChannel+volcanic*.28)*volcanic,sulfur=clamp(p.sulfurFraction*1.4);
+  height=(macro-.5)*.08+volcanic*.16+boundary*.035+flow*.012;
+  color=[.13+lava*.48+flow*.22+sulfur*.12,.09+lava*.17+flow*.12+sulfur*.11,.055+lava*.04+flow*.025+sulfur*.02];rough=.58-flow*.22;material=5;
  }else{
   const mountains=Math.pow(1-Math.abs(fbm([d[0]*8,d[1]*8,d[2]*8],seed+211,5)-.5)*2,2);
   const crater=1-smooth(.18,.42,fbm([d[0]*9,d[1]*9,d[2]*9],seed+223,4));

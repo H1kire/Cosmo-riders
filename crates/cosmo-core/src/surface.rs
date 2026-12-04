@@ -106,9 +106,13 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04,0.0,1.0);material=4;
  }else if p.kind=="volcanic"{
   let lava_frequency=if io_like_volcanism{7.0}else{13.0};
-  let lava=smooth(0.62,0.86,fbm(d.scale(lava_frequency),seed.wrapping_add(181),5)+volcanic*0.4);let sulfur=clamp(p.sulfur_fraction*1.4,0.0,1.0);
-  height=(macro_n-0.5)*0.08+volcanic*0.16+boundary*0.035;
-  color=[0.13+lava*0.55+sulfur*0.12,0.09+lava*0.19+sulfur*0.11,0.055+lava*0.04+sulfur*0.02];rough=0.58;material=5;
+  let lava=smooth(0.62,0.86,fbm(d.scale(lava_frequency),seed.wrapping_add(181),5)+volcanic*0.4);
+  let flow_noise=fbm(d.scale(lava_frequency*2.4),seed.wrapping_add(189),3);
+  let flow_channel=(1.0-(flow_noise-0.5).abs()*2.0);
+  let flow=smooth(0.42,0.82,flow_channel+volcanic*0.28)*volcanic;
+  let sulfur=clamp(p.sulfur_fraction*1.4,0.0,1.0);
+  height=(macro_n-0.5)*0.08+volcanic*0.16+boundary*0.035+flow*0.012;
+  color=[0.13+lava*0.48+flow*0.22+sulfur*0.12,0.09+lava*0.17+flow*0.12+sulfur*0.11,0.055+lava*0.04+flow*0.025+sulfur*0.02];rough=0.58-flow*0.22;material=5;
  }else{
   let mountains=(1.0-(fbm(d.scale(8.0),seed.wrapping_add(211),5)-0.5).abs()*2.0).powi(2);
   let crater=1.0-smooth(0.18,0.42,fbm(d.scale(9.0),seed.wrapping_add(223),4));

@@ -107,7 +107,9 @@ test('runtime repeated split-merge cycles preserve full topology and visible des
   assert.equal(audit?.overcoveredEdges,0,stage+': overcovered edges');
   assert.equal(audit?.balanceViolations,0,stage+': balance violations');
   assert.equal(runtime.activeTiles.length,audit?.tileCount,stage+': tile count');
-  assert.ok(runtime.getTileStates().every(state=>state.visible),stage+': visible root subtree must remain visible');
+  const states=runtime.getTileStates();
+  assert.ok(states.filter(state=>state.tile.id.face===root.id.face).every(state=>state.visible),stage+': descendants of the visible root face must remain visible');
+  assert.ok(states.filter(state=>state.tile.id.face!==root.id.face).every(state=>!state.visible),stage+': balance-only leaves on other root faces must remain hidden');
  };
  for(let cycle=0;cycle<3;cycle++){
   assert.equal(runtime.split(root.id.key),true,'root split '+cycle);

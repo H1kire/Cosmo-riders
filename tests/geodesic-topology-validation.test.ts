@@ -97,6 +97,25 @@ test('runtime split and merge preserve configured visibility across LOD transiti
  assert.equal(hidden.getTileStates().find(state=>state.tile.id.key===root.id.key)?.visible,false);
 });
 
+test('runtime preserves tile priorities across split, merge and reconcile',()=>{
+ const root=baseGeoTiles()[0],runtime=new GeodesicSurfaceRuntime('priority-lifecycle',{maxDepth:8,maxTiles:128});
+ runtime.setPriority(root.id.key,4);
+ assert.equal(runtime.split(root.id.key),true);
+ const children=childrenOf(root);
+ for(const child of children)assert.equal(runtime.getTileStates().find(state=>state.tile.id.key===child.id.key)?.priority,4,'split descendants inherit parent priority');
+ runtime.setPriority(children[0].id.key,12);
+ assert.equal(runtime.merge(root.id.key),true);
+ assert.equal(runtime.getTileStates().find(state=>state.tile.id.key===root.id.key)?.priority,12,'merged parent inherits the highest child priority');
+ const roots=baseGeoTiles();
+ runtime.reconcile(roots,new Set(roots.map(tile=>tile.id.key)));
+ assert.equal(runtime.getTileStates().find(state=>state.tile.id.key===root.id.key)?.priority,12,'reconcile preserves priority when descendants collapse into a parent');
+ const refined=[...roots.filter(tile=>tile.id.key!==root.id.key),...children];
+ runtime.reconcile(refined,new Set(refined.map(tile=>tile.id.key)));
+ const states=runtime.getTileStates();
+ for(const child of children)assert.equal(states.find(state=>state.tile.id.key===child.id.key)?.priority,12,'reconcile descendants inherit parent priority');
+ assert.equal(states.length,23,'priority migration must not retain stale inactive keys');
+});
+
 test('runtime repeated split-merge cycles preserve full topology and visible descendants',()=>{
  const root=baseGeoTiles()[0],runtime=new GeodesicSurfaceRuntime('repeated-lod-cycles',{maxDepth:8,maxTiles:128});
  runtime.setVisible(new Set([root.id.key]));

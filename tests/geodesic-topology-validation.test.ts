@@ -116,6 +116,23 @@ test('runtime preserves tile priorities across split, merge and reconcile',()=>{
  assert.equal(states.length,23,'priority migration must not retain stale inactive keys');
 });
 
+test('runtime transfers priorities to leaves created by cross-face balancing refinement',()=>{
+ const roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('priority-cross-face-balance',{maxDepth:8,maxTiles:256});
+ for(const root of roots)runtime.setPriority(root.id.key,100+root.id.face);
+ assert.equal(runtime.split(roots[0].id.key),true);
+ const boundaryLink=findTileNeighbors(runtime.activeTiles).links.find(link=>link.tile.id.face===roots[0].id.face&&link.tile.id.level===1&&link.neighbor.id.level===0);
+ assert.ok(boundaryLink,'the first refinement must expose a child beside a coarse neighboring face');
+ assert.equal(runtime.split(boundaryLink.tile.id.key),true,'the nested split must trigger balancing on adjacent root faces');
+ const states=runtime.getTileStates();
+ const balancedLeaves=states.filter(state=>state.tile.id.face!==roots[0].id.face&&state.tile.id.level===1);
+ assert.ok(balancedLeaves.length>0,'balancing must refine at least one neighboring root face');
+ for(const state of balancedLeaves){
+  assert.equal(state.priority,100+state.tile.id.face,'balancing descendants inherit the priority of their former root leaf');
+ }
+ assert.equal(runtime.topologyAudit?.valid,true,'cross-face priority migration must preserve valid topology');
+ assert.equal(runtime.topologyAudit?.balanceViolations,0);
+});
+
 test('runtime repeated split-merge cycles preserve full topology and visible descendants',()=>{
  const root=baseGeoTiles()[0],runtime=new GeodesicSurfaceRuntime('repeated-lod-cycles',{maxDepth:8,maxTiles:128});
  runtime.setVisible(new Set([root.id.key]));

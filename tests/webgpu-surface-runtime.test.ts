@@ -121,6 +121,35 @@ test('synchronous surface upload scheduling respects one shared per-frame reques
   runtime.dispose();
 });
 
+test('visible page scheduler starts the highest-priority tile first under a tight worker budget',()=>{
+ const device=fakeDevice(),manager:any=new FakeManager();
+ manager.workerPool={maxPendingTasks:1};manager.pendingCount=0;
+ const runtime=new WebGPUSurfaceRuntime(device,'priority-order',profile,{resolution:8,gutter:0,maxPages:4},manager);
+ for(let i=0;i<5;i++)runtime.initializeStep();
+ const tiles=baseGeoTiles().slice(0,3);
+ runtime.setVisibleTiles(tiles);
+ const priorityByFace=new Map([[tiles[0].id.face,2],[tiles[1].id.face,50],[tiles[2].id.face,10]]);
+ const started=runtime.startVisibleTileUploads(tile=>priorityByFace.get(tile.id.face)??0,1);
+ assert.equal(started,1,'only one request may start with one available worker slot');
+ assert.equal(manager.requests.length,1,'the scheduler must not enqueue lower-priority pages');
+ assert.equal(manager.requests[0].tile.id.face,tiles[1].id.face,'the highest-priority visible page starts first');
+ runtime.dispose();
+});
+
+test('visible page scheduler forwards the computed priority into the worker request',()=>{
+ const device=fakeDevice(),manager:any=new FakeManager();
+ manager.workerPool={maxPendingTasks:1};manager.pendingCount=0;
+ const received:number[]=[];
+ manager.request=async(request:SurfaceTileRequest,priority=0)=>{received.push(priority);return makeTile(request);};
+ const runtime=new WebGPUSurfaceRuntime(device,'priority-forwarding',profile,{resolution:8,gutter:0,maxPages:2},manager);
+ for(let i=0;i<5;i++)runtime.initializeStep();
+ const tile=baseGeoTiles()[0];
+ runtime.setVisibleTiles([tile]);
+ assert.equal(runtime.startVisibleTileUploads(()=>37,1),1);
+ assert.deepEqual(received,[37],'worker request receives the same priority used by the scheduler');
+ runtime.dispose();
+});
+
 test('WebGPU runtime rejects duplicate visible geodesic tiles', () => {
   const runtime = new WebGPUSurfaceRuntime(fakeDevice(), 'test-planet', profile, { resolution: 8, gutter: 0 }, new FakeManager() as any);
   assert.throws(() => runtime.setVisibleTiles([baseGeoTiles()[0], baseGeoTiles()[0]]), /duplicate/);

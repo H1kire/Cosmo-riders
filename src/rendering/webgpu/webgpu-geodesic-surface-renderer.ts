@@ -332,9 +332,20 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let normal = normalize(mix(geometricNormal, mapNormal, 0.96 * clamp(u.params.w, 0.0, 1.0)));
   let materialId = i32(round(textureSample(materialTex, surfaceSampler, input.uv, layer).r * 255.0));
   var roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
+  // Geological materials receive distinct PBR responses without extra texture reads.
+  if (materialId == 3) { roughness = min(roughness, 0.16); } // liquid water
+  if (materialId == 4) { roughness = min(roughness, 0.34); } // exposed ice
+  if (materialId == 5) { roughness = max(roughness, 0.52); } // cooled volcanic crust
+  if (materialId == 6) { roughness = max(roughness, 0.88); } // loose desert sand
   if (materialId == 10) { roughness = max(roughness, 0.48); }
   if (materialId == 11) { roughness = max(roughness, 0.66); }
   if (materialId == 12) { roughness = min(roughness, 0.38); }
+  if (materialId == 13) { roughness = min(roughness, 0.26); } // frost deposits
+  if (materialId == 15) { roughness = min(roughness, 0.22); } // volatile frost
+  if (materialId == 16) { roughness = max(roughness, 0.48); } // fractured terrain
+  if (materialId == 17) { roughness = max(roughness, 0.82); } // vegetation canopy
+  if (materialId == 18) { roughness = min(roughness, 0.30); } // exposed molten material
+  if (materialId == 19) { roughness = max(roughness, 0.68); } // basaltic volcanic terrain
   var metallic = 0.0;
   if (materialId == 2) { metallic = 0.12; }
   if (materialId == 14) { metallic = 0.42; }

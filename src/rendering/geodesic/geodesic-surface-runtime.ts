@@ -75,6 +75,7 @@ export class GeodesicSurfaceRuntime {
  split(tileKey:string):boolean{
   const parent=this.active.get(tileKey);if(!parent||parent.id.level>=this.options.maxDepth||this.active.size+3>this.options.maxTiles)return false;
   const wasVisible=this.visible.has(tileKey);
+  const previousActive=this.active,previousPriorities=this.priorities;
   const children=childrenOf(parent),candidate=new Map(this.active);
   if(children.some(child=>candidate.has(child.id.key)))throw new Error('Split would create duplicate active leaves.');
   candidate.delete(tileKey);
@@ -85,6 +86,7 @@ export class GeodesicSurfaceRuntime {
   const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
   if(!audit.valid)return false;
   this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
+  this.transferPriorities(previousActive,previousPriorities,balanced.tiles);
   if(this.visibilityConfigured){
    const visibleAncestors=new Set(this.visible);
    visibleAncestors.delete(tileKey);
@@ -117,7 +119,9 @@ export class GeodesicSurfaceRuntime {
   if(!audit.valid)return false;
   // Commit only after the replacement cover passes both balance and coverage checks.
   const wasVisible=childKeys.some(key=>this.visible.has(key));
+  const previousActive=this.active,previousPriorities=this.priorities;
   this.active=candidate;
+  this.transferPriorities(previousActive,previousPriorities,candidateTiles);
   for(const key of childKeys){this.visible.delete(key);this.priorities.delete(key);}
   if(this.visibilityConfigured&&wasVisible)this.visible.add(parentTile.id.key);
   this.lastDesiredSignature=null;
@@ -148,7 +152,9 @@ export class GeodesicSurfaceRuntime {
   if(balanced.violations>0)throw new Error('Desired leaf set cannot satisfy the 2:1 balance within configured limits.');
   const nextNeighbors=findTileNeighbors(balanced.tiles),audit=auditGeodesicTopology(balanced.tiles,nextNeighbors);
   if(!audit.valid)throw new Error('Geodesic topology coverage audit failed: '+JSON.stringify(audit));
+  const previousActive=this.active,previousPriorities=this.priorities;
   this.active=new Map(balanced.tiles.map(tile=>[tile.id.key,tile]));
+  this.transferPriorities(previousActive,previousPriorities,balanced.tiles);
   // Балансувальні листки поза видимим піддеревом зберігаються для топології, але не надсилаються на GPU.
   this.visible=new Set(balanced.tiles
    .filter(tile=>isVisibleLeafOrDescendant(tile,requestedVisible))
@@ -178,6 +184,26 @@ export class GeodesicSurfaceRuntime {
   const updatedTiles=new Set([...this.masks.keys(),...nextMasks.keys()]);
   this.masks=nextMasks;this.topologyVersion++;this.fullRebuilds++;
   this.lastStats={updatedTiles:updatedTiles.size,changedLinks,checkedEdges:this.neighbors.comparisons*2,recomputedMasks,fullRebuilds:this.fullRebuilds,updateMs:Math.max(0,now()-started),uncoveredEdges:this.lastAudit.uncoveredEdges,overcoveredEdges:this.lastAudit.overcoveredEdges,balanceViolations:this.lastAudit.balanceViolations,faceCoverageError:this.lastAudit.faceCoverageError};
+ }
+ private transferPriorities(previousActive:Map<string,GeoTile>,previousPriorities:Map<string,number>,nextTiles:readonly GeoTile[]):void{
+  const nextPriorities=new Map<string,number>();
+  for(const tile of nextTiles){
+   const key=tile.id.key,exact=previousPriorities.get(key);
+   if(exact!==undefined){nextPriorities.set(key,exact);continue;}
+   const ancestors=[...previousActive.values()]
+    .filter(previous=>previous.id.face===tile.id.face&&tile.id.path.startsWith(previous.id.path)&&previous.id.path.length<tile.id.path.length)
+    .sort((a,b)=>b.id.path.length-a.id.path.length);
+   const inherited=ancestors.length?previousPriorities.get(ancestors[0].id.key):undefined;
+   if(inherited!==undefined){nextPriorities.set(key,inherited);continue;}
+   let descendantPriority:number|undefined;
+   for(const previous of previousActive.values()){
+    if(previous.id.face!==tile.id.face||!previous.id.path.startsWith(tile.id.path)||previous.id.path.length<=tile.id.path.length)continue;
+    const priority=previousPriorities.get(previous.id.key);
+    if(priority!==undefined)descendantPriority=descendantPriority===undefined?priority:Math.max(descendantPriority,priority);
+   }
+   if(descendantPriority!==undefined)nextPriorities.set(key,descendantPriority);
+  }
+  this.priorities=nextPriorities;
  }
  private assertAntichain(tiles:Map<string,GeoTile>):void{
   for(const tile of tiles.values()){

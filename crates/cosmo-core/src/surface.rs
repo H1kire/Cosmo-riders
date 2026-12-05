@@ -106,10 +106,9 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   let fracture_shade=clamp(fracture*crustal_complexity*0.42,0.0,1.0);
   color=color.map(|value|value*(1.0-fracture_shade*0.3)+0.035*fracture_shade);
   color=color.map(|value|value*(1.0-crack_network*0.58)+0.035*crack_network);
-  rough=clamp(rough+crack_network*0.18,0.0,1.0);
   let cryo_blend=clamp(cryovolcanic*0.16,0.0,1.0);
   color=[color[0]+(0.72-color[0])*cryo_blend,color[1]+(0.82-color[1])*cryo_blend,color[2]+(0.94-color[2])*cryo_blend];
-  rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04,0.0,1.0);material=4;
+  rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04+crack_network*0.18,0.0,1.0);material=4;
  }else if p.kind=="volcanic"{
   let lava_frequency=if io_like_volcanism{7.0}else{13.0};
   let lava=smooth(0.62,0.86,fbm(d.scale(lava_frequency),seed.wrapping_add(181),5)+volcanic*0.4);

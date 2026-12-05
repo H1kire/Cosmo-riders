@@ -208,9 +208,8 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const fractureShade=clamp(fracture*generatorParams.crustalComplexity*.42);
   color=color.map(value=>value*(1-fractureShade*.3)+.035*fractureShade) as [number,number,number];
   color=color.map(value=>value*(1-crackNetwork*.58)+.035*crackNetwork) as [number,number,number];
-  rough=clamp(rough+crackNetwork*.18);
   color=color.map((value,index)=>value+((index===0?.72:index===1?.82:.94)-value)*clamp(cryovolcanic*.16)) as [number,number,number];
-  rough=clamp(.24+(1-ice)*.58+generatorParams.impactRetention*.08+generatorParams.windActivity*.04);material=4;
+  rough=clamp(.24+(1-ice)*.58+generatorParams.impactRetention*.08+generatorParams.windActivity*.04+crackNetwork*.18);material=4;
  }else if(p.kind==='volcanic'){
   const lavaFrequency=ioLikeVolcanism?7:13;
   const lava=smooth(.62,.86,fbm([d[0]*lavaFrequency,d[1]*lavaFrequency,d[2]*lavaFrequency],seed+181,5)+volcanic*.4);

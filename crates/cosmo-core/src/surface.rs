@@ -165,13 +165,15 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let strata_step=smooth(0.43,0.57,strata_fraction);
    let strata_riser=smooth(0.44,0.49,strata_fraction)*(1.0-smooth(0.51,0.56,strata_fraction));
    let strata_exposure=sediment_activity*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88);
-   let bed_tone=[0.035+p.iron_fraction*0.018+p.sulfur_fraction*0.012,
-    0.018+p.water_fraction*0.025+p.silicate_fraction*0.008,
-    0.012+p.volatile_fraction*0.025+p.iron_fraction*0.004];
+   // Iron/sulfur-rich beds read warmer; hydrated and volatile-rich beds stay cooler.
+   // Pigment contrast is stronger on exposed strata without introducing new noise samples.
+   let bed_tone=[0.075+p.iron_fraction*0.11+p.sulfur_fraction*0.075,
+    0.045+p.water_fraction*0.075+p.silicate_fraction*0.025,
+    0.028+p.volatile_fraction*0.075+p.water_fraction*0.025];
    height+=(strata_step-0.5)*0.0018*strata_exposure+strata_riser*0.0014*strata_exposure;
-   color=[0,1,2].map(|i|color[i]*(1.0-strata_band*strata_exposure*0.18)
-    +bed_tone[i]*strata_band*strata_exposure);
-   rough=clamp(rough+strata_exposure*(strata_band*0.12-0.018),0.0,1.0);
+   color=[0,1,2].map(|i|color[i]*(1.0-strata_band*strata_exposure*0.26)
+    +bed_tone[i]*strata_band*strata_exposure*0.26);
+   rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02),0.0,1.0);
   }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }

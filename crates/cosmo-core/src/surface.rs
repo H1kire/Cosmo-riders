@@ -188,6 +188,12 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     +strata_scarp*0.0032*strata_strength;
    let strata_pigment=strata_band*strata_exposure*(0.22+(1.0-layer_hardness)*0.08)*(0.9+strata_thickness*0.1);
    color=[0,1,2].map(|i|color[i]*(1.0-strata_pigment)+bed_tone[i]*strata_pigment);
+   // Weak, moisture-exposed beds fade toward a muted weathered mineral tone.
+   let weathering_moisture=clamp(p.water_fraction*0.65+atmospheric_weathering*0.35,0.0,1.0);
+   let strata_weathering=clamp(strata_erosion*(0.35+weathering_moisture*0.65),0.0,1.0);
+   let weathered_tone=[0.38-weathering_moisture*0.06,0.31-weathering_moisture*0.015,0.23+weathering_moisture*0.025];
+   let weathering_blend=strata_band*strata_exposure*strata_weathering*0.24;
+   color=[0,1,2].map(|i|color[i]*(1.0-weathering_blend)+weathered_tone[i]*weathering_blend);
    color=color.map(|value|value*(1.0-strata_scarp*0.12*strata_strength));
    rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)
     +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_erosion*strata_exposure*0.035+strata_scarp*0.14*strata_strength,0.0,1.0);

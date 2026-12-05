@@ -275,6 +275,12 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    +strataScarp*.0032*strataStrength;
   const strataPigment=strataBand*strataExposure*(.22+(1-layerHardness)*.08)*(.9+strataThickness*.1);
   color=[0,1,2].map(i=>color[i]*(1-strataPigment)+bedTone[i]*strataPigment) as [number,number,number];
+  // Weak, moisture-exposed beds fade toward a muted weathered mineral tone.
+  const weatheringMoisture=clamp(p.waterFraction*.65+atmosphericWeathering*.35);
+  const strataWeathering=clamp(strataErosion*(.35+weatheringMoisture*.65));
+  const weatheredTone:Vec3=[.38-weatheringMoisture*.06,.31-weatheringMoisture*.015,.23+weatheringMoisture*.025];
+  const weatheringBlend=strataBand*strataExposure*strataWeathering*.24;
+  color=[0,1,2].map(i=>color[i]*(1-weatheringBlend)+weatheredTone[i]*weatheringBlend) as [number,number,number];
   color=color.map(value=>value*(1-strataScarp*.12*strataStrength)) as [number,number,number];
   rough=clamp(rough+strataExposure*(strataBand*.15-.02)
    +(1-layerHardness)*strataBand*strataExposure*.08+strataErosion*strataExposure*.035+strataScarp*.14*strataStrength);

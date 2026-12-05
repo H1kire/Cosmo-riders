@@ -151,20 +151,28 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   // Stable material IDs: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice,
   // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain,
   // 17 vegetation (explicit life profile), 18 exposed magma, 19 cooled obsidian.
-  // Осадочные пласты используют уже вычисленные макро- и региональные поля.
-  let sediment_activity=clamp((p.water_fraction*0.55+atmospheric_weathering*0.25+p.erosion*0.2)*clamp(p.silicate_fraction*1.2,0.0,1.0),0.0,1.0);
-  let strata_phase=macro_n*18.0+regional*2.2;
-  let strata_fraction=strata_phase-strata_phase.floor();
-  let strata_step=smooth(0.42,0.58,strata_fraction);
-  let strata_band=smooth(0.78,0.96,1.0-(strata_fraction-0.5).abs()*2.0);
-  let strata_exposure=sediment_activity*(0.15+terrain_mask*0.85);
-  height+=(strata_step-0.5)*0.004*strata_exposure;
-  color=[
-   color[0]*(1.0-strata_band*strata_exposure*0.16)+0.025*strata_band*strata_exposure,
-   color[1]*(1.0-strata_band*strata_exposure*0.13)+0.018*strata_band*strata_exposure,
-   color[2]*(1.0-strata_band*strata_exposure*0.1)+0.012*strata_band*strata_exposure
-  ];
-  rough=clamp(rough+strata_exposure*(strata_band*0.09-0.025),0.0,1.0);
+  // Sedimentary beds are restricted to weathered, silicate-rich rocky hosts.
+  // Broad body-space contours create exposed layers without tile-local or extra FBM sampling.
+  let sedimentary_host=(p.kind=="rocky"||p.kind=="oceanic"||p.kind=="desert")
+   &&p.silicate_fraction>0.35&&p.ice_fraction<0.45&&p.volcanic_activity<0.58;
+  if sedimentary_host {
+   let sediment_activity=clamp((p.water_fraction*0.48+atmospheric_weathering*0.30+p.erosion*0.22)
+    *clamp((p.silicate_fraction-0.25)/0.65,0.0,1.0),0.0,1.0);
+   let strata_phase=macro_n*7.0+regional*0.85;
+   let strata_fraction=strata_phase-strata_phase.floor();
+   let strata_ridge=1.0-(strata_fraction-0.5).abs()*2.0;
+   let strata_band=smooth(0.70,0.91,strata_ridge);
+   let strata_step=smooth(0.43,0.57,strata_fraction);
+   let strata_riser=smooth(0.44,0.49,strata_fraction)*(1.0-smooth(0.51,0.56,strata_fraction));
+   let strata_exposure=sediment_activity*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88);
+   let bed_tone=[0.035+p.iron_fraction*0.018+p.sulfur_fraction*0.012,
+    0.018+p.water_fraction*0.025+p.silicate_fraction*0.008,
+    0.012+p.volatile_fraction*0.025+p.iron_fraction*0.004];
+   height+=(strata_step-0.5)*0.0018*strata_exposure+strata_riser*0.0014*strata_exposure;
+   color=[0,1,2].map(|i|color[i]*(1.0-strata_band*strata_exposure*0.18)
+    +bed_tone[i]*strata_band*strata_exposure);
+   rough=clamp(rough+strata_exposure*(strata_band*0.12-0.018),0.0,1.0);
+  }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }
   else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && material_province*0.72+fbm(d.scale(9.0),seed.wrapping_add(1913),3)*0.28>0.58 { material=12; }

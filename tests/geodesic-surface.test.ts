@@ -142,9 +142,29 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,21);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,22);
 });
 
+
+
+test('sedimentary beds are broad, host-gated and mirrored by the Rust generator',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [rust,typescript,profileSource]=await Promise.all([
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
+ ]);
+ for(const source of [rust,typescript]){
+  assert.ok(source.includes('silicate')&&source.includes('sedimentary'));
+  assert.ok(source.includes('terrain_mask')||source.includes('varied.mask'));
+  assert.ok(source.includes('strata_riser')||source.includes('strataRiser'));
+  assert.ok(source.includes('strata_phase')||source.includes('strataPhase'));
+  assert.ok(!source.includes('macro_n*18.0')&&!source.includes('macro*18'));
+ }
+ assert.ok(rust.includes('p.kind=="rocky"')&&typescript.includes("p.kind==='rocky'"));
+ assert.ok(rust.includes('p.volcanic_activity<0.58')&&typescript.includes('p.volcanicActivity<.58'));
+ assert.ok(profileSource.includes('algorithmVersion:22'));
+});
 
 test('whole-body frustum culling includes diagonal rectangle corners without admitting distant outside spheres',()=>{
  const vertical=Math.PI/3,aspect=16/9,distance=10;

@@ -180,14 +180,17 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     +p.sulfur_fraction*0.16-p.water_fraction*0.18-p.volatile_fraction*0.14,0.0,1.0);
    let layer_hardness=clamp(strata_hardness+(strata_step-0.5)*0.32+(strata_strength-1.0)*0.18,0.0,1.0);
    let resistance_scale=0.55+layer_hardness*0.9;
-   let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36)*resistance_scale;
-   height+=(strata_step-0.5)*0.0018*strata_exposure*resistance_scale*strata_thickness
+   // Erosion rounds weak beds first; compact, iron-rich layers preserve sharper scarps.
+   let strata_erosion=clamp(p.erosion*(1.0-layer_hardness),0.0,1.0);
+   let scarp_persistence=1.0-strata_erosion*0.72;
+   let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36)*resistance_scale*scarp_persistence;
+   height+=(strata_step-0.5)*0.0018*strata_exposure*resistance_scale*strata_thickness*scarp_persistence
     +strata_scarp*0.0032*strata_strength;
    let strata_pigment=strata_band*strata_exposure*(0.22+(1.0-layer_hardness)*0.08)*(0.9+strata_thickness*0.1);
    color=[0,1,2].map(|i|color[i]*(1.0-strata_pigment)+bed_tone[i]*strata_pigment);
    color=color.map(|value|value*(1.0-strata_scarp*0.12*strata_strength));
    rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)
-    +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_scarp*0.14*strata_strength,0.0,1.0);
+    +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_erosion*strata_exposure*0.035+strata_scarp*0.14*strata_strength,0.0,1.0);
   }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }

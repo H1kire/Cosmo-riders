@@ -267,14 +267,17 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    +p.sulfurFraction*.16-p.waterFraction*.18-p.volatileFraction*.14);
   const layerHardness=clamp(strataHardness+(strataStep-.5)*.32+(strataStrength-1)*.18);
   const resistanceScale=.55+layerHardness*.9;
-  const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36)*resistanceScale;
-  height+=(strataStep-.5)*.0018*strataExposure*resistanceScale*strataThickness
+  // Erosion rounds weak beds first; compact, iron-rich layers preserve sharper scarps.
+  const strataErosion=clamp(p.erosion*(1-layerHardness));
+  const scarpPersistence=1-strataErosion*.72;
+  const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36)*resistanceScale*scarpPersistence;
+  height+=(strataStep-.5)*.0018*strataExposure*resistanceScale*strataThickness*scarpPersistence
    +strataScarp*.0032*strataStrength;
   const strataPigment=strataBand*strataExposure*(.22+(1-layerHardness)*.08)*(.9+strataThickness*.1);
   color=[0,1,2].map(i=>color[i]*(1-strataPigment)+bedTone[i]*strataPigment) as [number,number,number];
   color=color.map(value=>value*(1-strataScarp*.12*strataStrength)) as [number,number,number];
   rough=clamp(rough+strataExposure*(strataBand*.15-.02)
-   +(1-layerHardness)*strataBand*strataExposure*.08+strataScarp*.14*strataStrength);
+   +(1-layerHardness)*strataBand*strataExposure*.08+strataErosion*strataExposure*.035+strataScarp*.14*strataStrength);
  }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;

@@ -164,7 +164,8 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let strata_band=smooth(0.70,0.91,strata_ridge);
    let strata_step=smooth(0.43,0.57,strata_fraction);
    let strata_riser=smooth(0.44,0.49,strata_fraction)*(1.0-smooth(0.51,0.56,strata_fraction));
-   let strata_exposure=sediment_activity*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88);
+   let strata_lens=smooth(0.54,0.76,regional)*(0.35+0.65*smooth(0.22,0.58,macro_n));
+   let strata_exposure=sediment_activity*(0.08+strata_lens*0.92)*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88);
    // Iron/sulfur-rich beds read warmer; hydrated and volatile-rich beds stay cooler.
    // Pigment contrast is stronger on exposed strata without introducing new noise samples.
    let bed_tone=[0.075+p.iron_fraction*0.11+p.sulfur_fraction*0.075,

@@ -169,7 +169,7 @@ test('sedimentary beds are broad, host-gated and mirrored by the Rust generator'
  assert.ok(typescript.includes('const resistanceScale=.55+layerHardness*.9'));
  assert.ok(rust.includes('(1.0-layer_hardness)*strata_band*strata_exposure*0.08'));
  assert.ok(typescript.includes('(1-layerHardness)*strataBand*strataExposure*.08'));
- assert.ok(profileSource.includes('algorithmVersion:25'));
+ assert.ok(profileSource.includes('algorithmVersion:26'));
 });
 
 test('whole-body frustum culling includes diagonal rectangle corners without admitting distant outside spheres',()=>{
@@ -386,7 +386,7 @@ test('Pan-level shared material detail is applied to all non-Moon bodies without
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(profile.includes('algorithmVersion:25'));
+ assert.ok(profile.includes('algorithmVersion:26'));
  assert.ok(ts.includes('function materialRelief(')&&rust.includes('fn material_relief('));
  for(const token of ['case 11:','case 13:','case 14:','case 15:','case 16:','case 18:','case 19:'])assert.ok(ts.includes(token),token);
  for(const token of ['11=>','13=>','14=>','15=>','16=>','18=>','19=>'])assert.ok(rust.includes(token),token);
@@ -406,7 +406,7 @@ test('icy surfaces generate a continuous spherical crack network in Rust and Typ
  ]);
  for(const token of ['seed+157,3','smooth(.72,.94,crackContour)','crackNetwork*.009','crackNetwork*.58'])assert.ok(ts.includes(token),token);
  for(const token of ['seed.wrapping_add(157),3','smooth(0.72,0.94,crack_contour)','crack_network*0.009','crack_network*0.58'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:25'));
+ assert.ok(profile.includes('algorithmVersion:26'));
 });
 
 
@@ -419,7 +419,7 @@ test('iron and sulfur mineral veins use one continuous spherical field in Rust a
  ]);
  for(const token of ['seed+1987,4','smooth(.78,.96,veinContour)','const ironVein=','const sulfurVein=','height+=ironVein*.004+sulfurVein*.003'])assert.ok(ts.includes(token),token);
  for(const token of ['seed.wrapping_add(1987),4','smooth(0.78,0.96,vein_contour)','let iron_vein=','let sulfur_vein=','height+=iron_vein*0.004+sulfur_vein*0.003'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:25'));
+ assert.ok(profile.includes('algorithmVersion:26'));
 });
 
 
@@ -432,7 +432,21 @@ test('sedimentary strata reuse continuous world-space fields in Rust and TypeScr
  ]);
  for(const token of ['const sedimentActivity=','const strataPhase=macro*7+regional*.85','const strataExposure=sedimentActivity*(.12+smooth(.12,.52,varied.mask+p.erosion*.28)*.88)','const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36)'])assert.ok(ts.includes(token),token);
  for(const token of ['let sediment_activity=','let strata_phase=macro_n*7.0+regional*0.85','let strata_exposure=sediment_activity*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88)','let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36)'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:25'));
+ assert.ok(profile.includes('algorithmVersion:26'));
+});
+
+test('sedimentary lenses form discontinuous deposits from shared world-space fields',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [ts,rust,profile]=await Promise.all([
+  readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8'),
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
+ ]);
+ assert.ok(ts.includes('const strataLens=smooth(.54,.76,regional)*(.35+.65*smooth(.22,.58,macro))'));
+ assert.ok(ts.includes('sedimentActivity*(.08+strataLens*.92)'));
+ assert.ok(rust.includes('let strata_lens=smooth(0.54,0.76,regional)*(0.35+0.65*smooth(0.22,0.58,macro_n))'));
+ assert.ok(rust.includes('sediment_activity*(0.08+strata_lens*0.92)'));
+ assert.ok(profile.includes('algorithmVersion:26'));
 });
 
 test('water-rock alteration halos share the global mineral-vein field in Rust and TypeScript',async()=>{
@@ -444,7 +458,7 @@ test('water-rock alteration halos share the global mineral-vein field in Rust an
  ]);
  for(const token of ['const alterationActivity=','smooth(.42,.78,veinContour)','const alterationBlend=alterationHalo*.14','height-=alterationHalo*alterationActivity*.0015'])assert.ok(ts.includes(token),token);
  for(const token of ['let alteration_activity=','smooth(0.42,0.78,vein_contour)','let alteration_blend=alteration_halo*0.14','height-=alteration_halo*alteration_activity*0.0015'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:25'));
+ assert.ok(profile.includes('algorithmVersion:26'));
 });
 
 test('active surface renderer uses exactly twenty canonical faces per body',async()=>{

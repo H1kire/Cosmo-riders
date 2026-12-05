@@ -251,7 +251,8 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const strataRidge=1-Math.abs(strataFraction-.5)*2;
   const strataBand=smooth(.70,.91,strataRidge),strataStep=smooth(.43,.57,strataFraction);
   const strataRiser=smooth(.44,.49,strataFraction)*(1-smooth(.51,.56,strataFraction));
-  const strataExposure=sedimentActivity*(.12+smooth(.12,.52,varied.mask+p.erosion*.28)*.88);
+  const strataLens=smooth(.54,.76,regional)*(.35+.65*smooth(.22,.58,macro));
+  const strataExposure=sedimentActivity*(.08+strataLens*.92)*(.12+smooth(.12,.52,varied.mask+p.erosion*.28)*.88);
   // Iron/sulfur-rich beds read warmer; hydrated and volatile-rich beds stay cooler.
   // Pigment contrast is stronger on exposed strata without introducing new noise samples.
   const bedTone:Vec3=[.075+p.ironFraction*.11+p.sulfurFraction*.075,

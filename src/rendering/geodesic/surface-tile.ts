@@ -247,9 +247,12 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  if(sedimentaryHost){
   const sedimentActivity=clamp((p.waterFraction*.48+atmosphericWeathering*.30+p.erosion*.22)
    *clamp((p.silicateFraction-.25)/.65));
+  // Existing body-space fields vary bed thickness and resistance without tile-local noise.
+  const strataThickness=clamp(.82+(macro-.5)*.34+(regional-.5)*.22+(varied.mask-.5)*.16,.62,1.18);
+  const strataStrength=clamp(.84+(regional-.5)*.24+(varied.mask-.5)*.18+p.tectonicActivity*.12,.68,1.12);
   const strataPhase=macro*7+regional*.85,strataFraction=strataPhase-Math.floor(strataPhase);
   const strataRidge=1-Math.abs(strataFraction-.5)*2;
-  const strataBand=smooth(.70,.91,strataRidge),strataStep=smooth(.43,.57,strataFraction);
+  const strataBand=smooth(.805-.105*strataThickness,.805+.105*strataThickness,strataRidge),strataStep=smooth(.43,.57,strataFraction);
   const strataRiser=smooth(.44,.49,strataFraction)*(1-smooth(.51,.56,strataFraction));
   const strataLens=smooth(.54,.76,regional)*(.35+.65*smooth(.22,.58,macro));
   const strataExposure=sedimentActivity*(.08+strataLens*.92)*(.12+smooth(.12,.52,varied.mask+p.erosion*.28)*.88);
@@ -262,15 +265,16 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   // The smooth alternating layer term represents compacted versus weaker sediment packages.
   const strataHardness=clamp(.28+p.silicateFraction*.34+p.ironFraction*.22
    +p.sulfurFraction*.16-p.waterFraction*.18-p.volatileFraction*.14);
-  const layerHardness=clamp(strataHardness+(strataStep-.5)*.32);
+  const layerHardness=clamp(strataHardness+(strataStep-.5)*.32+(strataStrength-1)*.18);
   const resistanceScale=.55+layerHardness*.9;
   const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36)*resistanceScale;
-  height+=(strataStep-.5)*.0018*strataExposure*resistanceScale+strataScarp*.0032;
-  const strataPigment=strataBand*strataExposure*(.22+(1-layerHardness)*.08);
+  height+=(strataStep-.5)*.0018*strataExposure*resistanceScale*strataThickness
+   +strataScarp*.0032*strataStrength;
+  const strataPigment=strataBand*strataExposure*(.22+(1-layerHardness)*.08)*(.9+strataThickness*.1);
   color=[0,1,2].map(i=>color[i]*(1-strataPigment)+bedTone[i]*strataPigment) as [number,number,number];
-  color=color.map(value=>value*(1-strataScarp*.12)) as [number,number,number];
+  color=color.map(value=>value*(1-strataScarp*.12*strataStrength)) as [number,number,number];
   rough=clamp(rough+strataExposure*(strataBand*.15-.02)
-   +(1-layerHardness)*strataBand*strataExposure*.08+strataScarp*.14);
+   +(1-layerHardness)*strataBand*strataExposure*.08+strataScarp*.14*strataStrength);
  }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;

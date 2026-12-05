@@ -158,10 +158,13 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   if sedimentary_host {
    let sediment_activity=clamp((p.water_fraction*0.48+atmospheric_weathering*0.30+p.erosion*0.22)
     *clamp((p.silicate_fraction-0.25)/0.65,0.0,1.0),0.0,1.0);
+   // Existing body-space fields vary bed thickness and resistance without tile-local noise.
+   let strata_thickness=clamp(0.82+(macro_n-0.5)*0.34+(regional-0.5)*0.22+(terrain_mask-0.5)*0.16,0.62,1.18);
+   let strata_strength=clamp(0.84+(regional-0.5)*0.24+(terrain_mask-0.5)*0.18+p.tectonic_activity*0.12,0.68,1.12);
    let strata_phase=macro_n*7.0+regional*0.85;
    let strata_fraction=strata_phase-strata_phase.floor();
    let strata_ridge=1.0-(strata_fraction-0.5).abs()*2.0;
-   let strata_band=smooth(0.70,0.91,strata_ridge);
+   let strata_band=smooth(0.805-0.105*strata_thickness,0.805+0.105*strata_thickness,strata_ridge);
    let strata_step=smooth(0.43,0.57,strata_fraction);
    let strata_riser=smooth(0.44,0.49,strata_fraction)*(1.0-smooth(0.51,0.56,strata_fraction));
    let strata_lens=smooth(0.54,0.76,regional)*(0.35+0.65*smooth(0.22,0.58,macro_n));
@@ -175,15 +178,16 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    // The smooth alternating layer term represents compacted versus weaker sediment packages.
    let strata_hardness=clamp(0.28+p.silicate_fraction*0.34+p.iron_fraction*0.22
     +p.sulfur_fraction*0.16-p.water_fraction*0.18-p.volatile_fraction*0.14,0.0,1.0);
-   let layer_hardness=clamp(strata_hardness+(strata_step-0.5)*0.32,0.0,1.0);
+   let layer_hardness=clamp(strata_hardness+(strata_step-0.5)*0.32+(strata_strength-1.0)*0.18,0.0,1.0);
    let resistance_scale=0.55+layer_hardness*0.9;
    let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36)*resistance_scale;
-   height+=(strata_step-0.5)*0.0018*strata_exposure*resistance_scale+strata_scarp*0.0032;
-   let strata_pigment=strata_band*strata_exposure*(0.22+(1.0-layer_hardness)*0.08);
+   height+=(strata_step-0.5)*0.0018*strata_exposure*resistance_scale*strata_thickness
+    +strata_scarp*0.0032*strata_strength;
+   let strata_pigment=strata_band*strata_exposure*(0.22+(1.0-layer_hardness)*0.08)*(0.9+strata_thickness*0.1);
    color=[0,1,2].map(|i|color[i]*(1.0-strata_pigment)+bed_tone[i]*strata_pigment);
-   color=color.map(|value|value*(1.0-strata_scarp*0.12));
+   color=color.map(|value|value*(1.0-strata_scarp*0.12*strata_strength));
    rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)
-    +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_scarp*0.14,0.0,1.0);
+    +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_scarp*0.14*strata_strength,0.0,1.0);
   }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }

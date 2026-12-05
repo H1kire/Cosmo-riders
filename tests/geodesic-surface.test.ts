@@ -80,7 +80,7 @@ test('volcanic lava channels use the canonical body-space field in both generato
  assert.ok(rust.includes('let flow_noise=fbm(d.scale(lava_frequency*2.4),seed.wrapping_add(189),3)'));
  assert.ok(typescript.includes('const flowNoise=fbm([d[0]*lavaFrequency*2.4,d[1]*lavaFrequency*2.4,d[2]*lavaFrequency*2.4],seed+189,3)'));
  assert.ok(rust.includes('flow*0.012')&&typescript.includes('flow*.012'));
- assert.ok(rust.includes('rough=0.58-flow*0.22')&&typescript.includes('rough=.58-flow*.22'));
+ assert.ok(rust.includes('rough=0.58-flow*0.22+lava_flow_edge*0.12-lava_flow*0.08')&&typescript.includes('rough=.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08'));
  assert.ok(rust.includes('lava_flow_edge=smooth(0.38,0.54,flow_signal)')&&typescript.includes('lavaFlowEdge=smooth(.38,.54,flowSignal)'));
  assert.ok(rust.includes('material=18;')&&typescript.includes('material=18;'));
  assert.ok(rust.includes('material=19;')&&typescript.includes('material=19;'));
@@ -142,7 +142,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,19);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,20);
 });
 
 
@@ -336,7 +336,7 @@ test('aged moons use distinct deterministic impact fields instead of sharing one
 test('geodesic profiles version the expanded generator and enable Earth life by default',()=>{
  const living=createGeologicalProfile(earth as never);
  const barren=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:false}} as never);
- assert.equal(living.algorithmVersion,19);
+ assert.equal(living.algorithmVersion,20);
  assert.equal(living.lifeEnabled,true);
  assert.equal(barren.lifeEnabled,false);
 });

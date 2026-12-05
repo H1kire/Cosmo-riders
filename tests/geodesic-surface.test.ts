@@ -80,7 +80,7 @@ test('volcanic lava channels use the canonical body-space field in both generato
  assert.ok(rust.includes('let flow_noise=fbm(d.scale(lava_frequency*2.4),seed.wrapping_add(189),3)'));
  assert.ok(typescript.includes('const flowNoise=fbm([d[0]*lavaFrequency*2.4,d[1]*lavaFrequency*2.4,d[2]*lavaFrequency*2.4],seed+189,3)'));
  assert.ok(rust.includes('flow*0.012')&&typescript.includes('flow*.012'));
- assert.ok(rust.includes('rough=0.58-flow*0.22+lava_flow_edge*0.12-lava_flow*0.08')&&typescript.includes('rough=.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08'));
+ assert.ok(rust.includes('rough=clamp(0.58-flow*0.22+lava_flow_edge*0.12-lava_flow*0.08,0.0,1.0)')&&typescript.includes('rough=clamp(.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08)'));
  assert.ok(rust.includes('lava_flow_edge=smooth(0.38,0.54,flow_signal)')&&typescript.includes('lavaFlowEdge=smooth(.38,.54,flowSignal)'));
  assert.ok(rust.includes('material=18;')&&typescript.includes('material=18;'));
  assert.ok(rust.includes('material=19;')&&typescript.includes('material=19;'));

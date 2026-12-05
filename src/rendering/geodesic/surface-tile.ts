@@ -240,6 +240,14 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  height+=(detail-.5)*.006;
  const varied=terrainVariation(d,p,seed,height);
  height=varied.height;rough=clamp(rough*(1-varied.mask*.22)+varied.rough*varied.mask*.22);
+ // Sedimentary beds reuse the existing macro/regional fields: no extra FBM sampling.
+ const sedimentActivity=clamp((p.waterFraction*.55+atmosphericWeathering*.25+p.erosion*.2)*clamp(p.silicateFraction*1.2));
+ const strataPhase=macro*18+regional*2.2,strataFraction=strataPhase-Math.floor(strataPhase);
+ const strataStep=smooth(.42,.58,strataFraction),strataBand=smooth(.78,.96,1-Math.abs(strataFraction-.5)*2);
+ const strataExposure=sedimentActivity*(.15+varied.mask*.85);
+ height+=(strataStep-.5)*.004*strataExposure;
+ color=[color[0]*(1-strataBand*strataExposure*.16)+.025*strataBand*strataExposure,color[1]*(1-strataBand*strataExposure*.13)+.018*strataBand*strataExposure,color[2]*(1-strataBand*strataExposure*.1)+.012*strataBand*strataExposure];
+ rough=clamp(rough+strataExposure*(strataBand*.09-.025));
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;
  else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&materialProvince*.72+fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)*.28>.58)material=12;

@@ -435,13 +435,19 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  const mineralExposure=.35+boundary*.65;
  const ironVein=veinNetwork*clamp((p.ironFraction-.16)*2.2)*(.3+generatorParams.crustalComplexity*.7)*mineralExposure;
  const sulfurVein=veinNetwork*clamp((p.sulfurFraction-.06)*3)*(.3+volcanic*.45+generatorParams.cryovolcanicActivity*.25)*mineralExposure;
+ // Water-rock alteration forms broad halos around active mineralized fractures.
+ const alterationActivity=clamp(p.waterFraction*(.25+p.tectonicActivity*.55+p.volcanicActivity*.2)*(1-p.iceFraction*.85));
+ const alterationHalo=smooth(.42,.78,veinContour)*alterationActivity;
  color=[
   clamp(color[0]+ironVein*.105+sulfurVein*.16),
   clamp(color[1]+ironVein*.045+sulfurVein*.105),
   clamp(color[2]+ironVein*.012-sulfurVein*.035)
  ];
+ const alterationBlend=alterationHalo*.14;
+ color=[color[0]+(.62-color[0])*alterationBlend,color[1]+(.43-color[1])*alterationBlend,color[2]+(.22-color[2])*alterationBlend];
+ height-=alterationHalo*alterationActivity*.0015;
  height+=ironVein*.004+sulfurVein*.003;
- rough=clamp(rough+ironVein*.18+sulfurVein*.12);
+ rough=clamp(rough+ironVein*.18+sulfurVein*.12+alterationHalo*.035);
  if(sulfurVein>ironVein&&sulfurVein>.28&&(material===1||material===5||material===11))material=11;
  else if(ironVein>.28&&(material===1||material===14))material=14;
  color=enrichPalette(color,d,p,material);

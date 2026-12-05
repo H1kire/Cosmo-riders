@@ -81,6 +81,10 @@ test('volcanic lava channels use the canonical body-space field in both generato
  assert.ok(typescript.includes('const flowNoise=fbm([d[0]*lavaFrequency*2.4,d[1]*lavaFrequency*2.4,d[2]*lavaFrequency*2.4],seed+189,3)'));
  assert.ok(rust.includes('flow*0.012')&&typescript.includes('flow*.012'));
  assert.ok(rust.includes('rough=0.58-flow*0.22')&&typescript.includes('rough=.58-flow*.22'));
+ assert.ok(rust.includes('lava_flow_edge=smooth(0.38,0.54,flow_signal)')&&typescript.includes('lavaFlowEdge=smooth(.38,.54,flowSignal)'));
+ assert.ok(rust.includes('material=18;')&&typescript.includes('material=18;'));
+ assert.ok(rust.includes('material=19;')&&typescript.includes('material=19;'));
+ assert.ok(rust.includes('height+=lava_flow*0.006-lava_flow_edge*0.0015')&&typescript.includes('height+=lavaFlow*.006-lavaFlowEdge*.0015'));
 });
 
 test('different physical seeds produce different geological tiles',()=>{
@@ -356,7 +360,7 @@ test('Pan-level shared material detail is applied to all non-Moon bodies without
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(profile.includes('algorithmVersion:19'));
+ assert.ok(profile.includes('algorithmVersion:20'));
  assert.ok(ts.includes('function materialRelief(')&&rust.includes('fn material_relief('));
  for(const token of ['case 11:','case 13:','case 14:','case 15:','case 16:','case 18:','case 19:'])assert.ok(ts.includes(token),token);
  for(const token of ['11=>','13=>','14=>','15=>','16=>','18=>','19=>'])assert.ok(rust.includes(token),token);
@@ -376,7 +380,7 @@ test('icy surfaces generate a continuous spherical crack network in Rust and Typ
  ]);
  for(const token of ['seed+157,3','smooth(.72,.94,crackContour)','crackNetwork*.009','crackNetwork*.58'])assert.ok(ts.includes(token),token);
  for(const token of ['seed.wrapping_add(157),3','smooth(0.72,0.94,crack_contour)','crack_network*0.009','crack_network*0.58'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:19'));
+ assert.ok(profile.includes('algorithmVersion:20'));
 });
 
 
@@ -389,7 +393,7 @@ test('iron and sulfur mineral veins use one continuous spherical field in Rust a
  ]);
  for(const token of ['seed+1987,4','smooth(.78,.96,veinContour)','const ironVein=','const sulfurVein=','height+=ironVein*.004+sulfurVein*.003'])assert.ok(ts.includes(token),token);
  for(const token of ['seed.wrapping_add(1987),4','smooth(0.78,0.96,vein_contour)','let iron_vein=','let sulfur_vein=','height+=iron_vein*0.004+sulfur_vein*0.003'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:19'));
+ assert.ok(profile.includes('algorithmVersion:20'));
 });
 
 
@@ -402,7 +406,7 @@ test('water-rock alteration halos share the global mineral-vein field in Rust an
  ]);
  for(const token of ['const alterationActivity=','smooth(.42,.78,veinContour)','const alterationBlend=alterationHalo*.14','height-=alterationHalo*alterationActivity*.0015'])assert.ok(ts.includes(token),token);
  for(const token of ['let alteration_activity=','smooth(0.42,0.78,vein_contour)','let alteration_blend=alteration_halo*0.14','height-=alteration_halo*alteration_activity*0.0015'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:19'));
+ assert.ok(profile.includes('algorithmVersion:20'));
 });
 
 test('active surface renderer uses exactly twenty canonical faces per body',async()=>{

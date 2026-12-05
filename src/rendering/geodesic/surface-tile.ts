@@ -157,6 +157,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  for(const plate of plateSet){const q=1-(d[0]*plate.direction[0]+d[1]*plate.direction[1]+d[2]*plate.direction[2]);if(q<nearest){second=nearest;nearest=q;first=plate;}else if(q<second)second=q;}
  const boundary=1-smooth(.006,.055,second-nearest),plate=first!;
  const ioLikeVolcanism=p.volcanicActivity>.85&&p.sulfurFraction>.25;
+ let lavaFlow=0,lavaFlowEdge=0;
  const volcanicFrequency=ioLikeVolcanism?9:19;
  const volcanic=fbm([d[0]*volcanicFrequency,d[1]*volcanicFrequency,d[2]*volcanicFrequency],seed+71,4)*p.volcanicActivity;
  const latitude=Math.abs(d[1]);
@@ -215,8 +216,12 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const lava=smooth(.62,.86,fbm([d[0]*lavaFrequency,d[1]*lavaFrequency,d[2]*lavaFrequency],seed+181,5)+volcanic*.4);
   const flowNoise=fbm([d[0]*lavaFrequency*2.4,d[1]*lavaFrequency*2.4,d[2]*lavaFrequency*2.4],seed+189,3);
   const flowChannel=1-Math.abs(flowNoise-.5)*2,flow=smooth(.42,.82,flowChannel+volcanic*.28)*volcanic,sulfur=clamp(p.sulfurFraction*1.4);
+  const flowSignal=flowChannel+volcanic*.28;
+  lavaFlow=smooth(.62,.84,flowSignal)*volcanic;
+  lavaFlowEdge=smooth(.38,.54,flowSignal)*(1-smooth(.54,.7,flowSignal))*volcanic;
   height=(macro-.5)*.08+volcanic*.16+boundary*.035+flow*.012;
-  color=[.13+lava*.48+flow*.22+sulfur*.12,.09+lava*.17+flow*.12+sulfur*.11,.055+lava*.04+flow*.025+sulfur*.02];rough=.58-flow*.22;material=5;
+  color=[.13+lava*.48+flow*.22+sulfur*.12,.09+lava*.17+flow*.12+sulfur*.11,.055+lava*.04+flow*.025+sulfur*.02];
+  height+=lavaFlow*.006-lavaFlowEdge*.0015;rough=clamp(.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08);material=5;
  }else{
   const mountains=Math.pow(1-Math.abs(fbm([d[0]*8,d[1]*8,d[2]*8],seed+211,5)-.5)*2,2);
   const crater=1-smooth(.18,.42,fbm([d[0]*9,d[1]*9,d[2]*9],seed+223,4));
@@ -244,6 +249,11 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  else if(varied.mask>.78)material=16;
  else if(p.volcanicActivity>.75&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?6:11),d[1]*(ioLikeVolcanism?6:11),d[2]*(ioLikeVolcanism?6:11)],seed+1951,4)*.28>.7)material=18;
  else if(p.volcanicActivity>.4&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?8:16),d[1]*(ioLikeVolcanism?8:16),d[2]*(ioLikeVolcanism?8:16)],seed+1963,4)*.28>.66)material=19;
+ if(p.kind==="volcanic"&&lavaFlow>.24){
+  const blend=clamp(lavaFlow*.72,0,.72);color=[color[0]+(.98-color[0])*blend,color[1]+(.24-color[1])*blend,color[2]+(.035-color[2])*blend];material=18;
+ }else if(p.kind==="volcanic"&&lavaFlowEdge>.10){
+  const blend=clamp(lavaFlowEdge*.82,0,.68);color=[color[0]+(.075-color[0])*blend,color[1]+(.045-color[1])*blend,color[2]+(.04-color[2])*blend];material=19;
+ }
  if(p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000){
   const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);
   const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);

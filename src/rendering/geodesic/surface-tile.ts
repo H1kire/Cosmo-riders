@@ -257,10 +257,12 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const bedTone:Vec3=[.075+p.ironFraction*.11+p.sulfurFraction*.075,
    .045+p.waterFraction*.075+p.silicateFraction*.025,
    .028+p.volatileFraction*.075+p.waterFraction*.025];
-  height+=(strataStep-.5)*.0018*strataExposure+strataRiser*.0014*strataExposure;
+  const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36);
+  height+=(strataStep-.5)*.0018*strataExposure+strataScarp*.0032;
   color=[0,1,2].map(i=>color[i]*(1-strataBand*strataExposure*.26)
    +bedTone[i]*strataBand*strataExposure*.26) as [number,number,number];
-  rough=clamp(rough+strataExposure*(strataBand*.15-.02));
+  color=color.map(value=>value*(1-strataScarp*.12)) as [number,number,number];
+  rough=clamp(rough+strataExposure*(strataBand*.15-.02)+strataScarp*.14);
  }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;

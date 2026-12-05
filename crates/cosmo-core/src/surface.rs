@@ -170,10 +170,12 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let bed_tone=[0.075+p.iron_fraction*0.11+p.sulfur_fraction*0.075,
     0.045+p.water_fraction*0.075+p.silicate_fraction*0.025,
     0.028+p.volatile_fraction*0.075+p.water_fraction*0.025];
-   height+=(strata_step-0.5)*0.0018*strata_exposure+strata_riser*0.0014*strata_exposure;
+   let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36);
+   height+=(strata_step-0.5)*0.0018*strata_exposure+strata_scarp*0.0032;
    color=[0,1,2].map(|i|color[i]*(1.0-strata_band*strata_exposure*0.26)
     +bed_tone[i]*strata_band*strata_exposure*0.26);
-   rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02),0.0,1.0);
+   color=color.map(|value|value*(1.0-strata_scarp*0.12));
+   rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)+strata_scarp*0.14,0.0,1.0);
   }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }

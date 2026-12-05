@@ -142,7 +142,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,25);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,26);
 });
 
 
@@ -362,7 +362,7 @@ test('aged moons use distinct deterministic impact fields instead of sharing one
 test('geodesic profiles version the expanded generator and enable Earth life by default',()=>{
  const living=createGeologicalProfile(earth as never);
  const barren=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:false}} as never);
- assert.equal(living.algorithmVersion,25);
+ assert.equal(living.algorithmVersion,26);
  assert.equal(living.lifeEnabled,true);
  assert.equal(barren.lifeEnabled,false);
 });
@@ -430,8 +430,8 @@ test('sedimentary strata reuse continuous world-space fields in Rust and TypeScr
   readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
   readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
  ]);
- for(const token of ['const sedimentActivity=','const strataPhase=macro*7+regional*.85','const strataExposure=sedimentActivity*(.12+smooth(.12,.52,varied.mask+p.erosion*.28)*.88)','const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36)'])assert.ok(ts.includes(token),token);
- for(const token of ['let sediment_activity=','let strata_phase=macro_n*7.0+regional*0.85','let strata_exposure=sediment_activity*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88)','let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36)'])assert.ok(rust.includes(token),token);
+ for(const token of ['const sedimentActivity=','const strataPhase=macro*7+regional*.85','const strataLens=smooth(.54,.76,regional)*(.35+.65*smooth(.22,.58,macro))','const strataExposure=sedimentActivity*(.08+strataLens*.92)*(.12+smooth(.12,.52,varied.mask+p.erosion*.28)*.88)'])assert.ok(ts.includes(token),token);
+ for(const token of ['let sediment_activity=','let strata_phase=macro_n*7.0+regional*0.85','let strata_lens=smooth(0.54,0.76,regional)*(0.35+0.65*smooth(0.22,0.58,macro_n))','let strata_exposure=sediment_activity*(0.08+strata_lens*0.92)*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88)'])assert.ok(rust.includes(token),token);
  assert.ok(profile.includes('algorithmVersion:26'));
 });
 

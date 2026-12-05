@@ -257,12 +257,19 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const bedTone:Vec3=[.075+p.ironFraction*.11+p.sulfurFraction*.075,
    .045+p.waterFraction*.075+p.silicateFraction*.025,
    .028+p.volatileFraction*.075+p.waterFraction*.025];
-  const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36);
-  height+=(strataStep-.5)*.0018*strataExposure+strataScarp*.0032;
-  color=[0,1,2].map(i=>color[i]*(1-strataBand*strataExposure*.26)
-   +bedTone[i]*strataBand*strataExposure*.26) as [number,number,number];
+  // Silicate/iron/sulfur-rich beds resist erosion; hydrated/volatile-rich beds weather faster.
+  // The smooth alternating layer term represents compacted versus weaker sediment packages.
+  const strataHardness=clamp(.28+p.silicateFraction*.34+p.ironFraction*.22
+   +p.sulfurFraction*.16-p.waterFraction*.18-p.volatileFraction*.14);
+  const layerHardness=clamp(strataHardness+(strataStep-.5)*.32);
+  const resistanceScale=.55+layerHardness*.9;
+  const strataScarp=strataRiser*strataExposure*smooth(.18,.62,varied.mask+p.erosion*.36)*resistanceScale;
+  height+=(strataStep-.5)*.0018*strataExposure*resistanceScale+strataScarp*.0032;
+  const strataPigment=strataBand*strataExposure*(.22+(1-layerHardness)*.08);
+  color=[0,1,2].map(i=>color[i]*(1-strataPigment)+bedTone[i]*strataPigment) as [number,number,number];
   color=color.map(value=>value*(1-strataScarp*.12)) as [number,number,number];
-  rough=clamp(rough+strataExposure*(strataBand*.15-.02)+strataScarp*.14);
+  rough=clamp(rough+strataExposure*(strataBand*.15-.02)
+   +(1-layerHardness)*strataBand*strataExposure*.08+strataScarp*.14);
  }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;

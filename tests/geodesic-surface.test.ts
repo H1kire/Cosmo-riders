@@ -142,7 +142,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,24);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,25);
 });
 
 
@@ -163,7 +163,13 @@ test('sedimentary beds are broad, host-gated and mirrored by the Rust generator'
  }
  assert.ok(rust.includes('p.kind=="rocky"')&&typescript.includes("p.kind==='rocky'"));
  assert.ok(rust.includes('p.volcanic_activity<0.58')&&typescript.includes('p.volcanicActivity<.58'));
- assert.ok(profileSource.includes('algorithmVersion:24'));
+ assert.ok(rust.includes('let strata_hardness=clamp(0.28+p.silicate_fraction*0.34+p.iron_fraction*0.22'));
+ assert.ok(typescript.includes('const strataHardness=clamp(.28+p.silicateFraction*.34+p.ironFraction*.22'));
+ assert.ok(rust.includes('let resistance_scale=0.55+layer_hardness*0.9'));
+ assert.ok(typescript.includes('const resistanceScale=.55+layerHardness*.9'));
+ assert.ok(rust.includes('(1.0-layer_hardness)*strata_band*strata_exposure*0.08'));
+ assert.ok(typescript.includes('(1-layerHardness)*strataBand*strataExposure*.08'));
+ assert.ok(profileSource.includes('algorithmVersion:25'));
 });
 
 test('whole-body frustum culling includes diagonal rectangle corners without admitting distant outside spheres',()=>{

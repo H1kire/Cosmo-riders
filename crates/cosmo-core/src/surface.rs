@@ -170,12 +170,19 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let bed_tone=[0.075+p.iron_fraction*0.11+p.sulfur_fraction*0.075,
     0.045+p.water_fraction*0.075+p.silicate_fraction*0.025,
     0.028+p.volatile_fraction*0.075+p.water_fraction*0.025];
-   let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36);
-   height+=(strata_step-0.5)*0.0018*strata_exposure+strata_scarp*0.0032;
-   color=[0,1,2].map(|i|color[i]*(1.0-strata_band*strata_exposure*0.26)
-    +bed_tone[i]*strata_band*strata_exposure*0.26);
+   // Silicate/iron/sulfur-rich beds resist erosion; hydrated/volatile-rich beds weather faster.
+   // The smooth alternating layer term represents compacted versus weaker sediment packages.
+   let strata_hardness=clamp(0.28+p.silicate_fraction*0.34+p.iron_fraction*0.22
+    +p.sulfur_fraction*0.16-p.water_fraction*0.18-p.volatile_fraction*0.14,0.0,1.0);
+   let layer_hardness=clamp(strata_hardness+(strata_step-0.5)*0.32,0.0,1.0);
+   let resistance_scale=0.55+layer_hardness*0.9;
+   let strata_scarp=strata_riser*strata_exposure*smooth(0.18,0.62,terrain_mask+p.erosion*0.36)*resistance_scale;
+   height+=(strata_step-0.5)*0.0018*strata_exposure*resistance_scale+strata_scarp*0.0032;
+   let strata_pigment=strata_band*strata_exposure*(0.22+(1.0-layer_hardness)*0.08);
+   color=[0,1,2].map(|i|color[i]*(1.0-strata_pigment)+bed_tone[i]*strata_pigment);
    color=color.map(|value|value*(1.0-strata_scarp*0.12));
-   rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)+strata_scarp*0.14,0.0,1.0);
+   rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)
+    +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_scarp*0.14,0.0,1.0);
   }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }

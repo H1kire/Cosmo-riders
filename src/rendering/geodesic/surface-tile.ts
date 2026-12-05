@@ -428,6 +428,22 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=[color[0]+arid*.13,color[1]+arid*.075,color[2]+arid*.025];
   if(ocean>.55){material=3;rough=.16;}else if(vegetation>.42){material=17;rough=.82;}else{material=arid>.62?6:2;}
  }
+ // One body-space mineral-vein field stays continuous across all geodesic faces and LODs.
+ const veinField=fbm([d[0]*33,d[1]*33,d[2]*33],seed+1987,4);
+ const veinContour=1-Math.abs(veinField-.5)*2;
+ const veinNetwork=smooth(.78,.96,veinContour);
+ const mineralExposure=.35+boundary*.65;
+ const ironVein=veinNetwork*clamp((p.ironFraction-.16)*2.2)*(.3+generatorParams.crustalComplexity*.7)*mineralExposure;
+ const sulfurVein=veinNetwork*clamp((p.sulfurFraction-.06)*3)*(.3+volcanic*.45+generatorParams.cryovolcanicActivity*.25)*mineralExposure;
+ color=[
+  clamp(color[0]+ironVein*.105+sulfurVein*.16),
+  clamp(color[1]+ironVein*.045+sulfurVein*.105),
+  clamp(color[2]+ironVein*.012-sulfurVein*.035)
+ ];
+ height+=ironVein*.004+sulfurVein*.003;
+ rough=clamp(rough+ironVein*.18+sulfurVein*.12);
+ if(sulfurVein>ironVein&&sulfurVein>.28&&(material===1||material===5||material===11))material=11;
+ else if(ironVein>.28&&(material===1||material===14))material=14;
  color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};
 }

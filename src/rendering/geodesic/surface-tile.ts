@@ -191,18 +191,24 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   rough=.12+continental*.76;material=continental>.5?2:3;
  }else if(p.kind==='icy'||p.kind==='ice-giant'){
   const fracture=1-Math.abs(fbm([d[0]*24,d[1]*24,d[2]*24],seed+151,4)-.5)*2;
+  // One world-space contour network remains continuous across every geodesic face.
+  const crackNoise=fbm([d[0]*52,d[1]*52,d[2]*52],seed+157,3);
+  const crackContour=1-Math.abs(crackNoise-.5)*2;
+  const crackNetwork=smooth(.72,.94,crackContour)*clamp(p.iceFraction)*(.25+generatorParams.crustalComplexity*.75);
   const craterField=fbm([d[0]*7.5,d[1]*7.5,d[2]*7.5],seed+163,5);
   const craterBasin=1-smooth(.28,.62,craterField),craterRim=smooth(.48,.72,craterField)*(1-smooth(.76,.94,craterField));
   const ridge=1-Math.abs(fbm([d[0]*38,d[1]*38,d[2]*38],seed+173,4)*2-1);
   const cryovolcanic=fbm([d[0]*16,d[1]*16,d[2]*16],seed+181,4)*(p.volcanicActivity+generatorParams.cryovolcanicActivity*.2);
   const ice=clamp(p.iceFraction),rock=clamp(p.silicateFraction*.72+p.ironFraction*.55);
   height=(macro-.5)*(.045+rock*.05)+fracture*generatorParams.crustalComplexity*.045+ridge*generatorParams.crustalComplexity*.035
-   -craterBasin*generatorParams.impactRetention*.055+craterRim*generatorParams.impactRetention*.018+cryovolcanic*.04;
+   -craterBasin*generatorParams.impactRetention*.055+craterRim*generatorParams.impactRetention*.018+cryovolcanic*.04-crackNetwork*.009;
   const iceTone=.24+ice*.48+detail*.1;
   color=[iceTone*(.78+rock*.22),iceTone*(.9-rock*.18),iceTone*(1.02-rock*.3)];
   color=color.map((value,index)=>value*(1-rock*.38)+(index===0?.075:index===1?.085:.095)*rock) as [number,number,number];
   const fractureShade=clamp(fracture*generatorParams.crustalComplexity*.42);
   color=color.map(value=>value*(1-fractureShade*.3)+.035*fractureShade) as [number,number,number];
+  color=color.map(value=>value*(1-crackNetwork*.58)+.035*crackNetwork) as [number,number,number];
+  rough=clamp(rough+crackNetwork*.18);
   color=color.map((value,index)=>value+((index===0?.72:index===1?.82:.94)-value)*clamp(cryovolcanic*.16)) as [number,number,number];
   rough=clamp(.24+(1-ice)*.58+generatorParams.impactRetention*.08+generatorParams.windActivity*.04);material=4;
  }else if(p.kind==='volcanic'){

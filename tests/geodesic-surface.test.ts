@@ -138,7 +138,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,16);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,17);
 });
 
 
@@ -332,7 +332,7 @@ test('aged moons use distinct deterministic impact fields instead of sharing one
 test('geodesic profiles version the expanded generator and enable Earth life by default',()=>{
  const living=createGeologicalProfile(earth as never);
  const barren=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:false}} as never);
- assert.equal(living.algorithmVersion,16);
+ assert.equal(living.algorithmVersion,17);
  assert.equal(living.lifeEnabled,true);
  assert.equal(barren.lifeEnabled,false);
 });
@@ -356,13 +356,27 @@ test('Pan-level shared material detail is applied to all non-Moon bodies without
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(profile.includes('algorithmVersion:16'));
+ assert.ok(profile.includes('algorithmVersion:17'));
  assert.ok(ts.includes('function materialRelief(')&&rust.includes('fn material_relief('));
  for(const token of ['case 11:','case 13:','case 14:','case 15:','case 16:','case 18:','case 19:'])assert.ok(ts.includes(token),token);
  for(const token of ['11=>','13=>','14=>','15=>','16=>','18=>','19=>'])assert.ok(rust.includes(token),token);
   for(const token of ['palette<.2','palette<.4','palette<.6','palette<.8','saturation=1.16+palette*.2'])assert.ok(ts.includes(token),token);
   for(const token of ['palette<0.2','palette<0.4','palette<0.6','palette<0.8','saturation=1.16+(palette*0.2)'])assert.ok(rust.includes(token),token);
  assert.ok(rust.includes('Pan\'s broad equatorial ice-and-dust ridge'));
+});
+
+
+
+test('icy surfaces generate a continuous spherical crack network in Rust and TypeScript',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [ts,rust,profile]=await Promise.all([
+  readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8'),
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
+ ]);
+ for(const token of ['seed+157,3','smooth(.72,.94,crackContour)','crackNetwork*.009','crackNetwork*.58'])assert.ok(ts.includes(token),token);
+ for(const token of ['seed.wrapping_add(157),3','smooth(0.72,0.94,crack_contour)','crack_network*0.009','crack_network*0.58'])assert.ok(rust.includes(token),token);
+ assert.ok(profile.includes('algorithmVersion:17'));
 });
 
 test('active surface renderer uses exactly twenty canonical faces per body',async()=>{

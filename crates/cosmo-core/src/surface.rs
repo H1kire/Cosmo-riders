@@ -87,13 +87,17 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   color=[0,1,2].map(|i|ocean[i]+(land[i]-ocean[i])*continental);rough=0.12+continental*0.76;material=if continental>0.5{2}else{3};
  }else if p.kind=="icy"||p.kind=="ice-giant"{
   let fracture=1.0-(fbm(d.scale(24.0),seed.wrapping_add(151),4)-0.5).abs()*2.0;
+  // Narrow contour bands form one continuous spherical network, shared by every geodesic face.
+  let crack_noise=fbm(d.scale(52.0),seed.wrapping_add(157),3);
+  let crack_contour=1.0-(crack_noise-0.5).abs()*2.0;
+  let crack_network=smooth(0.72,0.94,crack_contour)*clamp(p.ice_fraction,0.0,1.0)*(0.25+crustal_complexity*0.75);
   let crater_field=fbm(d.scale(7.5),seed.wrapping_add(163),5);
   let crater_basin=1.0-smooth(0.28,0.62,crater_field);let crater_rim=smooth(0.48,0.72,crater_field)*(1.0-smooth(0.76,0.94,crater_field));
   let ridge=1.0-(fbm(d.scale(38.0),seed.wrapping_add(173),4)*2.0-1.0).abs();
   let cryovolcanic=fbm(d.scale(16.0),seed.wrapping_add(181),4)*(p.volcanic_activity+cryovolcanic_activity*0.2);
   let ice=clamp(p.ice_fraction,0.0,1.0);let rock=clamp(p.silicate_fraction*0.72+p.iron_fraction*0.55,0.0,1.0);
   height=(macro_n-0.5)*(0.045+rock*0.05)+fracture*crustal_complexity*0.045+ridge*crustal_complexity*0.035
-   -crater_basin*impact_retention*0.055+crater_rim*impact_retention*0.018+cryovolcanic*0.04;
+   -crater_basin*impact_retention*0.055+crater_rim*impact_retention*0.018+cryovolcanic*0.04-crack_network*0.009;
   let ice_tone=0.24+ice*0.48+detail*0.1;
   color=[ice_tone*(0.78+rock*0.22),ice_tone*(0.9-rock*0.18),ice_tone*(1.02-rock*0.3)];
   color=color.map(|value|value*(1.0-rock*0.38)+0.085*rock);
@@ -101,6 +105,8 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   color[2]=color[2]+(0.095-0.085)*rock;
   let fracture_shade=clamp(fracture*crustal_complexity*0.42,0.0,1.0);
   color=color.map(|value|value*(1.0-fracture_shade*0.3)+0.035*fracture_shade);
+  color=color.map(|value|value*(1.0-crack_network*0.58)+0.035*crack_network);
+  rough=clamp(rough+crack_network*0.18,0.0,1.0);
   let cryo_blend=clamp(cryovolcanic*0.16,0.0,1.0);
   color=[color[0]+(0.72-color[0])*cryo_blend,color[1]+(0.82-color[1])*cryo_blend,color[2]+(0.94-color[2])*cryo_blend];
   rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04,0.0,1.0);material=4;

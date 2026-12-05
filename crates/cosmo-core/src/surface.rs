@@ -196,7 +196,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    color=[0,1,2].map(|i|color[i]*(1.0-weathering_blend)+weathered_tone[i]*weathering_blend);
    color=color.map(|value|value*(1.0-strata_scarp*0.12*strata_strength));
    rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)
-    +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_erosion*strata_exposure*0.035+strata_scarp*0.14*strata_strength,0.0,1.0);
+    +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_erosion*strata_exposure*0.035+strata_scarp*0.14*strata_strength+weathering_blend*0.12,0.0,1.0);
   }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }

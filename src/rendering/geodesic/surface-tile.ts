@@ -283,7 +283,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=[0,1,2].map(i=>color[i]*(1-weatheringBlend)+weatheredTone[i]*weatheringBlend) as [number,number,number];
   color=color.map(value=>value*(1-strataScarp*.12*strataStrength)) as [number,number,number];
   rough=clamp(rough+strataExposure*(strataBand*.15-.02)
-   +(1-layerHardness)*strataBand*strataExposure*.08+strataErosion*strataExposure*.035+strataScarp*.14*strataStrength);
+   +(1-layerHardness)*strataBand*strataExposure*.08+strataErosion*strataExposure*.035+strataScarp*.14*strataStrength+weatheringBlend*.12);
  }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;

@@ -55,7 +55,7 @@ fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,mi
   20=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004, // fractured cooled basalt crust
   21=>(detail-0.5)*0.003+(micro-0.5)*0.001, // hydrothermal quartz silica
   22=>(province-0.5)*0.012+(detail-0.5)*0.006, // hydrothermal iron oxide
-  23=>(detail-0.5)*0.014+(micro-0.5)*0.005, // hydrothermal sulfide crust
+  23=>(detail-0.5)*0.011+(micro-0.5)*0.002, // hydrothermal sulfide fracture relief
   _=>0.0
  }
 }

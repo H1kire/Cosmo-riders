@@ -129,6 +129,11 @@ fn evaporite_retention_factor(wet_exposure:f64,wind_activity:f64,ice_fraction:f6
  clamp(1.0-wet_dissolution*0.48-aeolian_abrasion*0.58,0.18,1.0)
 }
 
+// Bounded secondary precipitation from transported weathering products.
+fn secondary_precipitation_factor(weathering:f64,environmental_window:f64,source:f64,lens:f64,transport:f64)->f64{
+ clamp(weathering*environmental_window*source*lens*(0.35+0.65*transport),0.0,1.0)
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -587,6 +592,35 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   },
   _=>{}
  }
+ // Weathering products can migrate and reprecipitate as thin secondary mineral coatings.
+ // These are bounded visual proxies; no unmodelled dissolved-ion chemistry is assumed.
+ let secondary_host=material==1||material==2||material==4||material==6||material==14||material==24;
+ let carbonate_reprecipitation=secondary_precipitation_factor(mineral_weathering,evaporative_stress,carbonate_source_proxy,carbonate_lens,wind_activity);
+ if secondary_host&&material!=25&&material!=26&&carbonate_reprecipitation>0.0018{
+  let blend=clamp(carbonate_reprecipitation*7.0,0.0,0.16);
+  color=[color[0]+(0.78-color[0])*blend,color[1]+(0.74-color[1])*blend,color[2]+(0.62-color[2])*blend];
+  height+=carbonate_reprecipitation*0.0020;
+  rough=clamp(rough+carbonate_reprecipitation*0.06,0.0,1.0);
+  material=24;
+ }
+ let iron_source_proxy=clamp(p.iron_fraction*1.4,0.0,1.0);
+ let iron_lens=smooth(0.38,0.68,regional)*(0.45+0.55*smooth(0.28,0.62,macro_n));
+ let iron_staining=secondary_precipitation_factor(mineral_weathering,atmospheric_weathering,iron_source_proxy,iron_lens,wind_activity);
+ if secondary_host&&material!=25&&material!=26&&iron_staining>0.004{
+  let blend=clamp(iron_staining*7.0,0.0,0.18);
+  color=[color[0]+(0.58-color[0])*blend,color[1]+(0.28-color[1])*blend,color[2]+(0.12-color[2])*blend];
+  height+=iron_staining*0.0008;
+  rough=clamp(rough+iron_staining*0.035,0.0,1.0);
+  if iron_staining>0.018&&material!=24{material=22;}
+ }
+ let sulfate_reprecipitation=secondary_precipitation_factor(mineral_weathering,evaporative_stress,sulfate_source_proxy,evaporite_lens,wind_activity);
+ if secondary_host&&material!=25&&material!=26&&sulfate_reprecipitation>0.0022{
+  let blend=clamp(sulfate_reprecipitation*8.0,0.0,0.22);
+  color=[color[0]+(0.84-color[0])*blend,color[1]+(0.80-color[1])*blend,color[2]+(0.69-color[2])*blend];
+  height+=sulfate_reprecipitation*0.0018;
+  rough=clamp(rough+sulfate_reprecipitation*0.08,0.0,1.0);
+  material=25;
+ }
  if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
   // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
   // receive shallow relief; the normal channel is derived from this same height field.
@@ -990,6 +1024,16 @@ mod tests {
    for channel in 0..3{assert!((a.albedo[channel]-b.albedo[channel]).abs()<1e-12);}
    assert!((a.height_m-b.height_m).abs()<1e-7);assert!((a.roughness-b.roughness).abs()<1e-12);assert_eq!(a.material_id,b.material_id);
   }
+ }
+
+ #[test]
+ fn secondary_precipitation_is_bounded_and_increases_with_available_products(){
+  let dry=secondary_precipitation_factor(0.8,0.0,0.7,0.6,0.5);
+  let wet=secondary_precipitation_factor(0.8,0.7,0.7,0.6,0.5);
+  let richer=secondary_precipitation_factor(0.8,0.7,0.9,0.6,0.5);
+  assert_eq!(dry,0.0);
+  assert!(wet>dry&&richer>wet);
+  assert!((0.0..=1.0).contains(&richer));
  }
 
 }

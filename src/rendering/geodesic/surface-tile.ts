@@ -247,6 +247,11 @@ function evaporiteRetentionFactor(wetExposure:number,windActivity:number,iceFrac
  return clamp(1-wetDissolution*.48-aeolianAbrasion*.58,.18,1);
 }
 
+// Bounded secondary precipitation from transported weathering products.
+function secondaryPrecipitationFactor(weathering:number,environmentalWindow:number,source:number,lens:number,transport:number):number{
+ return clamp(weathering*environmentalWindow*source*lens*(.35+.65*transport));
+}
+
 function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
@@ -676,6 +681,34 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=[color[0]+(.48-color[0])*blend,color[1]+(.36-color[1])*blend,color[2]+(.19-color[2])*blend];
   height-=mineralWeathering*.00038;
   rough=clamp(rough+mineralWeathering*.07);
+ }
+ // Weathering products can migrate and reprecipitate as thin secondary mineral coatings.
+ // These are bounded visual proxies; no unmodelled dissolved-ion chemistry is assumed.
+ const secondaryHost=material===1||material===2||material===4||material===6||material===14||material===24;
+ const carbonateReprecipitation=secondaryPrecipitationFactor(mineralWeathering,evaporativeStress,carbonateSourceProxy,carbonateLens,generatorParams.windActivity);
+ if(secondaryHost&&material!==25&&material!==26&&carbonateReprecipitation>.0018){
+  const blend=clamp(carbonateReprecipitation*7,0,.16);
+  color=[color[0]+(.78-color[0])*blend,color[1]+(.74-color[1])*blend,color[2]+(.62-color[2])*blend];
+  height+=carbonateReprecipitation*.002;
+  rough=clamp(rough+carbonateReprecipitation*.06);
+  material=24;
+ }
+ const ironSourceProxy=clamp(p.ironFraction*1.4),ironLens=smooth(.38,.68,regional)*(.45+.55*smooth(.28,.62,macro));
+ const ironStaining=secondaryPrecipitationFactor(mineralWeathering,atmosphericWeathering,ironSourceProxy,ironLens,generatorParams.windActivity);
+ if(secondaryHost&&material!==25&&material!==26&&ironStaining>.004){
+  const blend=clamp(ironStaining*7,0,.18);
+  color=[color[0]+(.58-color[0])*blend,color[1]+(.28-color[1])*blend,color[2]+(.12-color[2])*blend];
+  height+=ironStaining*.0008;
+  rough=clamp(rough+ironStaining*.035);
+  if(ironStaining>.018&&material!==24)material=22;
+ }
+ const sulfateReprecipitation=secondaryPrecipitationFactor(mineralWeathering,evaporativeStress,sulfateSourceProxy,evaporiteLens,generatorParams.windActivity);
+ if(secondaryHost&&material!==25&&material!==26&&sulfateReprecipitation>.0022){
+  const blend=clamp(sulfateReprecipitation*8,0,.22);
+  color=[color[0]+(.84-color[0])*blend,color[1]+(.80-color[1])*blend,color[2]+(.69-color[2])*blend];
+  height+=sulfateReprecipitation*.0018;
+  rough=clamp(rough+sulfateReprecipitation*.08);
+  material=25;
  }
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
   // Material relief shares the height field used to derive normals, preserving page/LOD seams.

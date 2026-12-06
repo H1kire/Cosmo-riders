@@ -53,6 +53,9 @@ fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,mi
   18=>(volcanic-0.5)*0.016+(micro-0.5)*0.003, // molten flow ridges
   19=>(volcanic-0.5)*0.004+(micro-0.5)*0.002, // smooth glassy obsidian
   20=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004, // fractured cooled basalt crust
+  21=>(detail-0.5)*0.003+(micro-0.5)*0.001, // hydrothermal quartz silica
+  22=>(province-0.5)*0.012+(detail-0.5)*0.006, // hydrothermal iron oxide
+  23=>(detail-0.5)*0.014+(micro-0.5)*0.005, // hydrothermal sulfide crust
   _=>0.0
  }
 }
@@ -70,6 +73,9 @@ fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f
   18=>(0.28,(volcanic-0.5)*0.10), // molten lava
   19=>(0.12,(detail-0.5)*0.025), // glassy obsidian
   20=>(0.80,(detail-0.5)*0.14+(volcanic-0.5)*0.04), // fractured cooled basalt
+  21=>(0.18,(detail-0.5)*0.035), // silica-rich quartz veins
+  22=>(0.72,(detail-0.5)*0.09), // iron oxide crust
+  23=>(0.88,(detail-0.5)*0.08), // sulfide mineral crust
   _=>return base
  };
  clamp(base*0.35+target*0.65+variation,0.0,1.0)
@@ -84,6 +90,9 @@ fn material_directional_relief(d:Vec3,seed:u32,material:u8)->f64{
   18=>(11.0,0.007,1), // lava-flow bands
   19=>(0.0,0.0,0), // smooth obsidian surface
   20=>(16.0,0.006,3), // aligned basalt ridges
+  21=>(0.0,0.0,0), // compact quartz veins
+  22=>(12.0,0.003,2), // iron alteration bands
+  23=>(19.0,0.004,3), // sulfide fracture bands
   _=>return 0.0
  };
  let axis_seed=seed.wrapping_add(material as u32*37);
@@ -468,6 +477,10 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  // Water-rock alteration forms broad halos around active mineralized fractures.
  let alteration_activity=clamp(p.water_fraction*(0.25+p.tectonic_activity*0.55+p.volcanic_activity*0.2)*(1.0-p.ice_fraction*0.85),0.0,1.0);
  let alteration_halo=smooth(0.42,0.78,vein_contour)*alteration_activity;
+ let hydrothermal_activity=clamp(alteration_activity*(0.35+p.tectonic_activity*0.35+p.volcanic_activity*0.3),0.0,1.0);
+ let quartz_deposit=vein_network*hydrothermal_activity*clamp((p.silicate_fraction-0.28)*2.2,0.0,1.0)*clamp((p.water_fraction-0.08)*2.4,0.0,1.0);
+ let iron_hydrothermal=vein_network*hydrothermal_activity*clamp((p.iron_fraction-0.18)*2.4,0.0,1.0)*clamp((0.72-p.sulfur_fraction)*1.8,0.0,1.0);
+ let sulfide_hydrothermal=vein_network*hydrothermal_activity*clamp((p.sulfur_fraction-0.035)*4.2,0.0,1.0)*clamp((p.iron_fraction-0.08)*1.8,0.0,1.0);
  color=[
   clamp(color[0]+iron_vein*0.105+sulfur_vein*0.16,0.0,1.0),
   clamp(color[1]+iron_vein*0.045+sulfur_vein*0.105,0.0,1.0),
@@ -476,10 +489,11 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let alteration_blend=alteration_halo*0.14;
  color=[color[0]+(0.62-color[0])*alteration_blend,color[1]+(0.43-color[1])*alteration_blend,color[2]+(0.22-color[2])*alteration_blend];
  height-=alteration_halo*alteration_activity*0.0015;
- height+=iron_vein*0.004+sulfur_vein*0.003;
+ height+=iron_vein*0.004+sulfur_vein*0.003+quartz_deposit*0.002+iron_hydrothermal*0.003+sulfide_hydrothermal*0.003;
  rough=clamp(rough+iron_vein*0.18+sulfur_vein*0.12+alteration_halo*0.035,0.0,1.0);
- if sulfur_vein>iron_vein && sulfur_vein>0.28 && (material==1||material==5||material==11){material=11;}
- else if iron_vein>0.28 && (material==1||material==14){material=14;}
+ if sulfide_hydrothermal>0.24 && (material==1||material==5||material==11){material=23;color=[color[0]+sulfide_hydrothermal*0.13,color[1]+sulfide_hydrothermal*0.105,color[2]+sulfide_hydrothermal*0.035];}
+ else if quartz_deposit>0.26 && (material==1||material==14){material=21;color=[color[0]+quartz_deposit*0.17,color[1]+quartz_deposit*0.18,color[2]+quartz_deposit*0.19];}
+ else if iron_hydrothermal>0.24 && (material==1||material==14){material=22;color=[color[0]+iron_hydrothermal*0.16,color[1]+iron_hydrothermal*0.075,color[2]+iron_hydrothermal*0.025];}
  if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
   // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
   // receive shallow relief; the normal channel is derived from this same height field.

@@ -157,7 +157,7 @@ function materialRelief(material:number,province:number,detail:number,frost:numb
   case 16:return(detail-.5)*.014+(micro-.5)*.005; // granular impact regolith
   case 17:return(province-.5)*.006+(micro-.5)*.003; // dense vegetation mat
   case 18:return(volcanic-.5)*.016+(micro-.5)*.003; // molten flow ridges
-  case 19:return(volcanic-.5)*.012+(micro-.5)*.006; // cooled basalt blocks
+  case 19:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004; // fractured cooled basalt crust
   default:return 0;
  }
 }
@@ -174,7 +174,7 @@ function materialRoughness(material:number,base:number,detail:number,frost:numbe
   case 16:target=.94;variation=(detail-.5)*.08;break; // impact-broken regolith
   case 17:target=.82;variation=(detail-.5)*.1;break; // vegetation cover
   case 18:target=.28;variation=(volcanic-.5)*.1;break; // molten lava
-  case 19:target=.76;variation=(detail-.5)*.08;break; // cooled basalt
+  case 19:target=.80;variation=(detail-.5)*.14+(volcanic-.5)*.04;break; // fractured cooled basalt
   default:return base;
  }
  return clamp(base*.35+target*.65+variation);

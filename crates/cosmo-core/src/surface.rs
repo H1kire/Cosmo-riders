@@ -705,6 +705,20 @@ mod tests {
   assert!(signatures.iter().any(|value|*value<0.30)&&signatures.iter().any(|value|*value>0.8));
  }
  #[test]
+ fn directional_material_relief_is_seeded_continuous_and_material_specific(){
+  let direction=normalize(Vec3::new(0.31,0.72,-0.44));
+  let materials=[12,13,15,18,19];
+  let values=materials.map(|material|material_directional_relief(direction,1234,material));
+  assert!(values.iter().all(|value|value.is_finite()));
+  assert!(values.iter().any(|value|value.abs()>1e-5));
+  for (index,material) in materials.iter().enumerate(){
+   assert_eq!(values[index],material_directional_relief(direction,1234,*material));
+  }
+  assert_eq!(material_directional_relief(direction,1234,1),0.0);
+  assert_ne!(material_directional_relief(direction,1234,13),material_directional_relief(direction,1235,13));
+ }
+
+ #[test]
  fn generated_channels_have_expected_sizes_and_are_deterministic(){
   let p=earth();let a=generate_tile(0,"",8,2,&p).unwrap();let b=generate_tile(0,"",8,2,&p).unwrap();let count=12*12;
   assert_eq!(a.albedo.len(),count*4);assert_eq!(a.normal.len(),count*3);assert_eq!(a.height.len(),count);assert_eq!(a.roughness.len(),count);assert_eq!(a.material.len(),count);

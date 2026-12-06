@@ -57,6 +57,8 @@ fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,mi
   22=>(province-0.5)*0.012+(detail-0.5)*0.006, // hydrothermal iron oxide
   23=>(detail-0.5)*0.011+(micro-0.5)*0.002, // hydrothermal sulfide fracture relief
   24=>(province-0.5)*0.007+(detail-0.5)*0.004+(micro-0.5)*0.0015, // layered carbonate beds
+  25=>(province-0.5)*0.004+(detail-0.5)*0.003+(micro-0.5)*0.001, // sulfate crust plates
+  26=>(province-0.5)*0.002+(detail-0.5)*0.002+(micro-0.5)*0.001, // salt-pan crust polygons
   _=>0.0
  }
 }
@@ -78,6 +80,8 @@ fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f
   22=>(0.72,(detail-0.5)*0.09), // iron oxide crust
   23=>(0.88,(detail-0.5)*0.08), // sulfide mineral crust
   24=>(0.62,(detail-0.5)*0.07), // weathered carbonate limestone
+  25=>(0.78,(detail-0.5)*0.06), // granular sulfate evaporite
+  26=>(0.42,(detail-0.5)*0.055), // compact mixed salt crust
   _=>return base
  };
  clamp(base*0.35+target*0.65+variation,0.0,1.0)
@@ -96,6 +100,8 @@ fn material_directional_relief(d:Vec3,seed:u32,material:u8)->f64{
   22=>(12.0,0.003,2), // iron alteration bands
   23=>(19.0,0.004,3), // sulfide fracture bands
   24=>(14.0,0.003,2), // carbonate bedding and solution grooves
+  25=>(11.0,0.0025,2), // sulfate crust plates and shrinkage cracks
+  26=>(17.0,0.0018,3), // compact salt-pan polygons
   _=>return 0.0
  };
  let axis_seed=seed.wrapping_add(material as u32*37);
@@ -511,6 +517,27 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   height+=carbonate_deposit*0.0028-carbonate_deposit*p.erosion*0.00045;
   rough=clamp(rough+carbonate_deposit*0.12,0.0,1.0);
  }
+ // Evaporites require surface liquid water followed by net evaporation; species are proxies,
+ // because the current body catalogue does not expose measured sulfate, sodium or chloride abundances.
+ let evaporative_stress=smooth(270.0,330.0,p.temperature_k)*(1.0-smooth(1.0e6,1.0e7,p.pressure_pa));
+ let evaporation_potential=clamp(liquid_water_availability*evaporative_stress*(0.35+0.65*p.erosion),0.0,1.0);
+ let evaporite_lens=smooth(0.43,0.73,regional)*(0.4+0.6*smooth(0.22,0.58,macro_n));
+ let sulfate_source_proxy=clamp(p.sulfur_fraction*4.0+p.volatile_fraction*1.8,0.0,1.0);
+ let mixed_salt_source_proxy=clamp(p.volatile_fraction*2.2+p.silicate_fraction*0.45,0.0,1.0);
+ let sulfate_deposit=evaporation_potential*sulfate_source_proxy*evaporite_lens;
+ let mixed_salt_deposit=evaporation_potential*mixed_salt_source_proxy*evaporite_lens;
+ let evaporite_host=material==1||material==2||material==4||material==6||material==14||material==24;
+ if evaporite_host&&sulfate_deposit>0.0025{
+  material=25;
+  color=[color[0]+(0.82-color[0])*sulfate_deposit*0.65,color[1]+(0.78-color[1])*sulfate_deposit*0.65,color[2]+(0.66-color[2])*sulfate_deposit*0.65];
+  height+=sulfate_deposit*0.0022-sulfate_deposit*p.erosion*0.00025;
+  rough=clamp(rough+sulfate_deposit*0.16,0.0,1.0);
+ }else if evaporite_host&&mixed_salt_deposit>0.006{
+  material=26;
+  color=[color[0]+(0.84-color[0])*mixed_salt_deposit*0.58,color[1]+(0.88-color[1])*mixed_salt_deposit*0.58,color[2]+(0.94-color[2])*mixed_salt_deposit*0.58];
+  height+=mixed_salt_deposit*0.0015-mixed_salt_deposit*p.erosion*0.00018;
+  rough=clamp(rough-mixed_salt_deposit*0.08,0.0,1.0);
+ }
  if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
   // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
   // receive shallow relief; the normal channel is derived from this same height field.
@@ -585,6 +612,8 @@ fn enrich_palette(mut c:[f64;3], d:Vec3, p:&SurfaceProfile, material:u8)->[f64;3
   22 => { c[0]+=0.085+detail*0.035; c[1]+=0.035+detail*0.018; c[2]-=0.018; } // iron oxide
   23 => { c[0]+=0.035+detail*0.02; c[1]+=0.045+detail*0.02; c[2]+=0.055+regional*0.025; } // sulfide mineral
   24 => { c[0]+=0.095+detail*0.025; c[1]+=0.075+detail*0.02; c[2]+=0.035+regional*0.018; } // carbonate limestone
+  25 => { c[0]+=0.105+detail*0.02; c[1]+=0.095+regional*0.018; c[2]+=0.065+detail*0.012; } // sulfate evaporite
+  26 => { c[0]+=0.12+detail*0.018; c[1]+=0.13+regional*0.02; c[2]+=0.15+detail*0.025; } // mixed salt crust
   _ => {}
  }
  c.map(|v|clamp(v,0.0,1.0))
@@ -794,7 +823,7 @@ mod tests {
   let a=generate_tile(4,"",32,2,&volcanic).unwrap();
   let b=generate_tile(4,"",32,2,&volcanic).unwrap();
   assert_eq!(a.albedo,b.albedo);assert_eq!(a.material,b.material);assert_eq!(a.height,b.height);
-  assert!(a.material.iter().all(|id|*id<=24));
+  assert!(a.material.iter().all(|id|*id<=26));
   assert!(a.albedo.iter().all(|channel|*channel<=255));
   assert!(a.roughness.iter().all(|value|*value<=255));
  }
@@ -848,7 +877,7 @@ mod tests {
    assert!(sample.albedo.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0),"{id} albedo");
    assert!(sample.height_m.is_finite(),"{id} height");
    assert!(sample.roughness.is_finite()&&sample.roughness>=0.0&&sample.roughness<=1.0,"{id} roughness");
-   assert!(sample.material_id<=24,"{id} material id");
+   assert!(sample.material_id<=26,"{id} material id");
    let tile=generate_tile(0,"",8,1,&profile).unwrap_or_else(|error|panic!("{id} tile: {error}"));
    assert_eq!(tile.height.len(),100,"{id} height page size");
    assert!(tile.height.iter().all(|value|value.is_finite()),"{id} tile height");

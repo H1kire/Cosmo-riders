@@ -353,6 +353,8 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
    if (materialId == 22) { roughness = max(roughness, 0.68); } // hydrothermal iron oxide
    if (materialId == 23) { roughness = max(roughness, 0.82); } // hydrothermal sulfide
   if (materialId == 24) { roughness = max(roughness, 0.58); } // weathered carbonate
+  if (materialId == 25) { roughness = max(roughness, 0.72); } // sulfate evaporite
+  if (materialId == 26) { roughness = min(roughness, 0.46); } // compact salt crust
   var metallic = 0.0;
   if (materialId == 2) { metallic = 0.12; }
   if (materialId == 14) { metallic = 0.42; }
@@ -380,6 +382,8 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
    if (materialId == 22) { materialColor *= vec3<f32>(1.12, 0.92, 0.72); }
    if (materialId == 23) { materialColor *= vec3<f32>(1.12, 1.02, 0.82); }
   if (materialId == 24) { materialColor *= vec3<f32>(1.08, 1.05, 0.94); }
+  if (materialId == 25) { materialColor *= vec3<f32>(1.08, 1.04, 0.94); }
+  if (materialId == 26) { materialColor *= vec3<f32>(1.08, 1.10, 1.16); }
   let diffuse = diffuseWeight * materialColor / PI;
   let direct = (diffuse + specular) * nDotL * shadowVisibility(input.worldPosition) * max(u.cameraPosition.w, 0.0);
 

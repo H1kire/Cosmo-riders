@@ -121,6 +121,8 @@ function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,mate
  else if(material===22){color[0]+=.085+detail*.035;color[1]+=.035+detail*.018;color[2]-=.018;} // iron oxide
  else if(material===23){color[0]+=.035+detail*.02;color[1]+=.045+detail*.02;color[2]+=.055+regional*.025;} // sulfide mineral
  else if(material===24){color[0]+=.095+detail*.025;color[1]+=.075+detail*.02;color[2]+=.035+regional*.018;} // carbonate limestone
+ else if(material===25){color[0]+=.105+detail*.02;color[1]+=.095+regional*.018;color[2]+=.065+detail*.012;} // sulfate evaporite
+ else if(material===26){color[0]+=.12+detail*.018;color[1]+=.13+regional*.02;color[2]+=.15+detail*.025;} // mixed salt crust
  return color.map(value=>clamp(value)) as [number,number,number];
 }
 function terrainVariation(d:Vec3,p:SurfaceProfile,seed:number,baseHeight:number):{height:number;rough:number;mask:number}{
@@ -168,6 +170,8 @@ function materialRelief(material:number,province:number,detail:number,frost:numb
   case 22:return(province-.5)*.012+(detail-.5)*.006; // hydrothermal iron oxide
   case 23:return(detail-.5)*.011+(micro-.5)*.002; // hydrothermal sulfide fracture relief
   case 24:return(province-.5)*.007+(detail-.5)*.004+(micro-.5)*.0015; // layered carbonate beds
+  case 25:return(province-.5)*.004+(detail-.5)*.003+(micro-.5)*.001; // sulfate crust plates
+  case 26:return(province-.5)*.002+(detail-.5)*.002+(micro-.5)*.001; // salt-pan crust polygons
   default:return 0;
  }
 }
@@ -190,6 +194,8 @@ function materialRoughness(material:number,base:number,detail:number,frost:numbe
   case 22:target=.72;variation=(detail-.5)*.09;break; // iron oxide crust
   case 23:target=.88;variation=(detail-.5)*.08;break; // sulfide mineral crust
   case 24:target=.62;variation=(detail-.5)*.07;break; // weathered carbonate limestone
+  case 25:target=.78;variation=(detail-.5)*.06;break; // granular sulfate evaporite
+  case 26:target=.42;variation=(detail-.5)*.055;break; // compact mixed salt crust
   default:return base;
  }
  return clamp(base*.35+target*.65+variation);
@@ -209,6 +215,8 @@ function materialDirectionalRelief(d:Vec3,seed:number,material:number):number{
   case 22:frequency=12;amplitude=.003;mode=2;break; // iron alteration bands
   case 23:frequency=19;amplitude=.004;mode=3;break; // sulfide fracture bands
   case 24:frequency=14;amplitude=.003;mode=2;break; // carbonate bedding and solution grooves
+  case 25:frequency=11;amplitude=.0025;mode=2;break; // sulfate crust plates and shrinkage cracks
+  case 26:frequency=17;amplitude=.0018;mode=3;break; // compact salt-pan polygons
   default:return 0;
  }
  const axisSeed=(seed+material*37)|0;
@@ -603,6 +611,27 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=[color[0]+(.78-color[0])*carbonateDeposit*.42,color[1]+(.72-color[1])*carbonateDeposit*.42,color[2]+(.56-color[2])*carbonateDeposit*.42];
   height+=carbonateDeposit*.0028-carbonateDeposit*p.erosion*.00045;
   rough=clamp(rough+carbonateDeposit*.12);
+ }
+ // Evaporites require surface liquid water followed by net evaporation; species are proxies,
+ // because the current body catalogue does not expose measured sulfate, sodium or chloride abundances.
+ const evaporativeStress=smooth(270,330,p.temperatureK)*(1-smooth(1e6,1e7,p.pressurePa));
+ const evaporationPotential=clamp(liquidWaterAvailability*evaporativeStress*(.35+.65*p.erosion));
+ const evaporiteLens=smooth(.43,.73,regional)*(.4+.6*smooth(.22,.58,macro));
+ const sulfateSourceProxy=clamp(p.sulfurFraction*4+p.volatileFraction*1.8);
+ const mixedSaltSourceProxy=clamp(p.volatileFraction*2.2+p.silicateFraction*.45);
+ const sulfateDeposit=evaporationPotential*sulfateSourceProxy*evaporiteLens;
+ const mixedSaltDeposit=evaporationPotential*mixedSaltSourceProxy*evaporiteLens;
+ const evaporiteHost=material===1||material===2||material===4||material===6||material===14||material===24;
+ if(evaporiteHost&&sulfateDeposit>.0025){
+  material=25;
+  color=[color[0]+(.82-color[0])*sulfateDeposit*.65,color[1]+(.78-color[1])*sulfateDeposit*.65,color[2]+(.66-color[2])*sulfateDeposit*.65];
+  height+=sulfateDeposit*.0022-sulfateDeposit*p.erosion*.00025;
+  rough=clamp(rough+sulfateDeposit*.16);
+ }else if(evaporiteHost&&mixedSaltDeposit>.006){
+  material=26;
+  color=[color[0]+(.84-color[0])*mixedSaltDeposit*.58,color[1]+(.88-color[1])*mixedSaltDeposit*.58,color[2]+(.94-color[2])*mixedSaltDeposit*.58];
+  height+=mixedSaltDeposit*.0015-mixedSaltDeposit*p.erosion*.00018;
+  rough=clamp(rough-mixedSaltDeposit*.08);
  }
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
   // Material relief shares the height field used to derive normals, preserving page/LOD seams.

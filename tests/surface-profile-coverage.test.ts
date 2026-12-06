@@ -19,6 +19,6 @@ test('every explicit planetary and natural-satellite profile generates finite gl
    assert.ok(values.every(Number.isFinite),id+' has non-finite '+name);
   }
   assert.ok(tile.height.every(value=>Math.abs(value)<=Math.max(50000,profile.meanRadiusM*.01)),id+' height exceeds conservative safety envelope');
-  assert.ok(tile.materialId.every(value=>value<=24),id+' uses an unknown material id');
+  assert.ok(tile.materialId.every(value=>value<=26),id+' uses an unknown material id');
  }
 });

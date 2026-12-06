@@ -250,6 +250,7 @@ struct VOut {
   @location(1) worldNormal: vec3<f32>,
   @location(2) @interpolate(flat) layer: i32,
   @location(3) worldPosition: vec3<f32>,
+  @location(4) bodyLocalNormal: vec3<f32>,
 };
 
 @vertex fn vs(input: VIn) -> VOut {
@@ -277,6 +278,7 @@ struct VOut {
   out.clip = u.vp * world;
   out.uv = (pageCoord + vec2<f32>(0.5)) / pageSize;
   out.worldNormal = normalize((u.model * vec4<f32>(input.normal, 0.0)).xyz);
+  out.bodyLocalNormal = normalize(input.normal);
   out.worldPosition = world.xyz;
   out.layer = layer;
   return out;
@@ -377,7 +379,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   // Only explicit exposed magma emits light; ordinary volcanic rock and lava crust remain lit by stars.
   if (materialId == 18) {
     // Body-local geometric normals keep the molten fissure field continuous across geodesic tile seams.
-    let p = normalize(geometricNormal);
+    let p = normalize(input.bodyLocalNormal);
     let veinA = abs(sin(dot(p, vec3<f32>(17.0, 31.0, 13.0)) * 92.0
       + sin(dot(p, vec3<f32>(7.0, 11.0, 19.0)) * 37.0)));
     let veinB = abs(sin(dot(p, vec3<f32>(29.0, 5.0, 23.0)) * 76.0

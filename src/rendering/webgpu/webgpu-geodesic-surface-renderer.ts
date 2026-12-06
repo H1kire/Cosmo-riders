@@ -347,7 +347,8 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   if (materialId == 16) { roughness = max(roughness, 0.48); } // fractured terrain
   if (materialId == 17) { roughness = max(roughness, 0.82); } // vegetation canopy
   if (materialId == 18) { roughness = min(roughness, 0.30); } // exposed molten material
-  if (materialId == 19) { roughness = min(roughness, 0.24); } // glassy cooled obsidian
+  if (materialId == 19) { roughness = min(roughness, 0.14); } // glassy cooled obsidian
+  if (materialId == 20) { roughness = max(roughness, 0.78); } // fractured cooled basalt
   var metallic = 0.0;
   if (materialId == 2) { metallic = 0.12; }
   if (materialId == 14) { metallic = 0.42; }

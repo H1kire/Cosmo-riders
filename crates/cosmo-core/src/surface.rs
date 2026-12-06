@@ -114,6 +114,14 @@ fn material_directional_relief(d:Vec3,seed:u32,material:u8)->f64{
  else{wave*amplitude}
 }
 
+// Evaporite crusts are fragile: liquid-water cycling dissolves them and wind abrasion removes exposed deposits.
+fn evaporite_retention_factor(wet_exposure:f64,wind_activity:f64,ice_fraction:f64)->f64{
+ let ice=clamp(ice_fraction,0.0,1.0);
+ let wet_dissolution=clamp(wet_exposure*(1.0-ice*0.7),0.0,1.0);
+ let aeolian_abrasion=clamp(wind_activity*(1.0-ice*0.55),0.0,1.0);
+ clamp(1.0-wet_dissolution*0.48-aeolian_abrasion*0.58,0.18,1.0)
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -521,11 +529,16 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  // because the current body catalogue does not expose measured sulfate, sodium or chloride abundances.
  let evaporative_stress=smooth(270.0,330.0,p.temperature_k)*(1.0-smooth(1.0e6,1.0e7,p.pressure_pa));
  let evaporation_potential=clamp(liquid_water_availability*evaporative_stress*(0.35+0.65*p.erosion),0.0,1.0);
+ // Residual wet exposure dissolves salts; wind activity abrades exposed crusts.
+ // This is an environmental preservation proxy, not a time-stepped geology simulation.
+ let evaporite_wet_exposure=liquid_water_availability*(1.0-evaporative_stress*0.72);
+ let evaporite_retention=evaporite_retention_factor(evaporite_wet_exposure,wind_activity,p.ice_fraction);
+ let evaporite_weathering=1.0-evaporite_retention;
  let evaporite_lens=smooth(0.43,0.73,regional)*(0.4+0.6*smooth(0.22,0.58,macro_n));
  let sulfate_source_proxy=clamp(p.sulfur_fraction*4.0+p.volatile_fraction*1.8,0.0,1.0);
  let mixed_salt_source_proxy=clamp(p.volatile_fraction*2.2+p.silicate_fraction*0.45,0.0,1.0);
- let sulfate_deposit=evaporation_potential*sulfate_source_proxy*evaporite_lens;
- let mixed_salt_deposit=evaporation_potential*mixed_salt_source_proxy*evaporite_lens;
+ let sulfate_deposit=evaporation_potential*sulfate_source_proxy*evaporite_lens*evaporite_retention;
+ let mixed_salt_deposit=evaporation_potential*mixed_salt_source_proxy*evaporite_lens*evaporite_retention;
  let evaporite_host=material==1||material==2||material==4||material==6||material==14||material==24;
  if evaporite_host&&sulfate_deposit>0.0025{
   material=25;
@@ -534,9 +547,15 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   rough=clamp(rough+sulfate_deposit*0.16,0.0,1.0);
  }else if evaporite_host&&mixed_salt_deposit>0.006{
   material=26;
-  color=[color[0]+(0.84-color[0])*mixed_salt_deposit*0.58,color[1]+(0.88-color[1])*mixed_salt_deposit*0.58,color[2]+(0.94-color[2])*mixed_salt_deposit*0.58];
+  color=[color[0]+(0.84-color[0])*mixed_salt_deposit*0.58,color[1]+(0.88-color[1])*0.58,color[2]+(0.94-color[2])*mixed_salt_deposit*0.58];
   height+=mixed_salt_deposit*0.0015-mixed_salt_deposit*p.erosion*0.00018;
   rough=clamp(rough-mixed_salt_deposit*0.08,0.0,1.0);
+ }
+ if material==25||material==26{
+  // Weathered deposits become thinner, duller and more granular before the host is exposed.
+  color=[color[0]*(1.0-evaporite_weathering*0.10),color[1]*(1.0-evaporite_weathering*0.14),color[2]*(1.0-evaporite_weathering*0.18)];
+  height-=evaporite_weathering*0.00045;
+  rough=clamp(rough+evaporite_weathering*0.075,0.0,1.0);
  }
  if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
   // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
@@ -771,6 +790,21 @@ pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProf
 mod tests {
  use super::*;
  fn earth()->SurfaceProfile{SurfaceProfile{body_id:"earth".into(),seed:123456,kind:"oceanic".into(),mass_kg:5.9722e24,mean_radius_m:6_371_000.0,gravity_m_s2:9.81,temperature_k:288.0,pressure_pa:101325.0,water_fraction:0.71,ice_fraction:0.025,iron_fraction:0.32,silicate_fraction:0.62,volatile_fraction:0.03,sulfur_fraction:0.01,tectonic_activity:0.8,volcanic_activity:0.32,erosion:0.78,age:0.18,life_enabled:false}}
+ #[test]
+ fn evaporite_crust_retention_decreases_with_dissolution_and_wind_abrasion(){
+  let sheltered=evaporite_retention_factor(0.0,0.0,0.0);
+  let water_exposed=evaporite_retention_factor(0.9,0.0,0.0);
+  let wind_exposed=evaporite_retention_factor(0.0,0.9,0.0);
+  let combined=evaporite_retention_factor(0.9,0.9,0.0);
+  let ice_protected=evaporite_retention_factor(0.9,0.9,0.9);
+  assert_eq!(sheltered,1.0);
+  assert!(water_exposed<sheltered);
+  assert!(wind_exposed<sheltered);
+  assert!(combined<water_exposed&&combined<wind_exposed);
+  assert!(ice_protected>combined);
+  assert!([sheltered,water_exposed,wind_exposed,combined,ice_protected].iter().all(|v|v.is_finite()&&*v>=0.18&&*v<=1.0));
+ }
+
  #[test]
  fn geological_materials_add_distinct_shallow_relief_from_existing_fields(){
   let province=0.83;let detail=0.71;let frost=0.92;let volcanic=0.88;let micro=0.27;

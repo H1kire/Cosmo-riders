@@ -68,7 +68,7 @@ fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f
   16=>(0.94,(detail-0.5)*0.08), // impact-broken regolith
   17=>(0.82,(detail-0.5)*0.10), // vegetation cover
   18=>(0.28,(volcanic-0.5)*0.10), // molten lava
-  19=>(0.12,(micro-0.5)*0.025), // glassy obsidian
+  19=>(0.12,(detail-0.5)*0.025), // glassy obsidian
   20=>(0.80,(detail-0.5)*0.14+(volcanic-0.5)*0.04), // fractured cooled basalt
   _=>return base
  };

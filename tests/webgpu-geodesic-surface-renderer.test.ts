@@ -186,6 +186,10 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
  assert.ok(shader.includes('let veinA = abs(sin(dot(p, vec3<f32>(17.0, 31.0, 13.0)) * 92.0'));
  assert.ok(shader.includes('let veinB = abs(sin(dot(p, vec3<f32>(29.0, 5.0, 23.0)) * 76.0'));
  assert.ok(shader.includes('let fissure = 1.0 - smoothstep(0.025, 0.095, min(veinA, veinB))'));
+ assert.ok(shader.includes('@location(4) bodyLocalNormal: vec3<f32>'));
+ assert.ok(shader.includes('out.bodyLocalNormal = normalize(input.normal)'));
+ assert.ok(shader.includes('let p = normalize(input.bodyLocalNormal)'));
+ assert.ok(!shader.includes('let p = normalize(geometricNormal)'));
  assert.ok(shader.includes('emissive = mix(moltenBase, hotFissure, fissure)'));
  assert.ok(shader.includes('Body-local geometric normals keep the molten fissure field continuous across geodesic tile seams.'));
  assert.ok(shader.includes('direct + ambientDiffuse + ambientSpecular + emissive + thermalRadiance'));

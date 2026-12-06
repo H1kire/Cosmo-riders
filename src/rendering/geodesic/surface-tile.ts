@@ -117,6 +117,9 @@ function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,mate
  else if(material===18){color[0]+=.085+detail*.025;color[1]+=.025;color[2]-=.025;}
  else if(material===19){color[0]-=.055;color[1]-=.05;color[2]-=.04;}
  else if(material===20){color[0]+=.018;color[1]+=.006;color[2]-=.008;}
+ else if(material===21){color[0]+=.045+detail*.025;color[1]+=.055+detail*.025;color[2]+=.075+regional*.025;} // quartz silica
+ else if(material===22){color[0]+=.085+detail*.035;color[1]+=.035+detail*.018;color[2]-=.018;} // iron oxide
+ else if(material===23){color[0]+=.035+detail*.02;color[1]+=.045+detail*.02;color[2]+=.055+regional*.025;} // sulfide mineral
  return color.map(value=>clamp(value)) as [number,number,number];
 }
 function terrainVariation(d:Vec3,p:SurfaceProfile,seed:number,baseHeight:number):{height:number;rough:number;mask:number}{

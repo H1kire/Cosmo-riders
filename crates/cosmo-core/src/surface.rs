@@ -262,12 +262,6 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    if forest_mask>0.35 { color=[color[0]*(1.0-forest_mask)+0.035*forest_mask,color[1]*(1.0-forest_mask)+0.22*forest_mask,color[2]*(1.0-forest_mask)+0.055*forest_mask]; material=17; rough=clamp(rough*(1.0-forest_mask*0.25)+forest_mask*0.88,0.0,1.0); }
   }
  }
- if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
-  // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
-  // receive shallow relief; the normal channel is derived from this same height field.
-  height+=material_relief(material,material_province,detail,frost,volcanic,micro);
-  height+=material_directional_relief(d,seed,material);
- }
  if p.body_id=="moon" {
   // Body-space impact weathering shared by every geodesic face and LOD.
   let impact_scale=clamp(520000.0/p.mean_radius_m.max(1.0),2.5,72.0);
@@ -473,6 +467,12 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  rough=clamp(rough+iron_vein*0.18+sulfur_vein*0.12+alteration_halo*0.035,0.0,1.0);
  if sulfur_vein>iron_vein && sulfur_vein>0.28 && (material==1||material==5||material==11){material=11;}
  else if iron_vein>0.28 && (material==1||material==14){material=14;}
+ if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
+  // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
+  // receive shallow relief; the normal channel is derived from this same height field.
+  height+=material_relief(material,material_province,detail,frost,volcanic,micro);
+  height+=material_directional_relief(d,seed,material);
+ }
  rough=material_roughness(material,rough,detail,frost,volcanic);
  color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}

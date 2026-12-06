@@ -43,13 +43,15 @@ fn plates(seed:u32,p:&SurfaceProfile)->Vec<Plate>{
 /// Values stay in normalized height space and are converted to metres by generate_tile().
 fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,micro:f64)->f64{
  match material{
-  11=>(province-0.5)*0.010+(detail-0.5)*0.003,
-  13=>(frost-0.5)*0.008+(detail-0.5)*0.002,
-  14=>(province-0.5)*0.008+(detail-0.5)*0.004,
-  15=>(frost-0.5)*0.006+(micro-0.5)*0.002,
-  16=>(detail-0.5)*0.012+(micro-0.5)*0.004,
-  18=>(volcanic-0.5)*0.018,
-  19=>(volcanic-0.5)*0.010+(micro-0.5)*0.004,
+  11=>(province-0.5)*0.010+(detail-0.5)*0.003, // sulfur crust
+  12=>(detail-0.5)*0.009+(micro-0.5)*0.003, // hydrocarbon dune grains
+  13=>(frost-0.5)*0.012+(detail-0.5)*0.004, // fractured water ice
+  14=>(province-0.5)*0.010+(detail-0.5)*0.005, // iron-rich crust
+  15=>(frost-0.5)*0.009+(micro-0.5)*0.003, // volatile frost crust
+  16=>(detail-0.5)*0.014+(micro-0.5)*0.005, // granular impact regolith
+  17=>(province-0.5)*0.006+(micro-0.5)*0.003, // dense vegetation mat
+  18=>(volcanic-0.5)*0.016+(micro-0.5)*0.003, // molten flow ridges
+  19=>(volcanic-0.5)*0.012+(micro-0.5)*0.006, // cooled basalt blocks
   _=>0.0
  }
 }
@@ -673,7 +675,7 @@ mod tests {
  #[test]
  fn geological_materials_add_distinct_shallow_relief_from_existing_fields(){
   let province=0.83;let detail=0.71;let frost=0.92;let volcanic=0.88;let micro=0.27;
-  let values=[11,13,14,15,16,18,19].map(|id|material_relief(id,province,detail,frost,volcanic,micro));
+  let values=[11,12,13,14,15,16,17,18,19].map(|id|material_relief(id,province,detail,frost,volcanic,micro));
   assert!(values.iter().all(|value|value.is_finite()&&value.abs()<0.01));
   for i in 0..values.len(){for j in i+1..values.len(){assert!((values[i]-values[j]).abs()>1e-7,"material relief signatures must differ");}}
   assert_eq!(material_relief(1,province,detail,frost,volcanic,micro),0.0);

@@ -232,6 +232,13 @@ function materialDirectionalRelief(d:Vec3,seed:number,material:number):number{
  return wave*amplitude;
 }
 
+// Secondary alteration changes carbonate, iron-rich and sulfide-rich surface deposits.
+function mineralWeatheringFactor(waterExposure:number,atmosphericWeathering:number,windActivity:number,iceFraction:number):number{
+ const moisture=clamp(waterExposure*.65+atmosphericWeathering*.35);
+ const exposure=clamp((1-iceFraction*.75)*(.35+atmosphericWeathering*.35+windActivity*.30));
+ return clamp(moisture*exposure);
+}
+
 // Evaporite crusts dissolve under residual liquid water and abrade under wind exposure.
 function evaporiteRetentionFactor(wetExposure:number,windActivity:number,iceFraction:number):number{
  const ice=clamp(iceFraction);
@@ -651,6 +658,24 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=[color[0]*(1-evaporiteWeathering*.10),color[1]*(1-evaporiteWeathering*.14),color[2]*(1-evaporiteWeathering*.18)];
   height-=evaporiteWeathering*.00045;
   rough=clamp(rough+evaporiteWeathering*.075);
+ }
+ // Carbonate dissolution and iron/sulfide oxidation use a bounded environmental proxy.
+ const mineralWeathering=mineralWeatheringFactor(liquidWaterAvailability,atmosphericWeathering,generatorParams.windActivity,p.iceFraction);
+ if(material===24){
+  const blend=mineralWeathering*.14;
+  color=[color[0]+(.38-color[0])*blend,color[1]+(.34-color[1])*blend,color[2]+(.28-color[2])*blend];
+  height-=mineralWeathering*.00065;
+  rough=clamp(rough+mineralWeathering*.06);
+ }else if(material===22){
+  const blend=mineralWeathering*.12;
+  color=[color[0]+(.52-color[0])*blend,color[1]+(.24-color[1])*blend,color[2]+(.10-color[2])*blend];
+  height-=mineralWeathering*.00022;
+  rough=clamp(rough+mineralWeathering*.04);
+ }else if(material===23){
+  const blend=mineralWeathering*.16;
+  color=[color[0]+(.48-color[0])*blend,color[1]+(.36-color[1])*blend,color[2]+(.19-color[2])*blend];
+  height-=mineralWeathering*.00038;
+  rough=clamp(rough+mineralWeathering*.07);
  }
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
   // Material relief shares the height field used to derive normals, preserving page/LOD seams.

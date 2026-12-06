@@ -114,6 +114,13 @@ fn material_directional_relief(d:Vec3,seed:u32,material:u8)->f64{
  else{wave*amplitude}
 }
 
+// Secondary alteration changes carbonate, iron-rich and sulfide-rich surface deposits.
+fn mineral_weathering_factor(water_exposure:f64,atmospheric_weathering:f64,wind_activity:f64,ice_fraction:f64)->f64{
+ let moisture=clamp(water_exposure*0.65+atmospheric_weathering*0.35,0.0,1.0);
+ let exposure=clamp((1.0-ice_fraction*0.75)*(0.35+atmospheric_weathering*0.35+wind_activity*0.30),0.0,1.0);
+ clamp(moisture*exposure,0.0,1.0)
+}
+
 // Evaporite crusts are fragile: liquid-water cycling dissolves them and wind abrasion removes exposed deposits.
 fn evaporite_retention_factor(wet_exposure:f64,wind_activity:f64,ice_fraction:f64)->f64{
  let ice=clamp(ice_fraction,0.0,1.0);
@@ -557,6 +564,29 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   height-=evaporite_weathering*0.00045;
   rough=clamp(rough+evaporite_weathering*0.075,0.0,1.0);
  }
+ // Carbonate dissolution and iron/sulfide oxidation use a bounded environmental proxy.
+ let mineral_weathering=mineral_weathering_factor(liquid_water_availability,atmospheric_weathering,wind_activity,p.ice_fraction);
+ match material{
+  24=>{
+   let blend=mineral_weathering*0.14;
+   color=[color[0]+(0.38-color[0])*blend,color[1]+(0.34-color[1])*blend,color[2]+(0.28-color[2])*blend];
+   height-=mineral_weathering*0.00065;
+   rough=clamp(rough+mineral_weathering*0.06,0.0,1.0);
+  },
+  22=>{
+   let blend=mineral_weathering*0.12;
+   color=[color[0]+(0.52-color[0])*blend,color[1]+(0.24-color[1])*blend,color[2]+(0.10-color[2])*blend];
+   height-=mineral_weathering*0.00022;
+   rough=clamp(rough+mineral_weathering*0.04,0.0,1.0);
+  },
+  23=>{
+   let blend=mineral_weathering*0.16;
+   color=[color[0]+(0.48-color[0])*blend,color[1]+(0.36-color[1])*blend,color[2]+(0.19-color[2])*blend];
+   height-=mineral_weathering*0.00038;
+   rough=clamp(rough+mineral_weathering*0.07,0.0,1.0);
+  },
+  _=>{}
+ }
  if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
   // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
   // receive shallow relief; the normal channel is derived from this same height field.
@@ -790,6 +820,19 @@ pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProf
 mod tests {
  use super::*;
  fn earth()->SurfaceProfile{SurfaceProfile{body_id:"earth".into(),seed:123456,kind:"oceanic".into(),mass_kg:5.9722e24,mean_radius_m:6_371_000.0,gravity_m_s2:9.81,temperature_k:288.0,pressure_pa:101325.0,water_fraction:0.71,ice_fraction:0.025,iron_fraction:0.32,silicate_fraction:0.62,volatile_fraction:0.03,sulfur_fraction:0.01,tectonic_activity:0.8,volcanic_activity:0.32,erosion:0.78,age:0.18,life_enabled:false}}
+ #[test]
+ fn mineral_weathering_increases_with_water_and_atmospheric_exposure(){
+  let sheltered=mineral_weathering_factor(0.0,0.0,0.0,0.0);
+  let wet=mineral_weathering_factor(0.9,0.0,0.0,0.0);
+  let humid=mineral_weathering_factor(0.9,0.9,0.0,0.0);
+  let windy=mineral_weathering_factor(0.9,0.9,0.9,0.0);
+  let frozen=mineral_weathering_factor(0.9,0.9,0.9,0.9);
+  assert_eq!(sheltered,0.0);
+  assert!(wet>sheltered&&humid>wet&&windy>humid);
+  assert!(frozen<windy);
+  assert!([sheltered,wet,humid,windy,frozen].iter().all(|v|v.is_finite()&&*v>=0.0&&*v<=1.0));
+ }
+
  #[test]
  fn evaporite_crust_retention_decreases_with_dissolution_and_wind_abrasion(){
   let sheltered=evaporite_retention_factor(0.0,0.0,0.0);

@@ -702,18 +702,18 @@ mod tests {
  #[test]
  fn geological_materials_add_distinct_shallow_relief_from_existing_fields(){
   let province=0.83;let detail=0.71;let frost=0.92;let volcanic=0.88;let micro=0.27;
-  let values=[11,12,13,14,15,16,17,18,19].map(|id|material_relief(id,province,detail,frost,volcanic,micro));
+  let values=[11,12,13,14,15,16,17,18,19,20].map(|id|material_relief(id,province,detail,frost,volcanic,micro));
   assert!(values.iter().all(|value|value.is_finite()&&value.abs()<0.01));
   for i in 0..values.len(){for j in i+1..values.len(){assert!((values[i]-values[j]).abs()>1e-7,"material relief signatures must differ");}}
   assert_eq!(material_relief(1,province,detail,frost,volcanic,micro),0.0);
-  let signatures=[11,12,13,14,15,16,17,18,19].map(|id|material_roughness(id,0.5,detail,frost,volcanic));
+  let signatures=[11,12,13,14,15,16,17,18,19,20].map(|id|material_roughness(id,0.5,detail,frost,volcanic));
   assert!(signatures.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0));
   assert!(signatures.iter().any(|value|*value<0.30)&&signatures.iter().any(|value|*value>0.8));
  }
  #[test]
  fn directional_material_relief_is_seeded_continuous_and_material_specific(){
   let direction=normalize(Vec3::new(0.31,0.72,-0.44));
-  let materials=[12,13,15,18,19];
+  let materials=[12,13,15,18,19,20];
   let values=materials.map(|material|material_directional_relief(direction,1234,material));
   assert!(values.iter().all(|value|value.is_finite()));
   assert!(values.iter().any(|value|value.abs()>1e-5));
@@ -751,7 +751,7 @@ mod tests {
   let a=generate_tile(4,"",32,2,&volcanic).unwrap();
   let b=generate_tile(4,"",32,2,&volcanic).unwrap();
   assert_eq!(a.albedo,b.albedo);assert_eq!(a.material,b.material);assert_eq!(a.height,b.height);
-  assert!(a.material.iter().all(|id|*id<=19));
+  assert!(a.material.iter().all(|id|*id<=20));
   assert!(a.albedo.iter().all(|channel|*channel<=255));
   assert!(a.roughness.iter().all(|value|*value<=255));
  }
@@ -805,7 +805,7 @@ mod tests {
    assert!(sample.albedo.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0),"{id} albedo");
    assert!(sample.height_m.is_finite(),"{id} height");
    assert!(sample.roughness.is_finite()&&sample.roughness>=0.0&&sample.roughness<=1.0,"{id} roughness");
-   assert!(sample.material_id<=19,"{id} material id");
+   assert!(sample.material_id<=20,"{id} material id");
    let tile=generate_tile(0,"",8,1,&profile).unwrap_or_else(|error|panic!("{id} tile: {error}"));
    assert_eq!(tile.height.len(),100,"{id} height page size");
    assert!(tile.height.iter().all(|value|value.is_finite()),"{id} tile height");

@@ -358,11 +358,6 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const forestMask=smooth(.54,.72,vegetation)*smooth(.2,.65,p.waterFraction);
   if(forestMask>.35){color=[color[0]*(1-forestMask)+.035*forestMask,color[1]*(1-forestMask)+.22*forestMask,color[2]*(1-forestMask)+.055*forestMask];material=17;rough=clamp(rough*(1-forestMask*.25)+forestMask*.88);}
  }
- if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
-  // Material relief shares the height field used to derive normals, preserving page/LOD seams.
-  height+=materialRelief(material,materialProvince,detail,frost,volcanic,micro);
-  height+=materialDirectionalRelief(d,seed,material);
- }
  if(p.bodyId==='moon'){
   // Body-space impact weathering is shared by every geodesic face and LOD.
   const impactScale=clamp(520000/Math.max(1,p.meanRadiusM),2.5,72);
@@ -560,6 +555,11 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  rough=clamp(rough+ironVein*.18+sulfurVein*.12+alterationHalo*.035);
  if(sulfurVein>ironVein&&sulfurVein>.28&&(material===1||material===5||material===11))material=11;
  else if(ironVein>.28&&(material===1||material===14))material=14;
+ if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
+  // Material relief shares the height field used to derive normals, preserving page/LOD seams.
+  height+=materialRelief(material,materialProvince,detail,frost,volcanic,micro);
+  height+=materialDirectionalRelief(d,seed,material);
+ }
  rough=materialRoughness(material,rough,detail,frost,volcanic);
  color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};

@@ -254,7 +254,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    color=[color[0]+(0.98-color[0])*blend,color[1]+(0.24-color[1])*blend,color[2]+(0.035-color[2])*blend];material=18;
   }else if p.kind=="volcanic" && lava_flow_edge>0.10 {
    let blend=clamp(lava_flow_edge*0.82,0.0,0.68);
-   color=[color[0]+(0.075-color[0])*blend,color[1]+(0.045-color[1])*blend,color[2]+(0.04-color[2])*blend];material=19;
+   color=[color[0]+(0.075-color[0])*blend,color[1]+(0.045-color[1])*blend,color[2]+(0.04-color[2])*blend];height+=lava_flow_edge*0.0025;material=19;
   }
   if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 {
    let vegetation=fbm(d.scale(5.5),seed.wrapping_add(1973),4);

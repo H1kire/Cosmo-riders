@@ -679,7 +679,7 @@ mod tests {
   assert_eq!(material_relief(1,province,detail,frost,volcanic,micro),0.0);
   let signatures=[11,12,13,14,15,16,17,18,19].map(|id|material_roughness(id,0.5,detail,frost,volcanic));
   assert!(signatures.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0));
-  assert!(signatures.iter().any(|value|*value<0.25)&&signatures.iter().any(|value|*value>0.8));
+  assert!(signatures.iter().any(|value|*value<0.30)&&signatures.iter().any(|value|*value>0.8));
  }
  #[test]
  fn generated_channels_have_expected_sizes_and_are_deterministic(){

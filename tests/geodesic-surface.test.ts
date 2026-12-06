@@ -105,7 +105,7 @@ test('material palette separates sulfur, hydrocarbons, ice, iron, frost, vegetat
   readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
   readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8')
  ]);
- for(const id of [11,12,13,14,15,16,17,18,19,20]){
+ for(const id of [11,12,13,14,15,16,17,18,19,20,21,22,23]){
   assert.ok(rust.includes(`  ${id} =>`),`Rust palette is missing material ${id}`);
   assert.ok(typescript.includes(`material===${id}`),`TypeScript palette is missing material ${id}`);
  }
@@ -519,7 +519,7 @@ test('material roughness differentiates sulfur, hydrocarbons, ice, iron, frost, 
   readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
   readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
  ]);
- for(const id of [11,12,13,14,15,16,17,18,19,20]){
+ for(const id of [11,12,13,14,15,16,17,18,19,20,21,22,23]){
   assert.ok(ts.includes(`case ${id}:target=`),`TypeScript roughness is missing material ${id}`);
   assert.ok(rust.includes(`  ${id}=>`),`Rust roughness is missing material ${id}`);
  }
@@ -598,7 +598,7 @@ test('material micro-relief distinguishes granular, icy, vegetated and volcanic 
  const rustStart=rust.indexOf('fn material_relief('),rustEnd=rust.indexOf('/// Material-specific micro-roughness',rustStart);
  assert.ok(tsStart>=0&&tsEnd>tsStart&&rustStart>=0&&rustEnd>rustStart);
  const tsHelper=ts.slice(tsStart,tsEnd),rustHelper=rust.slice(rustStart,rustEnd);
- for(const id of [11,12,13,14,15,16,17,18,19,20]){
+ for(const id of [11,12,13,14,15,16,17,18,19,20,21,22,23]){
   assert.ok(tsHelper.includes(`case ${id}:`),`TypeScript relief is missing material ${id}`);
   assert.ok(rustHelper.includes(`  ${id}=>`),`Rust relief is missing material ${id}`);
  }

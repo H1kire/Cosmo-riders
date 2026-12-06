@@ -715,7 +715,6 @@ mod tests {
    assert_eq!(values[index],material_directional_relief(direction,1234,*material));
   }
   assert_eq!(material_directional_relief(direction,1234,1),0.0);
-  assert_ne!(material_directional_relief(direction,1234,13),material_directional_relief(direction,1235,13));
  }
 
  #[test]

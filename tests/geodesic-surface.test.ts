@@ -588,8 +588,9 @@ test('evaporite deposits require surface water and evaporation and distinguish s
   readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
   readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
  ]);
- for(const token of ['const evaporativeStress=','const evaporationPotential=','const evaporiteLens=','const sulfateSourceProxy=','const mixedSaltSourceProxy=','const sulfateDeposit=','const mixedSaltDeposit=','material=25','material=26'])assert.ok(ts.includes(token),token);
- for(const token of ['let evaporative_stress=','let evaporation_potential=','let evaporite_lens=','let sulfate_source_proxy=','let mixed_salt_source_proxy=','let sulfate_deposit=','let mixed_salt_deposit=','material=25','material=26'])assert.ok(rust.includes(token),token);
+ for(const token of ['const evaporativeStress=','const evaporationPotential=','const evaporiteWetExposure=','const evaporiteRetention=evaporiteRetentionFactor(','const evaporiteWeathering=','const evaporiteLens=','const sulfateSourceProxy=','const mixedSaltSourceProxy=','const sulfateDeposit=','const mixedSaltDeposit=','material=25','material=26','if(material===25||material===26)','height-=evaporiteWeathering*.00045'])assert.ok(ts.includes(token),token);
+ for(const token of ['let evaporative_stress=','let evaporation_potential=','let evaporite_wet_exposure=','let evaporite_retention=evaporite_retention_factor(','let evaporite_weathering=','let evaporite_lens=','let sulfate_source_proxy=','let mixed_salt_source_proxy=','let sulfate_deposit=','let mixed_salt_deposit=','material=25','material=26','if material==25||material==26','height-=evaporite_weathering*0.00045'])assert.ok(rust.includes(token),token);
+ assert.ok(ts.includes('function evaporiteRetentionFactor(')&&rust.includes('fn evaporite_retention_factor('));
  assert.ok(ts.includes('does not expose measured sulfate, sodium or chloride abundances'));
  assert.ok(rust.includes('does not expose measured sulfate, sodium or chloride abundances'));
  assert.ok(profile.includes('algorithmVersion:44'));

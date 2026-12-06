@@ -176,7 +176,7 @@ function materialRoughness(material:number,base:number,detail:number,frost:numbe
   case 16:target=.94;variation=(detail-.5)*.08;break; // impact-broken regolith
   case 17:target=.82;variation=(detail-.5)*.1;break; // vegetation cover
   case 18:target=.28;variation=(volcanic-.5)*.1;break; // molten lava
-  case 19:target=.12;variation=(micro-.5)*.025;break; // glassy obsidian
+  case 19:target=.12;variation=(detail-.5)*.025;break; // glassy obsidian
   case 20:target=.80;variation=(detail-.5)*.14+(volcanic-.5)*.04;break; // fractured cooled basalt
   default:return base;
  }

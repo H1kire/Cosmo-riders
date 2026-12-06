@@ -83,7 +83,7 @@ test('volcanic lava channels use the canonical body-space field in both generato
  assert.ok(rust.includes('rough=clamp(0.58-flow*0.22+lava_flow_edge*0.12-lava_flow*0.08,0.0,1.0)')&&typescript.includes('rough=clamp(.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08)'));
  assert.ok(rust.includes('lava_flow_edge=smooth(0.38,0.54,flow_signal)')&&typescript.includes('lavaFlowEdge=smooth(.38,.54,flowSignal)'));
  assert.ok(rust.includes('material=18;')&&typescript.includes('material=18;'));
- assert.ok(rust.includes('material=19;')&&typescript.includes('material=19;'));
+ assert.ok(rust.includes('material=20;')&&typescript.includes('material=20;'));
  assert.ok(rust.includes('height+=lava_flow_edge*0.0025')&&typescript.includes('height+=lavaFlowEdge*.0025'),'cooled crust must form a raised rim along molten channels');
  assert.ok(rust.includes('19=>(volcanic-0.5)*0.004+(micro-0.5)*0.002')&&typescript.includes('case 19:return(volcanic-.5)*.004+(micro-.5)*.002'),'obsidian must retain a smooth glass-like relief');
  assert.ok(rust.includes('20=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004')&&typescript.includes('case 20:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004'),'basalt must carry matching fracture-scale relief in both generators');

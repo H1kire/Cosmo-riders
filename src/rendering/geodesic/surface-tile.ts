@@ -162,7 +162,7 @@ function materialRelief(material:number,province:number,detail:number,frost:numb
   case 20:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004; // fractured cooled basalt crust
   case 21:return(detail-.5)*.003+(micro-.5)*.001; // hydrothermal quartz silica
   case 22:return(province-.5)*.012+(detail-.5)*.006; // hydrothermal iron oxide
-  case 23:return(detail-.5)*.014+(micro-.5)*.005; // hydrothermal sulfide crust
+  case 23:return(detail-.5)*.011+(micro-.5)*.002; // hydrothermal sulfide fracture relief
   default:return 0;
  }
 }

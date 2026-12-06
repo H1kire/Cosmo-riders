@@ -582,10 +582,11 @@ test('carbonate deposits use liquid-water, silicate-host, volatile and exposure 
 
 
 test('carbonate, iron-rich and sulfide-rich deposits weather consistently in Rust and TypeScript',async()=>{
+ const {readFile}=await import('node:fs/promises');
  const [ts,rust,profile]=await Promise.all([
-  read('src/rendering/geodesic/surface-tile.ts'),
-  read('crates/cosmo-core/src/surface.rs'),
-  read('src/rendering/geodesic/surface-profile.ts')
+  readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8'),
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
  ]);
  for(const token of ['function mineralWeatheringFactor(','const mineralWeathering=mineralWeatheringFactor(','if(material===24)','else if(material===22)','else if(material===23)','height-=mineralWeathering*.00065'])assert.ok(ts.includes(token),token);
  for(const token of ['fn mineral_weathering_factor(','let mineral_weathering=mineral_weathering_factor(','24=>{','22=>{','23=>{','height-=mineral_weathering*0.00065'])assert.ok(rust.includes(token),token);

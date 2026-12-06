@@ -351,15 +351,21 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  else if(p.volatileFraction>.3&&p.temperatureK<120&&materialProvince*.72+fbm([d[0]*14,d[1]*14,d[2]*14],seed+1949,3)*.28>.66)material=15;
  else if(varied.mask>.78)material=16;
  else if(p.volcanicActivity>.75&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?6:11),d[1]*(ioLikeVolcanism?6:11),d[2]*(ioLikeVolcanism?6:11)],seed+1951,4)*.28>.7)material=18;
- else if(p.volcanicActivity>.4&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?8:16),d[1]*(ioLikeVolcanism?8:16),d[2]*(ioLikeVolcanism?8:16)],seed+1963,4)*.28>.66)material=20;
+ let coolingFlowEdge=lavaFlowEdge;
+ if(p.kind!=='volcanic'&&p.volcanicActivity>.22){
+  const flowChannel=1-Math.abs(regional-.5)*2,flowSignal=flowChannel+volcanic*.28;
+  coolingFlowEdge=smooth(.38,.54,flowSignal)*(1-smooth(.54,.7,flowSignal))*volcanic;
+ }
  if(p.kind==="volcanic"&&lavaFlow>.24){
   const blend=clamp(lavaFlow*.72,0,.72);color=[color[0]+(.98-color[0])*blend,color[1]+(.24-color[1])*blend,color[2]+(.035-color[2])*blend];material=18;
- }else if(p.kind==="volcanic"&&lavaFlowEdge>.10){
-  const blend=clamp(lavaFlowEdge*.82,0,.68),glassMask=smooth(.58,.82,micro),coolingCrack=smooth(.82,.96,1-Math.abs(detail-.5)*2);
+ }else if(coolingFlowEdge>.10){
+  const blend=clamp(coolingFlowEdge*.82,0,.68);
+  const glassMask=smooth(.58,.82,micro)*(.65+.35*smooth(.18,.62,p.silicateFraction));
+  const coolingCrack=smooth(.82,.96,1-Math.abs(detail-.5)*2);
   const obsidianColor:[number,number,number]=[.025,.022,.028],basaltColor:[number,number,number]=[.075,.045,.04];
   const cooledColor=basaltColor.map((value,index)=>value+(obsidianColor[index]-value)*glassMask) as [number,number,number];
   color=color.map((value,index)=>value+(cooledColor[index]-value)*blend) as [number,number,number];
-  height+=lavaFlowEdge*.0025-coolingCrack*.0012;rough=clamp(rough+coolingCrack*.12);material=glassMask>.58?19:20;
+  height+=coolingFlowEdge*.0025-coolingCrack*.0012;rough=clamp(rough+coolingCrack*.12);material=glassMask>.58?19:20;
  }
  if(p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000){
   const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);

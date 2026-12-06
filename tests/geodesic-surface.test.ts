@@ -83,14 +83,18 @@ test('volcanic lava channels use the canonical body-space field in both generato
  assert.ok(rust.includes('rough=clamp(0.58-flow*0.22+lava_flow_edge*0.12-lava_flow*0.08,0.0,1.0)')&&typescript.includes('rough=clamp(.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08)'));
  assert.ok(rust.includes('lava_flow_edge=smooth(0.38,0.54,flow_signal)')&&typescript.includes('lavaFlowEdge=smooth(.38,.54,flowSignal)'));
  assert.ok(rust.includes('material=18;')&&typescript.includes('material=18;'));
- assert.ok(rust.includes('material=20;')&&typescript.includes('material=20;'));
- assert.ok(rust.includes('height+=lava_flow_edge*0.0025')&&typescript.includes('height+=lavaFlowEdge*.0025'),'cooled crust must form a raised rim along molten channels');
+ assert.ok(rust.includes('let mut cooling_flow_edge=lava_flow_edge;')&&typescript.includes('let coolingFlowEdge=lavaFlowEdge;'));
+  assert.ok(rust.includes('if p.kind!="volcanic" && p.volcanic_activity>0.22')&&typescript.includes("if(p.kind!=='volcanic'&&p.volcanicActivity>.22)"));
+  assert.ok(rust.includes('cooling_flow_edge=smooth(0.38,0.54,flow_signal)')&&typescript.includes('coolingFlowEdge=smooth(.38,.54,flowSignal)'));
+  assert.ok(!rust.includes('seed.wrapping_add(1963)')&&!typescript.includes('seed+1963'),'cooled basalt must not be assigned by a random province threshold');
+ assert.ok(rust.includes('height+=cooling_flow_edge*0.0025')&&typescript.includes('height+=coolingFlowEdge*.0025'),'cooled crust must form a raised rim along volcanic flow margins');
  assert.ok(rust.includes('19=>(volcanic-0.5)*0.004+(micro-0.5)*0.002')&&typescript.includes('case 19:return(volcanic-.5)*.004+(micro-.5)*.002'),'obsidian must retain a smooth glass-like relief');
  assert.ok(rust.includes('20=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004')&&typescript.includes('case 20:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004'),'basalt must carry matching fracture-scale relief in both generators');
  assert.ok(rust.includes('19=>(0.12,(detail-0.5)*0.025)')&&typescript.includes('case 19:target=.12;variation=(detail-.5)*.025'),'obsidian must have low roughness');
  assert.ok(rust.includes('20=>(0.80,(detail-0.5)*0.14+(volcanic-0.5)*0.04)')&&typescript.includes('case 20:target=.80;variation=(detail-.5)*.14+(volcanic-.5)*.04'),'basalt roughness must reflect fracture and volcanic variation');
  assert.ok(rust.includes('cooling_crack*0.0012')&&typescript.includes('coolingCrack*.0012'),'cooling cracks must cut shallow grooves into the crust');
- assert.ok(rust.includes('material=if glass_mask>0.58{19}else{20}')&&typescript.includes('material=glassMask>.58?19:20'),'cooling transition must distinguish obsidian patches from basalt');
+ assert.ok(rust.includes('smooth(0.18,0.62,p.silicate_fraction)')&&typescript.includes('smooth(.18,.62,p.silicateFraction)'));
+  assert.ok(rust.includes('material=if glass_mask>0.58{19}else{20}')&&typescript.includes('material=glassMask>.58?19:20'),'silicate-rich cooled flow margins may form obsidian; other margins remain basalt');
  assert.ok(rust.includes('height+=lava_flow*0.006-lava_flow_edge*0.0015')&&typescript.includes('height+=lavaFlow*.006-lavaFlowEdge*.0015'));
 });
 
@@ -164,7 +168,7 @@ test('all geodesic LODs sample one deterministic world-space relief field',async
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'),'micro-relief octave count must be fixed across LOD');
  assert.ok(!source.includes('lodLevel'),'surface samples must not depend on tile LOD');
  assert.ok(root.height.some(value=>Math.abs(value)<9000),'root relief must preserve natural elevation variation instead of saturating the cap');
- assert.equal(createGeologicalProfile(earth as never).algorithmVersion,39);
+ assert.equal(createGeologicalProfile(earth as never).algorithmVersion,40);
 });
 
 
@@ -388,7 +392,7 @@ test('aged moons use distinct deterministic impact fields instead of sharing one
 test('geodesic profiles version the expanded generator and enable Earth life by default',()=>{
  const living=createGeologicalProfile(earth as never);
  const barren=createGeologicalProfile({...earth,surface:{...earth.surface,lifeEnabled:false}} as never);
- assert.equal(living.algorithmVersion,39);
+ assert.equal(living.algorithmVersion,40);
  assert.equal(living.lifeEnabled,true);
  assert.equal(barren.lifeEnabled,false);
 });

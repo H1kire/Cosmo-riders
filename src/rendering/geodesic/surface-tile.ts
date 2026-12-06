@@ -149,13 +149,15 @@ function plates(seed:number,profile:SurfaceProfile):Plate[]{
 /** Material-specific micro-relief derived only from fields already sampled by geologicalSample. */
 function materialRelief(material:number,province:number,detail:number,frost:number,volcanic:number,micro:number):number{
  switch(material){
-  case 11:return(province-.5)*.010+(detail-.5)*.003;
-  case 13:return(frost-.5)*.008+(detail-.5)*.002;
-  case 14:return(province-.5)*.008+(detail-.5)*.004;
-  case 15:return(frost-.5)*.006+(micro-.5)*.002;
-  case 16:return(detail-.5)*.012+(micro-.5)*.004;
-  case 18:return(volcanic-.5)*.018;
-  case 19:return(volcanic-.5)*.010+(micro-.5)*.004;
+  case 11:return(province-.5)*.010+(detail-.5)*.003; // sulfur crust
+  case 12:return(detail-.5)*.009+(micro-.5)*.003; // hydrocarbon dune grains
+  case 13:return(frost-.5)*.012+(detail-.5)*.004; // fractured water ice
+  case 14:return(province-.5)*.010+(detail-.5)*.005; // iron-rich crust
+  case 15:return(frost-.5)*.009+(micro-.5)*.003; // volatile frost crust
+  case 16:return(detail-.5)*.014+(micro-.5)*.005; // granular impact regolith
+  case 17:return(province-.5)*.006+(micro-.5)*.003; // dense vegetation mat
+  case 18:return(volcanic-.5)*.016+(micro-.5)*.003; // molten flow ridges
+  case 19:return(volcanic-.5)*.012+(micro-.5)*.006; // cooled basalt blocks
   default:return 0;
  }
 }

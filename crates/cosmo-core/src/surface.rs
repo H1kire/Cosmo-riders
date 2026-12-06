@@ -251,16 +251,23 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && material_province*0.72+fbm(d.scale(14.0),seed.wrapping_add(1949),3)*0.28>0.66 { material=15; }
   else if terrain_mask>0.78 { material=16; }
   else if p.volcanic_activity>0.75 && material_province*0.72+fbm(d.scale(if io_like_volcanism{6.0}else{11.0}),seed.wrapping_add(1951),4)*0.28>0.7 { material=18; }
-  else if p.volcanic_activity>0.4 && material_province*0.72+fbm(d.scale(if io_like_volcanism{8.0}else{16.0}),seed.wrapping_add(1963),4)*0.28>0.66 { material=20; }
+  let mut cooling_flow_edge=lava_flow_edge;
+  if p.kind!="volcanic" && p.volcanic_activity>0.22 {
+   let flow_channel=1.0-(regional-0.5).abs()*2.0;
+   let flow_signal=flow_channel+volcanic*0.28;
+   cooling_flow_edge=smooth(0.38,0.54,flow_signal)*(1.0-smooth(0.54,0.7,flow_signal))*volcanic;
+  }
   if p.kind=="volcanic" && lava_flow>0.24 {
    let blend=clamp(lava_flow*0.72,0.0,0.72);
    color=[color[0]+(0.98-color[0])*blend,color[1]+(0.24-color[1])*blend,color[2]+(0.035-color[2])*blend];material=18;
-  }else if p.kind=="volcanic" && lava_flow_edge>0.10 {
-   let blend=clamp(lava_flow_edge*0.82,0.0,0.68);let glass_mask=smooth(0.58,0.82,micro);let cooling_crack=smooth(0.82,0.96,1.0-(detail-0.5).abs()*2.0);
+  }else if cooling_flow_edge>0.10 {
+   let blend=clamp(cooling_flow_edge*0.82,0.0,0.68);
+   let glass_mask=smooth(0.58,0.82,micro)*(0.65+0.35*smooth(0.18,0.62,p.silicate_fraction));
+   let cooling_crack=smooth(0.82,0.96,1.0-(detail-0.5).abs()*2.0);
    let obsidian_color=[0.025,0.022,0.028];let basalt_color=[0.075,0.045,0.04];
    let cooled_color=[0,1,2].map(|i|basalt_color[i]+(obsidian_color[i]-basalt_color[i])*glass_mask);
    color=[0,1,2].map(|i|color[i]+(cooled_color[i]-color[i])*blend);
-   height+=lava_flow_edge*0.0025-cooling_crack*0.0012;rough=clamp(rough+cooling_crack*0.12,0.0,1.0);material=if glass_mask>0.58{19}else{20};
+   height+=cooling_flow_edge*0.0025-cooling_crack*0.0012;rough=clamp(rough+cooling_crack*0.12,0.0,1.0);material=if glass_mask>0.58{19}else{20};
   }
   if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 {
    let vegetation=fbm(d.scale(5.5),seed.wrapping_add(1973),4);

@@ -87,7 +87,7 @@ test('volcanic lava channels use the canonical body-space field in both generato
  assert.ok(rust.includes('height+=lava_flow_edge*0.0025')&&typescript.includes('height+=lavaFlowEdge*.0025'),'cooled crust must form a raised rim along molten channels');
  assert.ok(rust.includes('19=>(volcanic-0.5)*0.004+(micro-0.5)*0.002')&&typescript.includes('case 19:return(volcanic-.5)*.004+(micro-.5)*.002'),'obsidian must retain a smooth glass-like relief');
  assert.ok(rust.includes('20=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004')&&typescript.includes('case 20:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004'),'basalt must carry matching fracture-scale relief in both generators');
- assert.ok(rust.includes('19=>(0.12,(micro-0.5)*0.025)')&&typescript.includes('case 19:target=.12;variation=(micro-.5)*.025'),'obsidian must have low roughness');
+ assert.ok(rust.includes('19=>(0.12,(detail-0.5)*0.025)')&&typescript.includes('case 19:target=.12;variation=(detail-.5)*.025'),'obsidian must have low roughness');
  assert.ok(rust.includes('20=>(0.80,(detail-0.5)*0.14+(volcanic-0.5)*0.04)')&&typescript.includes('case 20:target=.80;variation=(detail-.5)*.14+(volcanic-.5)*.04'),'basalt roughness must reflect fracture and volcanic variation');
  assert.ok(rust.includes('cooling_crack*0.0012')&&typescript.includes('coolingCrack*.0012'),'cooling cracks must cut shallow grooves into the crust');
  assert.ok(rust.includes('material=if glass_mask>0.58{19}else{20}')&&typescript.includes('material=glassMask>.58?19:20'),'cooling transition must distinguish obsidian patches from basalt');

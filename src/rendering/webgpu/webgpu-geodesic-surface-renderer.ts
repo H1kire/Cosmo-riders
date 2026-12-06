@@ -376,8 +376,16 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   var emissive = vec3<f32>(0.0);
   // Only explicit exposed magma emits light; ordinary volcanic rock and lava crust remain lit by stars.
   if (materialId == 18) {
-    let crackPattern = 0.72 + 0.28 * clamp(baseColor.r * 1.5, 0.0, 1.0);
-    emissive = baseColor * vec3<f32>(2.8, 0.78, 0.18) * crackPattern;
+    // Body-local geometric normals keep the molten fissure field continuous across geodesic tile seams.
+    let p = normalize(geometricNormal);
+    let veinA = abs(sin(dot(p, vec3<f32>(17.0, 31.0, 13.0)) * 92.0
+      + sin(dot(p, vec3<f32>(7.0, 11.0, 19.0)) * 37.0)));
+    let veinB = abs(sin(dot(p, vec3<f32>(29.0, 5.0, 23.0)) * 76.0
+      + sin(dot(p, vec3<f32>(13.0, 17.0, 3.0)) * 31.0)));
+    let fissure = 1.0 - smoothstep(0.025, 0.095, min(veinA, veinB));
+    let moltenBase = baseColor * vec3<f32>(1.35, 0.34, 0.055);
+    let hotFissure = vec3<f32>(4.0, 1.12, 0.16) * (0.82 + 0.18 * clamp(baseColor.r, 0.0, 1.0));
+    emissive = mix(moltenBase, hotFissure, fissure);
   }
   // Thermal emission is independent of stellar illumination and remains visible on the night side.
   let thermalRadiance = u.thermalEmission.rgb * max(u.thermalEmission.w, 0.0);

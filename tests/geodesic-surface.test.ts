@@ -606,7 +606,9 @@ test('directional material relief uses deterministic world-space axes in Rust an
  assert.ok(rustRelief>rust.indexOf('let vein_field='),'Rust relief must use the final material after body-specific geology and mineral-vein overrides');
  assert.ok(tsRelief<ts.indexOf('rough=materialRoughness(material,rough,detail,frost,volcanic)'));
  assert.ok(rustRelief<rust.indexOf('rough=material_roughness(material,rough,detail,frost,volcanic)'));
- assert.ok(ts.slice(tsRelief-120,tsRelief).includes("p.bodyId!=='moon'"));
- assert.ok(rust.slice(rustRelief-120,rustRelief).includes('p.body_id!="moon"'));
+ const tsGuard=ts.lastIndexOf("if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){",tsRelief);
+ const rustGuard=rust.lastIndexOf('if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{',rustRelief);
+ assert.ok(tsGuard>=ts.indexOf('const veinField=')&&ts.indexOf('}',tsRelief)>tsRelief,'TypeScript directional relief must remain inside the non-Moon final-material block');
+ assert.ok(rustGuard>=rust.indexOf('let vein_field=')&&rust.indexOf('}',rustRelief)>rustRelief,'Rust directional relief must remain inside the non-Moon final-material block');
  assert.ok(profile.includes('algorithmVersion:36'));
 });

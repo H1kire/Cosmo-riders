@@ -547,7 +547,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   rough=clamp(rough+sulfate_deposit*0.16,0.0,1.0);
  }else if evaporite_host&&mixed_salt_deposit>0.006{
   material=26;
-  color=[color[0]+(0.84-color[0])*mixed_salt_deposit*0.58,color[1]+(0.88-color[1])*0.58,color[2]+(0.94-color[2])*mixed_salt_deposit*0.58];
+  color=[color[0]+(0.84-color[0])*mixed_salt_deposit*0.58,color[1]+(0.88-color[1])*mixed_salt_deposit*0.58,color[2]+(0.94-color[2])*mixed_salt_deposit*0.58];
   height+=mixed_salt_deposit*0.0015-mixed_salt_deposit*p.erosion*0.00018;
   rough=clamp(rough-mixed_salt_deposit*0.08,0.0,1.0);
  }

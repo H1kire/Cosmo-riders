@@ -180,6 +180,30 @@ function materialRoughness(material:number,base:number,detail:number,frost:numbe
  return clamp(base*.35+target*.65+variation);
 }
 
+/** Directional ridges are derived from a seeded world-space axis, never tile UVs or extra noise samples. */
+function materialDirectionalRelief(d:Vec3,seed:number,material:number):number{
+ let frequency=0,amplitude=0,mode=0;
+ switch(material){
+  case 12:frequency=18;amplitude=.006;mode=1;break; // hydrocarbon dune ridges
+  case 13:frequency=13;amplitude=.008;mode=2;break; // long ice fracture troughs
+  case 15:frequency=20;amplitude=.004;mode=1;break; // volatile frost bands
+  case 18:frequency=11;amplitude=.007;mode=1;break; // lava-flow bands
+  case 19:frequency=16;amplitude=.006;mode=3;break; // aligned basalt ridges
+  default:return 0;
+ }
+ const axisSeed=(seed+material*37)|0;
+ const raw:[number,number,number]=[
+  hash(0,0,0,axisSeed)*2-1,hash(1,0,0,axisSeed)*2-1,hash(0,1,0,axisSeed)*2-1
+ ];
+ const length=Math.hypot(raw[0],raw[1],raw[2]);
+ const axis:[number,number,number]=length>1e-9?[raw[0]/length,raw[1]/length,raw[2]/length]:[0,1,0];
+ const phase=hash(3,5,7,axisSeed)*Math.PI*2;
+ const wave=Math.sin((d[0]*axis[0]+d[1]*axis[1]+d[2]*axis[2])*frequency*Math.PI+phase);
+ if(mode===2){const ridge=smooth(.82,.98,1-Math.abs(wave));return(.12-ridge)*amplitude;}
+ if(mode===3){const ridge=smooth(.78,.97,1-Math.abs(wave));return(ridge-.1)*amplitude;}
+ return wave*amplitude;
+}
+
 function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
@@ -337,6 +361,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
   // Material relief shares the height field used to derive normals, preserving page/LOD seams.
   height+=materialRelief(material,materialProvince,detail,frost,volcanic,micro);
+  height+=materialDirectionalRelief(d,seed,material);
  }
  if(p.bodyId==='moon'){
   // Body-space impact weathering is shared by every geodesic face and LOD.

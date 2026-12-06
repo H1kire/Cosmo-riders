@@ -160,6 +160,24 @@ function materialRelief(material:number,province:number,detail:number,frost:numb
  }
 }
 
+/** Material-specific micro-roughness reuses existing geological fields; direction-space inputs keep seams stable. */
+function materialRoughness(material:number,base:number,detail:number,frost:number,volcanic:number):number{
+ let target:number|undefined,variation=0;
+ switch(material){
+  case 11:target=.78;variation=(detail-.5)*.12;break; // sulfur deposits
+  case 12:target=.2;variation=(detail-.5)*.08;break; // hydrocarbon-rich surface
+  case 13:target=.16;variation=(frost-.5)*.08;break; // water ice
+  case 14:target=.86;variation=(detail-.5)*.06;break; // iron oxide crust
+  case 15:target=.12;variation=(frost-.5)*.06;break; // volatile frost
+  case 16:target=.94;variation=(detail-.5)*.08;break; // impact-broken regolith
+  case 17:target=.82;variation=(detail-.5)*.1;break; // vegetation cover
+  case 18:target=.28;variation=(volcanic-.5)*.1;break; // molten lava
+  case 19:target=.76;variation=(detail-.5)*.08;break; // cooled basalt
+  default:return base;
+ }
+ return clamp(base*.35+target*.65+variation);
+}
+
 function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
@@ -515,6 +533,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  rough=clamp(rough+ironVein*.18+sulfurVein*.12+alterationHalo*.035);
  if(sulfurVein>ironVein&&sulfurVein>.28&&(material===1||material===5||material===11))material=11;
  else if(ironVein>.28&&(material===1||material===14))material=14;
+ rough=materialRoughness(material,rough,detail,frost,volcanic);
  color=enrichPalette(color,d,p,material);
  return{color,height,rough,material};
 }

@@ -54,6 +54,23 @@ fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,mi
  }
 }
 
+/// Material-specific micro-roughness reuses geological fields already sampled in direction space.
+fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f64{
+ let (target,variation)=match material{
+  11=>(0.78,(detail-0.5)*0.12), // sulfur deposits
+  12=>(0.20,(detail-0.5)*0.08), // hydrocarbon-rich surface
+  13=>(0.16,(frost-0.5)*0.08), // water ice
+  14=>(0.86,(detail-0.5)*0.06), // iron oxide crust
+  15=>(0.12,(frost-0.5)*0.06), // volatile frost
+  16=>(0.94,(detail-0.5)*0.08), // impact-broken regolith
+  17=>(0.82,(detail-0.5)*0.10), // vegetation cover
+  18=>(0.28,(volcanic-0.5)*0.10), // molten lava
+  19=>(0.76,(detail-0.5)*0.08), // cooled basalt
+  _=>return base
+ };
+ clamp(base*0.35+target*0.65+variation,0.0,1.0)
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -433,6 +450,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  rough=clamp(rough+iron_vein*0.18+sulfur_vein*0.12+alteration_halo*0.035,0.0,1.0);
  if sulfur_vein>iron_vein && sulfur_vein>0.28 && (material==1||material==5||material==11){material=11;}
  else if iron_vein>0.28 && (material==1||material==14){material=14;}
+ rough=material_roughness(material,rough,detail,frost,volcanic);
  color=enrich_palette(color,d,p,material);
  Sample{color,height,rough,material}
 }
@@ -659,6 +677,9 @@ mod tests {
   assert!(values.iter().all(|value|value.is_finite()&&value.abs()<0.01));
   for i in 0..values.len(){for j in i+1..values.len(){assert!((values[i]-values[j]).abs()>1e-7,"material relief signatures must differ");}}
   assert_eq!(material_relief(1,province,detail,frost,volcanic,micro),0.0);
+  let signatures=[11,12,13,14,15,16,17,18,19].map(|id|material_roughness(id,0.5,detail,frost,volcanic));
+  assert!(signatures.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0));
+  assert!(signatures.iter().any(|value|*value<0.25)&&signatures.iter().any(|value|*value>0.8));
  }
  #[test]
  fn generated_channels_have_expected_sizes_and_are_deterministic(){

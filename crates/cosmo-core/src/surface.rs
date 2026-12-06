@@ -73,6 +73,26 @@ fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f
  clamp(base*0.35+target*0.65+variation,0.0,1.0)
 }
 
+/// Seeded directional relief uses a global spherical axis and adds no noise samples.
+fn material_directional_relief(d:Vec3,seed:u32,material:u8)->f64{
+ let (frequency,amplitude,mode)=match material{
+  12=>(18.0,0.006,1), // hydrocarbon dune ridges
+  13=>(13.0,0.008,2), // long ice fracture troughs
+  15=>(20.0,0.004,1), // volatile frost bands
+  18=>(11.0,0.007,1), // lava-flow bands
+  19=>(16.0,0.006,3), // aligned basalt ridges
+  _=>return 0.0
+ };
+ let axis_seed=seed.wrapping_add(material as u32*37);
+ let raw=Vec3::new(hash(0,0,0,axis_seed)*2.0-1.0,hash(1,0,0,axis_seed)*2.0-1.0,hash(0,1,0,axis_seed)*2.0-1.0);
+ let axis=normalize(raw);
+ let phase=hash(3,5,7,axis_seed)*std::f64::consts::PI*2.0;
+ let wave=(d.dot(axis)*frequency*std::f64::consts::PI+phase).sin();
+ if mode==2{let ridge=smooth(0.82,0.98,1.0-wave.abs());(0.12-ridge)*amplitude}
+ else if mode==3{let ridge=smooth(0.78,0.97,1.0-wave.abs());(ridge-0.1)*amplitude}
+ else{wave*amplitude}
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -246,6 +266,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
   // receive shallow relief; the normal channel is derived from this same height field.
   height+=material_relief(material,material_province,detail,frost,volcanic,micro);
+  height+=material_directional_relief(d,seed,material);
  }
  if p.body_id=="moon" {
   // Body-space impact weathering shared by every geodesic face and LOD.

@@ -104,9 +104,18 @@ function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,mate
  if(material===2||material===6){color[0]+=.025+detail*.035;color[1]+=detail*.018;}
  else if(material===3||material===9){color[2]+=.025+regional*.035;}
  else if(material===4){color[1]+=.018;color[2]+=.035;}
- else if(material===5||material===11||material===12){color[0]+=.035;color[1]+=.012;}
- else if(material===7||material===13){color[0]+=.025;color[1]+=.018;}
+ else if(material===5){color[0]+=.035;color[1]+=.012;}
+ else if(material===7){color[0]+=.025;color[1]+=.018;}
  else if(material===10){color[1]+=.012;color[2]+=.025;}
+ else if(material===11){color[0]+=.075+detail*.035;color[1]+=.045+detail*.025;color[2]-=.025;}
+ else if(material===12){color[0]-=.035;color[1]-=.015;color[2]+=.012;}
+ else if(material===13){color[1]+=.035+detail*.02;color[2]+=.075+regional*.025;}
+ else if(material===14){color[0]+=.075+detail*.025;color[1]+=.018;color[2]-=.018;}
+ else if(material===15){color[0]-=.005;color[1]+=.045+detail*.02;color[2]+=.075+regional*.02;}
+ else if(material===16){color[0]-=.025;color[1]-=.018;color[2]-=.012;}
+ else if(material===17){color[0]-=.018;color[1]+=.045+detail*.02;color[2]-=.012;}
+ else if(material===18){color[0]+=.085+detail*.025;color[1]+=.025;color[2]-=.025;}
+ else if(material===19){color[0]-=.055;color[1]-=.05;color[2]-=.04;}
  return color.map(value=>clamp(value)) as [number,number,number];
 }
 function terrainVariation(d:Vec3,p:SurfaceProfile,seed:number,baseHeight:number):{height:number;rough:number;mask:number}{

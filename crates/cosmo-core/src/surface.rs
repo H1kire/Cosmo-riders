@@ -564,6 +564,9 @@ fn enrich_palette(mut c:[f64;3], d:Vec3, p:&SurfaceProfile, material:u8)->[f64;3
   18 => { c[0]+=0.085+detail*0.025; c[1]+=0.025; c[2]-=0.025; }
   19 => { c[0]-=0.055; c[1]-=0.05; c[2]-=0.04; }
   20 => { c[0]+=0.018; c[1]+=0.006; c[2]-=0.008; }
+  21 => { c[0]+=0.045+detail*0.025; c[1]+=0.055+detail*0.025; c[2]+=0.075+regional*0.025; } // quartz silica
+  22 => { c[0]+=0.085+detail*0.035; c[1]+=0.035+detail*0.018; c[2]-=0.018; } // iron oxide
+  23 => { c[0]+=0.035+detail*0.02; c[1]+=0.045+detail*0.02; c[2]+=0.055+regional*0.025; } // sulfide mineral
   _ => {}
  }
  c.map(|v|clamp(v,0.0,1.0))

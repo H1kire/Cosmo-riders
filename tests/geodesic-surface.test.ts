@@ -600,5 +600,13 @@ test('directional material relief uses deterministic world-space axes in Rust an
  for(const token of ['12=>','13=>','15=>','18=>','19=>','hash(0,0,0,axis_seed)','d.dot(axis)','height+=material_directional_relief(d,seed,material)'])assert.ok(rust.includes(token),token);
  assert.ok(!tsHelper.includes('fbm(')&&!rustHelper.includes('fbm('),'directional relief must not add noise samples');
  assert.ok(tsHelper.includes('hash(')&&rustHelper.includes('hash('),'orientation must be deterministic from the body seed');
+ const tsRelief=ts.indexOf('height+=materialDirectionalRelief(d,seed,material)');
+ const rustRelief=rust.indexOf('height+=material_directional_relief(d,seed,material)');
+ assert.ok(tsRelief>ts.indexOf('const veinField='),'TypeScript relief must use the final material after body-specific geology and mineral-vein overrides');
+ assert.ok(rustRelief>rust.indexOf('let vein_field='),'Rust relief must use the final material after body-specific geology and mineral-vein overrides');
+ assert.ok(tsRelief<ts.indexOf('rough=materialRoughness(material,rough,detail,frost,volcanic)'));
+ assert.ok(rustRelief<rust.indexOf('rough=material_roughness(material,rough,detail,frost,volcanic)'));
+ assert.ok(ts.slice(tsRelief-120,tsRelief).includes("p.bodyId!=='moon'"));
+ assert.ok(rust.slice(rustRelief-120,rustRelief).includes('p.body_id!="moon"'));
  assert.ok(profile.includes('algorithmVersion:36'));
 });

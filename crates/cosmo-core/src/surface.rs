@@ -171,9 +171,12 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let strata_exposure=sediment_activity*(0.08+strata_lens*0.92)*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88);
    // Iron/sulfur-rich beds read warmer; hydrated and volatile-rich beds stay cooler.
    // Pigment contrast is stronger on exposed strata without introducing new noise samples.
-   let bed_tone=[0.075+p.iron_fraction*0.11+p.sulfur_fraction*0.075,
-    0.045+p.water_fraction*0.075+p.silicate_fraction*0.025,
-    0.028+p.volatile_fraction*0.075+p.water_fraction*0.025];
+   let iron_oxide=clamp(p.iron_fraction*0.85,0.0,1.0);
+   let sulfur_mineral=clamp(p.sulfur_fraction*1.8,0.0,1.0);
+   let silicate_mineral=clamp(p.silicate_fraction*0.75,0.0,1.0);
+   let bed_tone=[0.075+p.iron_fraction*0.11+p.sulfur_fraction*0.075+iron_oxide*0.045+sulfur_mineral*0.025,
+    0.045+p.water_fraction*0.075+p.silicate_fraction*0.025+sulfur_mineral*0.045+silicate_mineral*0.012,
+    0.028+p.volatile_fraction*0.075+p.water_fraction*0.025+silicate_mineral*0.025-iron_oxide*0.012];
    // Silicate/iron/sulfur-rich beds resist erosion; hydrated/volatile-rich beds weather faster.
    // The smooth alternating layer term represents compacted versus weaker sediment packages.
    let strata_hardness=clamp(0.28+p.silicate_fraction*0.34+p.iron_fraction*0.22

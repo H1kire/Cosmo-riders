@@ -349,9 +349,15 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   if (materialId == 18) { roughness = min(roughness, 0.30); } // exposed molten material
   if (materialId == 19) { roughness = min(roughness, 0.14); } // glassy cooled obsidian
   if (materialId == 20) { roughness = max(roughness, 0.78); } // fractured cooled basalt
+   if (materialId == 21) { roughness = min(roughness, 0.20); } // hydrothermal quartz
+   if (materialId == 22) { roughness = max(roughness, 0.68); } // hydrothermal iron oxide
+   if (materialId == 23) { roughness = max(roughness, 0.82); } // hydrothermal sulfide
   var metallic = 0.0;
   if (materialId == 2) { metallic = 0.12; }
   if (materialId == 14) { metallic = 0.42; }
+   if (materialId == 21) { metallic = 0.08; }
+   if (materialId == 22) { metallic = 0.18; }
+   if (materialId == 23) { metallic = 0.24; }
   let light = normalize(u.lightDirection.xyz);
   let view = normalize(u.cameraPosition.xyz - input.worldPosition);
   let halfVector = normalize(light + view);
@@ -369,6 +375,9 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   if (materialId == 10) { materialColor *= vec3<f32>(0.96, 1.0, 1.04); }
   if (materialId == 11) { materialColor *= vec3<f32>(1.04, 1.0, 0.94); }
   if (materialId == 12) { materialColor *= vec3<f32>(1.10, 1.03, 0.90); }
+   if (materialId == 21) { materialColor *= vec3<f32>(1.12, 1.14, 1.18); }
+   if (materialId == 22) { materialColor *= vec3<f32>(1.12, 0.92, 0.72); }
+   if (materialId == 23) { materialColor *= vec3<f32>(1.12, 1.02, 0.82); }
   let diffuse = diffuseWeight * materialColor / PI;
   let direct = (diffuse + specular) * nDotL * shadowVisibility(input.worldPosition) * max(u.cameraPosition.w, 0.0);
 

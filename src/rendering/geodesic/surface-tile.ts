@@ -232,6 +232,14 @@ function materialDirectionalRelief(d:Vec3,seed:number,material:number):number{
  return wave*amplitude;
 }
 
+// Evaporite crusts dissolve under residual liquid water and abrade under wind exposure.
+function evaporiteRetentionFactor(wetExposure:number,windActivity:number,iceFraction:number):number{
+ const ice=clamp(iceFraction);
+ const wetDissolution=clamp(wetExposure*(1-ice*.7));
+ const aeolianAbrasion=clamp(windActivity*(1-ice*.55));
+ return clamp(1-wetDissolution*.48-aeolianAbrasion*.58,.18,1);
+}
+
 function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
@@ -616,11 +624,16 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  // because the current body catalogue does not expose measured sulfate, sodium or chloride abundances.
  const evaporativeStress=smooth(270,330,p.temperatureK)*(1-smooth(1e6,1e7,p.pressurePa));
  const evaporationPotential=clamp(liquidWaterAvailability*evaporativeStress*(.35+.65*p.erosion));
+ // Residual wet exposure dissolves salts; wind activity abrades exposed crusts.
+ // This is an environmental preservation proxy, not a time-stepped geology simulation.
+ const evaporiteWetExposure=liquidWaterAvailability*(1-evaporativeStress*.72);
+ const evaporiteRetention=evaporiteRetentionFactor(evaporiteWetExposure,generatorParams.windActivity,p.iceFraction);
+ const evaporiteWeathering=1-evaporiteRetention;
  const evaporiteLens=smooth(.43,.73,regional)*(.4+.6*smooth(.22,.58,macro));
  const sulfateSourceProxy=clamp(p.sulfurFraction*4+p.volatileFraction*1.8);
  const mixedSaltSourceProxy=clamp(p.volatileFraction*2.2+p.silicateFraction*.45);
- const sulfateDeposit=evaporationPotential*sulfateSourceProxy*evaporiteLens;
- const mixedSaltDeposit=evaporationPotential*mixedSaltSourceProxy*evaporiteLens;
+ const sulfateDeposit=evaporationPotential*sulfateSourceProxy*evaporiteLens*evaporiteRetention;
+ const mixedSaltDeposit=evaporationPotential*mixedSaltSourceProxy*evaporiteLens*evaporiteRetention;
  const evaporiteHost=material===1||material===2||material===4||material===6||material===14||material===24;
  if(evaporiteHost&&sulfateDeposit>.0025){
   material=25;
@@ -632,6 +645,12 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=[color[0]+(.84-color[0])*mixedSaltDeposit*.58,color[1]+(.88-color[1])*mixedSaltDeposit*.58,color[2]+(.94-color[2])*mixedSaltDeposit*.58];
   height+=mixedSaltDeposit*.0015-mixedSaltDeposit*p.erosion*.00018;
   rough=clamp(rough-mixedSaltDeposit*.08);
+ }
+ if(material===25||material===26){
+  // Weathered deposits become thinner, duller and more granular before the host is exposed.
+  color=[color[0]*(1-evaporiteWeathering*.10),color[1]*(1-evaporiteWeathering*.14),color[2]*(1-evaporiteWeathering*.18)];
+  height-=evaporiteWeathering*.00045;
+  rough=clamp(rough+evaporiteWeathering*.075);
  }
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
   // Material relief shares the height field used to derive normals, preserving page/LOD seams.

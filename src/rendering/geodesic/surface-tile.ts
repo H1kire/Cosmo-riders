@@ -80,7 +80,7 @@ function enrichTerrainDetail(input:[number,number,number],d:Vec3,p:SurfaceProfil
  const accent:Vec3=material===2||material===6?[.012,.006,-.004]
   :material===3||material===9?[-.003,.004,.015]
   :material===4?[.012,.016,.026]
-  :material===5||material===11||material===18?[.02,.008,-.006]
+  :material===5||material===11||material===18||material===20?[.02,.008,-.006]
   :material===14?[.018,.01,-.004]:[.004,.003,.002];
  return[
   clamp(input[0]*contrast+tint*.7+(regional-.5)*.012+accent[0]*fine*4),
@@ -116,6 +116,7 @@ function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,mate
  else if(material===17){color[0]-=.018;color[1]+=.045+detail*.02;color[2]-=.012;}
  else if(material===18){color[0]+=.085+detail*.025;color[1]+=.025;color[2]-=.025;}
  else if(material===19){color[0]-=.055;color[1]-=.05;color[2]-=.04;}
+ else if(material===20){color[0]+=.018;color[1]+=.006;color[2]-=.008;}
  return color.map(value=>clamp(value)) as [number,number,number];
 }
 function terrainVariation(d:Vec3,p:SurfaceProfile,seed:number,baseHeight:number):{height:number;rough:number;mask:number}{

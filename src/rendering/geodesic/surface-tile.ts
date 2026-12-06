@@ -160,6 +160,9 @@ function materialRelief(material:number,province:number,detail:number,frost:numb
   case 18:return(volcanic-.5)*.016+(micro-.5)*.003; // molten flow ridges
   case 19:return(volcanic-.5)*.004+(micro-.5)*.002; // smooth glassy obsidian
   case 20:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004; // fractured cooled basalt crust
+  case 21:return(detail-.5)*.003+(micro-.5)*.001; // hydrothermal quartz silica
+  case 22:return(province-.5)*.012+(detail-.5)*.006; // hydrothermal iron oxide
+  case 23:return(detail-.5)*.014+(micro-.5)*.005; // hydrothermal sulfide crust
   default:return 0;
  }
 }
@@ -178,6 +181,9 @@ function materialRoughness(material:number,base:number,detail:number,frost:numbe
   case 18:target=.28;variation=(volcanic-.5)*.1;break; // molten lava
   case 19:target=.12;variation=(detail-.5)*.025;break; // glassy obsidian
   case 20:target=.80;variation=(detail-.5)*.14+(volcanic-.5)*.04;break; // fractured cooled basalt
+  case 21:target=.18;variation=(detail-.5)*.035;break; // silica-rich quartz veins
+  case 22:target=.72;variation=(detail-.5)*.09;break; // iron oxide crust
+  case 23:target=.88;variation=(detail-.5)*.08;break; // sulfide mineral crust
   default:return base;
  }
  return clamp(base*.35+target*.65+variation);
@@ -193,6 +199,9 @@ function materialDirectionalRelief(d:Vec3,seed:number,material:number):number{
   case 18:frequency=11;amplitude=.007;mode=1;break; // lava-flow bands
   case 19:frequency=0;amplitude=0;mode=0;break; // smooth obsidian surface
   case 20:frequency=16;amplitude=.006;mode=3;break; // aligned basalt ridges
+  case 21:frequency=0;amplitude=0;mode=0;break; // compact quartz veins
+  case 22:frequency=12;amplitude=.003;mode=2;break; // iron alteration bands
+  case 23:frequency=19;amplitude=.004;mode=3;break; // sulfide fracture bands
   default:return 0;
  }
  const axisSeed=(seed+material*37)|0;
@@ -557,6 +566,10 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  // Water-rock alteration forms broad halos around active mineralized fractures.
  const alterationActivity=clamp(p.waterFraction*(.25+p.tectonicActivity*.55+p.volcanicActivity*.2)*(1-p.iceFraction*.85));
  const alterationHalo=smooth(.42,.78,veinContour)*alterationActivity;
+ const hydrothermalActivity=clamp(alterationActivity*(.35+p.tectonicActivity*.35+p.volcanicActivity*.3));
+ const quartzDeposit=veinNetwork*hydrothermalActivity*clamp((p.silicateFraction-.28)*2.2)*clamp((p.waterFraction-.08)*2.4);
+ const ironHydrothermal=veinNetwork*hydrothermalActivity*clamp((p.ironFraction-.18)*2.4)*clamp((.72-p.sulfurFraction)*1.8);
+ const sulfideHydrothermal=veinNetwork*hydrothermalActivity*clamp((p.sulfurFraction-.035)*4.2)*clamp((p.ironFraction-.08)*1.8);
  color=[
   clamp(color[0]+ironVein*.105+sulfurVein*.16),
   clamp(color[1]+ironVein*.045+sulfurVein*.105),
@@ -565,10 +578,11 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  const alterationBlend=alterationHalo*.14;
  color=[color[0]+(.62-color[0])*alterationBlend,color[1]+(.43-color[1])*alterationBlend,color[2]+(.22-color[2])*alterationBlend];
  height-=alterationHalo*alterationActivity*.0015;
- height+=ironVein*.004+sulfurVein*.003;
+ height+=ironVein*.004+sulfurVein*.003+quartzDeposit*.002+ironHydrothermal*.003+sulfideHydrothermal*.003;
  rough=clamp(rough+ironVein*.18+sulfurVein*.12+alterationHalo*.035);
- if(sulfurVein>ironVein&&sulfurVein>.28&&(material===1||material===5||material===11))material=11;
- else if(ironVein>.28&&(material===1||material===14))material=14;
+ if(sulfideHydrothermal>.24&&(material===1||material===5||material===11)){material=23;color=[color[0]+sulfideHydrothermal*.13,color[1]+sulfideHydrothermal*.105,color[2]+sulfideHydrothermal*.035];}
+ else if(quartzDeposit>.26&&(material===1||material===14)){material=21;color=[color[0]+quartzDeposit*.17,color[1]+quartzDeposit*.18,color[2]+quartzDeposit*.19];}
+ else if(ironHydrothermal>.24&&(material===1||material===14)){material=22;color=[color[0]+ironHydrothermal*.16,color[1]+ironHydrothermal*.075,color[2]+ironHydrothermal*.025];}
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
   // Material relief shares the height field used to derive normals, preserving page/LOD seams.
   height+=materialRelief(material,materialProvince,detail,frost,volcanic,micro);

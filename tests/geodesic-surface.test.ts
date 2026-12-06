@@ -84,6 +84,7 @@ test('volcanic lava channels use the canonical body-space field in both generato
  assert.ok(rust.includes('lava_flow_edge=smooth(0.38,0.54,flow_signal)')&&typescript.includes('lavaFlowEdge=smooth(.38,.54,flowSignal)'));
  assert.ok(rust.includes('material=18;')&&typescript.includes('material=18;'));
  assert.ok(rust.includes('material=19;')&&typescript.includes('material=19;'));
+ assert.ok(rust.includes('height+=lava_flow_edge*0.0025')&&typescript.includes('height+=lavaFlowEdge*.0025'),'cooled crust must form a raised rim along molten channels');
  assert.ok(rust.includes('height+=lava_flow*0.006-lava_flow_edge*0.0015')&&typescript.includes('height+=lavaFlow*.006-lavaFlowEdge*.0015'));
 });
 

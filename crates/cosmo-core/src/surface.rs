@@ -51,7 +51,8 @@ fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,mi
   16=>(detail-0.5)*0.014+(micro-0.5)*0.005, // granular impact regolith
   17=>(province-0.5)*0.006+(micro-0.5)*0.003, // dense vegetation mat
   18=>(volcanic-0.5)*0.016+(micro-0.5)*0.003, // molten flow ridges
-  19=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004, // fractured cooled basalt crust
+  19=>(volcanic-0.5)*0.004+(micro-0.5)*0.002, // smooth glassy obsidian
+  20=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004, // fractured cooled basalt crust
   _=>0.0
  }
 }
@@ -67,7 +68,8 @@ fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f
   16=>(0.94,(detail-0.5)*0.08), // impact-broken regolith
   17=>(0.82,(detail-0.5)*0.10), // vegetation cover
   18=>(0.28,(volcanic-0.5)*0.10), // molten lava
-  19=>(0.80,(detail-0.5)*0.14+(volcanic-0.5)*0.04), // fractured cooled basalt
+  19=>(0.12,(micro-0.5)*0.025), // glassy obsidian
+  20=>(0.80,(detail-0.5)*0.14+(volcanic-0.5)*0.04), // fractured cooled basalt
   _=>return base
  };
  clamp(base*0.35+target*0.65+variation,0.0,1.0)
@@ -80,7 +82,8 @@ fn material_directional_relief(d:Vec3,seed:u32,material:u8)->f64{
   13=>(13.0,0.008,2), // long ice fracture troughs
   15=>(20.0,0.004,1), // volatile frost bands
   18=>(11.0,0.007,1), // lava-flow bands
-  19=>(16.0,0.006,3), // aligned basalt ridges
+  19=>(0.0,0.0,0), // smooth obsidian surface
+  20=>(16.0,0.006,3), // aligned basalt ridges
   _=>return 0.0
  };
  let axis_seed=seed.wrapping_add(material as u32*37);
@@ -253,8 +256,11 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let blend=clamp(lava_flow*0.72,0.0,0.72);
    color=[color[0]+(0.98-color[0])*blend,color[1]+(0.24-color[1])*blend,color[2]+(0.035-color[2])*blend];material=18;
   }else if p.kind=="volcanic" && lava_flow_edge>0.10 {
-   let blend=clamp(lava_flow_edge*0.82,0.0,0.68);
-   color=[color[0]+(0.075-color[0])*blend,color[1]+(0.045-color[1])*blend,color[2]+(0.04-color[2])*blend];height+=lava_flow_edge*0.0025;material=19;
+   let blend=clamp(lava_flow_edge*0.82,0.0,0.68);let glass_mask=smooth(0.58,0.82,micro);let cooling_crack=smooth(0.82,0.96,1.0-(detail-0.5).abs()*2.0);
+   let obsidian_color=[0.025,0.022,0.028];let basalt_color=[0.075,0.045,0.04];
+   let cooled_color=[0,1,2].map(|i|basalt_color[i]+(obsidian_color[i]-basalt_color[i])*glass_mask);
+   color=[0,1,2].map(|i|color[i]+(cooled_color[i]-color[i])*blend);
+   height+=lava_flow_edge*0.0025-cooling_crack*0.0012;rough=clamp(rough+cooling_crack*0.12,0.0,1.0);material=if glass_mask>0.58{19}else{20};
   }
   if p.life_enabled && p.water_fraction>0.2 && p.temperature_k>=240.0 && p.temperature_k<=330.0 && p.pressure_pa>=1000.0 {
    let vegetation=fbm(d.scale(5.5),seed.wrapping_add(1973),4);

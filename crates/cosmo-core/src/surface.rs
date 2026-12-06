@@ -251,7 +251,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   else if p.volatile_fraction>0.3 && p.temperature_k<120.0 && material_province*0.72+fbm(d.scale(14.0),seed.wrapping_add(1949),3)*0.28>0.66 { material=15; }
   else if terrain_mask>0.78 { material=16; }
   else if p.volcanic_activity>0.75 && material_province*0.72+fbm(d.scale(if io_like_volcanism{6.0}else{11.0}),seed.wrapping_add(1951),4)*0.28>0.7 { material=18; }
-  else if p.volcanic_activity>0.4 && material_province*0.72+fbm(d.scale(if io_like_volcanism{8.0}else{16.0}),seed.wrapping_add(1963),4)*0.28>0.66 { material=19; }
+  else if p.volcanic_activity>0.4 && material_province*0.72+fbm(d.scale(if io_like_volcanism{8.0}else{16.0}),seed.wrapping_add(1963),4)*0.28>0.66 { material=20; }
   if p.kind=="volcanic" && lava_flow>0.24 {
    let blend=clamp(lava_flow*0.72,0.0,0.72);
    color=[color[0]+(0.98-color[0])*blend,color[1]+(0.24-color[1])*blend,color[2]+(0.035-color[2])*blend];material=18;

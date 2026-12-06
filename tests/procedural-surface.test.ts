@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stableSeed,fbm3,fbmPerlin3,ridged3,worley3,domainWarp3 } from '../src/rendering/procedural-surface/noise.ts';
-import { createSurfaceProfile,sampleSurface,generateSurfaceCubeMaps,surfaceResolutionForProjectedRadius,resolveSurfaceMapResolution,MAX_SURFACE_MAP_RESOLUTION,cubeFaceDirection,surfaceProfileKey } from '../src/rendering/procedural-surface/surface-generator.ts';
+import { createSurfaceProfile,sampleSurface,generateSurfaceCubeMaps,surfaceResolutionForProjectedRadius,resolveSurfaceMapResolution,MAX_SURFACE_MAP_RESOLUTION,cubeFaceDirection,surfaceProfileKey,sedimentTransportFactor } from '../src/rendering/procedural-surface/surface-generator.ts';
 import { SurfaceMapCache } from '../src/rendering/procedural-surface/surface-map-cache.ts';
 import { CelestialBody } from '../src/physics/celestial-body.ts';
 
@@ -19,6 +19,16 @@ const bodies={
  europa:{id:'europa',massKg:4.8e22,meanRadiusM:1560800},
  titan:{id:'titan',massKg:1.345e23,meanRadiusM:2574700}
 };
+test('sediment transport is bounded and responds to runoff, wind and basin convergence',()=>{
+ const dry=sedimentTransportFactor(0,0,.8,.8);
+ const runoff=sedimentTransportFactor(.8,0,.8,.8);
+ const wind=sedimentTransportFactor(0,.8,.8,.8);
+ const richer=sedimentTransportFactor(.8,0,1,.8);
+ const basin=sedimentTransportFactor(.8,0,.8,1);
+ assert.equal(dry,0);
+ assert.ok(runoff>dry&&wind>dry&&richer>runoff&&basin>runoff);
+ assert.ok([dry,runoff,wind,richer,basin].every(value=>Number.isFinite(value)&&value>=0&&value<=1));
+});
 test('stable seeds and 3D noise are deterministic',()=>{
  const seed=stableSeed('planet-alpha-42');
  assert.equal(seed,stableSeed('planet-alpha-42'));assert.notEqual(seed,stableSeed('planet-alpha-43'));

@@ -17,6 +17,9 @@ export function resolveSurfaceMapResolution(resolution:number):number{
  return Math.min(resolution,MAX_SURFACE_MAP_RESOLUTION);
 }
 const clamp=(v:number,a=0,b=1)=>Math.max(a,Math.min(b,v));
+export function sedimentTransportFactor(runoff:number,wind:number,source:number,basin:number):number{
+ return clamp((runoff*.65+wind*.35)*source*basin);
+}
 const smooth=(a:number,b:number,x:number)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const KNOWN:Record<string,Partial<SurfaceGenerationProfile>>={
  earth:{class:'oceanic',temperatureK:288,pressurePa:101325,waterFraction:.71,iceFraction:.025,ironFraction:.32,silicateFraction:.62,metalFraction:.08,volatileFraction:.03,hydrocarbonFraction:0,sulfurFraction:.01,tectonicActivity:.8,volcanicActivity:.32,impactAge:.18,erosion:.78,rotationFactor:1,mineralComposition:['silicates','feldspar','quartz','iron-oxides','carbonates']},
@@ -246,6 +249,28 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
   if(profile.class==='airless-moon'||profile.impactAge>.72){albedo=albedo.map(v=>v*(.76+craterRim*.3)) as [number,number,number];}
   if(profile.class==='rocky'&&profile.pressurePa>1e4){const weather=profile.erosion*.12;albedo=albedo.map(v=>v*(1-weather)) as [number,number,number];}
  }
+ const sedimentHost=(profile.class==='rocky'||profile.class==='oceanic'||profile.class==='desert')
+  &&profile.silicateFraction>.35&&profile.iceFraction<.45&&profile.volcanicActivity<.58;
+ if(sedimentHost){
+  const atmosphericWeathering=clamp(Math.log10(1+profile.pressurePa)/7);
+  const runoff=clamp(profile.waterFraction*(1-profile.iceFraction*.8)*smooth(245,330,profile.temperatureK)*smooth(611,12000,profile.pressurePa));
+  const wind=clamp(profile.erosion*(.25+atmosphericWeathering*.75)*(1-profile.iceFraction*.55));
+  const lowland=1-smooth(.035,.24,Math.abs(height));
+  const drainage=1-Math.abs(regional-.5)*2;
+  const basin=smooth(.38,.7,broad)*(.3+.7*lowland)*(.28+.72*smooth(.48,.82,drainage));
+  const source=clamp(profile.silicateFraction*.72+profile.ironFraction*.18+profile.volatileFraction*.1);
+  const activity=clamp((profile.waterFraction*.48+atmosphericWeathering*.3+profile.erosion*.22)
+   *clamp((profile.silicateFraction-.25)/.65));
+  const alluvial=sedimentTransportFactor(runoff,wind,source,basin)*activity;
+  if(alluvial>.035&&material!=='water'&&material!=='water-ice'&&material!=='lava'&&material!=='hydrocarbon'){
+   const blend=clamp(alluvial*.34,0,.24);
+   const sedimentTone:[number,number,number]=[.46+iron*.1,.34+profile.waterFraction*.035,.23+profile.volatileFraction*.035];
+   albedo=albedo.map((v,i)=>v*(1-blend)+sedimentTone[i]*blend) as [number,number,number];
+   height+=alluvial*.0022*(.65+lowland*.35);
+   roughness=clamp(roughness+alluvial*.09-blend*.025);
+   if(alluvial>.16)material='sand';
+  }
+ }
  const mineralContrast=clamp(profile.mineralComposition.length/8,.15,1);
  albedo=albedo.map(v=>clamp(v*(.92+mineralContrast*.12))) as [number,number,number];
  const deposit=fbm3(x*21,y*21,z*21,seed+907,4);
@@ -262,7 +287,7 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
  height=clamp(height,-.45,.45);
  return {height,albedo,roughness,material};
 }
-export const SURFACE_GENERATION_VERSION='4.1.0';
+export const SURFACE_GENERATION_VERSION='4.2.0';
 export function surfaceProfileKey(profile:SurfaceGenerationProfile):string{const {id: _bodyId,...generationProfile}=profile;const fingerprint=JSON.stringify(generationProfile);return SURFACE_GENERATION_VERSION+':'+stableSeed(fingerprint).toString(16)+':'+fingerprint;}
 export function surfaceResolutionForProjectedRadius(projectedRadius:number,surfaceClass:SurfaceClass='rocky'):number {
  if(!Number.isFinite(projectedRadius)||projectedRadius<0)throw new RangeError('Projected radius must be finite and non-negative.');

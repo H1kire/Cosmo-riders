@@ -134,6 +134,11 @@ fn secondary_precipitation_factor(weathering:f64,environmental_window:f64,source
  clamp(weathering*environmental_window*source*lens*(0.35+0.65*transport),0.0,1.0)
 }
 
+// Runoff and aeolian transport concentrate available silicate sediment in low-relief basins.
+fn sediment_transport_factor(runoff:f64,wind:f64,source:f64,basin:f64)->f64{
+ clamp((runoff*0.65+wind*0.35)*source*basin,0.0,1.0)
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -280,6 +285,24 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    color=color.map(|value|value*(1.0-strata_scarp*0.12*strata_strength));
    rough=clamp(rough+strata_exposure*(strata_band*0.15-0.02)
     +(1.0-layer_hardness)*strata_band*strata_exposure*0.08+strata_erosion*strata_exposure*0.035+strata_scarp*0.14*strata_strength+weathering_blend*0.12,0.0,1.0);
+   // Alluvial and aeolian sediment gathers in broad lowlands and along convergent drainage bands.
+   let runoff=clamp(p.water_fraction*(1.0-p.ice_fraction*0.8)*smooth(245.0,330.0,p.temperature_k)
+    *smooth(611.0,12000.0,p.pressure_pa),0.0,1.0);
+   let lowland=1.0-smooth(0.035,0.24,height.abs());
+   let drainage=1.0-(regional-0.5).abs()*2.0;
+   let basin_lens=smooth(0.38,0.7,macro_n)*(0.3+0.7*lowland)
+    *(0.28+0.72*smooth(0.48,0.82,drainage));
+   let sediment_source=clamp(p.silicate_fraction*0.72+p.iron_fraction*0.18+p.volatile_fraction*0.10,0.0,1.0);
+   let alluvial=sediment_transport_factor(runoff,wind_activity,sediment_source,basin_lens)
+    *sediment_activity;
+   if alluvial>0.035 {
+    let deposit_blend=clamp(alluvial*0.34,0.0,0.24);
+    let sediment_tone=[0.46+p.iron_fraction*0.10,0.34+p.water_fraction*0.035,0.23+p.volatile_fraction*0.035];
+    color=[0,1,2].map(|i|color[i]*(1.0-deposit_blend)+sediment_tone[i]*deposit_blend);
+    height+=alluvial*0.0022*(0.65+lowland*0.35);
+    rough=clamp(rough+alluvial*0.09-deposit_blend*0.025,0.0,1.0);
+    if alluvial>0.16&&material!=3&&material!=4&&material!=5&&material!=11&&material!=12&&material!=13&&material!=17&&material!=18&&material!=19 { material=6; }
+   }
   }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }
@@ -1024,6 +1047,18 @@ mod tests {
    for channel in 0..3{assert!((a.albedo[channel]-b.albedo[channel]).abs()<1e-12);}
    assert!((a.height_m-b.height_m).abs()<1e-7);assert!((a.roughness-b.roughness).abs()<1e-12);assert_eq!(a.material_id,b.material_id);
   }
+ }
+
+ #[test]
+ fn sediment_transport_increases_with_runoff_source_and_basin_convergence(){
+  let dry=sediment_transport_factor(0.0,0.0,0.8,0.8);
+  let runoff=sediment_transport_factor(0.8,0.0,0.8,0.8);
+  let wind=sediment_transport_factor(0.0,0.8,0.8,0.8);
+  let richer=sediment_transport_factor(0.8,0.0,1.0,0.8);
+  let basin=sediment_transport_factor(0.8,0.0,0.8,1.0);
+  assert_eq!(dry,0.0);
+  assert!(runoff>dry&&wind>dry&&richer>runoff&&basin>runoff);
+  assert!((0.0..=1.0).contains(&basin));
  }
 
  #[test]

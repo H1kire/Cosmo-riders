@@ -157,7 +157,8 @@ function materialRelief(material:number,province:number,detail:number,frost:numb
   case 16:return(detail-.5)*.014+(micro-.5)*.005; // granular impact regolith
   case 17:return(province-.5)*.006+(micro-.5)*.003; // dense vegetation mat
   case 18:return(volcanic-.5)*.016+(micro-.5)*.003; // molten flow ridges
-  case 19:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004; // fractured cooled basalt crust
+  case 19:return(volcanic-.5)*.004+(micro-.5)*.002; // smooth glassy obsidian
+  case 20:return(volcanic-.5)*.014+(detail-.5)*.008+(micro-.5)*.004; // fractured cooled basalt crust
   default:return 0;
  }
 }
@@ -174,7 +175,8 @@ function materialRoughness(material:number,base:number,detail:number,frost:numbe
   case 16:target=.94;variation=(detail-.5)*.08;break; // impact-broken regolith
   case 17:target=.82;variation=(detail-.5)*.1;break; // vegetation cover
   case 18:target=.28;variation=(volcanic-.5)*.1;break; // molten lava
-  case 19:target=.80;variation=(detail-.5)*.14+(volcanic-.5)*.04;break; // fractured cooled basalt
+  case 19:target=.12;variation=(micro-.5)*.025;break; // glassy obsidian
+  case 20:target=.80;variation=(detail-.5)*.14+(volcanic-.5)*.04;break; // fractured cooled basalt
   default:return base;
  }
  return clamp(base*.35+target*.65+variation);
@@ -188,7 +190,8 @@ function materialDirectionalRelief(d:Vec3,seed:number,material:number):number{
   case 13:frequency=13;amplitude=.008;mode=2;break; // long ice fracture troughs
   case 15:frequency=20;amplitude=.004;mode=1;break; // volatile frost bands
   case 18:frequency=11;amplitude=.007;mode=1;break; // lava-flow bands
-  case 19:frequency=16;amplitude=.006;mode=3;break; // aligned basalt ridges
+  case 19:frequency=0;amplitude=0;mode=0;break; // smooth obsidian surface
+  case 20:frequency=16;amplitude=.006;mode=3;break; // aligned basalt ridges
   default:return 0;
  }
  const axisSeed=(seed+material*37)|0;
@@ -351,7 +354,11 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  if(p.kind==="volcanic"&&lavaFlow>.24){
   const blend=clamp(lavaFlow*.72,0,.72);color=[color[0]+(.98-color[0])*blend,color[1]+(.24-color[1])*blend,color[2]+(.035-color[2])*blend];material=18;
  }else if(p.kind==="volcanic"&&lavaFlowEdge>.10){
-  const blend=clamp(lavaFlowEdge*.82,0,.68);color=[color[0]+(.075-color[0])*blend,color[1]+(.045-color[1])*blend,color[2]+(.04-color[2])*blend];height+=lavaFlowEdge*.0025;material=19;
+  const blend=clamp(lavaFlowEdge*.82,0,.68),glassMask=smooth(.58,.82,micro),coolingCrack=smooth(.82,.96,1-Math.abs(detail-.5)*2);
+  const obsidianColor:[number,number,number]=[.025,.022,.028],basaltColor:[number,number,number]=[.075,.045,.04];
+  const cooledColor=basaltColor.map((value,index)=>value+(obsidianColor[index]-value)*glassMask) as [number,number,number];
+  color=color.map((value,index)=>value+(cooledColor[index]-value)*blend) as [number,number,number];
+  height+=lavaFlowEdge*.0025-coolingCrack*.0012;rough=clamp(rough+coolingCrack*.12);material=glassMask>.58?19:20;
  }
  if(p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000){
   const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);

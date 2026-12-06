@@ -256,8 +256,11 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
   const runoff=clamp(profile.waterFraction*(1-profile.iceFraction*.8)*smooth(245,330,profile.temperatureK)*smooth(611,12000,profile.pressurePa));
   const wind=clamp(profile.erosion*(.25+atmosphericWeathering*.75)*(1-profile.iceFraction*.55));
   const lowland=1-smooth(.035,.24,Math.abs(height));
-  const drainage=1-Math.abs(regional-.5)*2;
-  const basin=smooth(.38,.7,broad)*(.3+.7*lowland)*(.28+.72*smooth(.48,.82,drainage));
+  // Match Rust's canonical world-space macro and regional fields exactly.
+  const transportMacro=fbm3(x*3.1,y*3.1,z*3.1,seed,5);
+  const transportRegional=fbm3(x*11,y*11,z*11,seed+31,4);
+  const drainage=1-Math.abs(transportRegional-.5)*2;
+  const basin=smooth(.38,.7,transportMacro)*(.3+.7*lowland)*(.28+.72*smooth(.48,.82,drainage));
   const source=clamp(profile.silicateFraction*.72+profile.ironFraction*.18+profile.volatileFraction*.1);
   const activity=clamp((profile.waterFraction*.48+atmosphericWeathering*.3+profile.erosion*.22)
    *clamp((profile.silicateFraction-.25)/.65));

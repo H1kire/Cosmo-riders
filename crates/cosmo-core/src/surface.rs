@@ -51,7 +51,7 @@ fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,mi
   16=>(detail-0.5)*0.014+(micro-0.5)*0.005, // granular impact regolith
   17=>(province-0.5)*0.006+(micro-0.5)*0.003, // dense vegetation mat
   18=>(volcanic-0.5)*0.016+(micro-0.5)*0.003, // molten flow ridges
-  19=>(volcanic-0.5)*0.012+(micro-0.5)*0.006, // cooled basalt blocks
+  19=>(volcanic-0.5)*0.014+(detail-0.5)*0.008+(micro-0.5)*0.004, // fractured cooled basalt crust
   _=>0.0
  }
 }
@@ -67,7 +67,7 @@ fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f
   16=>(0.94,(detail-0.5)*0.08), // impact-broken regolith
   17=>(0.82,(detail-0.5)*0.10), // vegetation cover
   18=>(0.28,(volcanic-0.5)*0.10), // molten lava
-  19=>(0.76,(detail-0.5)*0.08), // cooled basalt
+  19=>(0.80,(detail-0.5)*0.14+(volcanic-0.5)*0.04), // fractured cooled basalt
   _=>return base
  };
  clamp(base*0.35+target*0.65+variation,0.0,1.0)

@@ -350,7 +350,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  else if(p.volatileFraction>.3&&p.temperatureK<120&&materialProvince*.72+fbm([d[0]*14,d[1]*14,d[2]*14],seed+1949,3)*.28>.66)material=15;
  else if(varied.mask>.78)material=16;
  else if(p.volcanicActivity>.75&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?6:11),d[1]*(ioLikeVolcanism?6:11),d[2]*(ioLikeVolcanism?6:11)],seed+1951,4)*.28>.7)material=18;
- else if(p.volcanicActivity>.4&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?8:16),d[1]*(ioLikeVolcanism?8:16),d[2]*(ioLikeVolcanism?8:16)],seed+1963,4)*.28>.66)material=19;
+ else if(p.volcanicActivity>.4&&materialProvince*.72+fbm([d[0]*(ioLikeVolcanism?8:16),d[1]*(ioLikeVolcanism?8:16),d[2]*(ioLikeVolcanism?8:16)],seed+1963,4)*.28>.66)material=20;
  if(p.kind==="volcanic"&&lavaFlow>.24){
   const blend=clamp(lavaFlow*.72,0,.72);color=[color[0]+(.98-color[0])*blend,color[1]+(.24-color[1])*blend,color[2]+(.035-color[2])*blend];material=18;
  }else if(p.kind==="volcanic"&&lavaFlowEdge>.10){

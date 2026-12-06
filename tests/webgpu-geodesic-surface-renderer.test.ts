@@ -183,7 +183,11 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
   assert.ok(shader.includes(`materialId == ${id}`) && shader.includes(response), `material ${id} must have a dedicated roughness response`);
  }
  assert.ok(shader.includes('if (materialId == 18)'));
- assert.ok(shader.includes('emissive = baseColor * vec3<f32>(2.8, 0.78, 0.18)'));
+ assert.ok(shader.includes('let veinA = abs(sin(dot(p, vec3<f32>(17.0, 31.0, 13.0)) * 92.0'));
+ assert.ok(shader.includes('let veinB = abs(sin(dot(p, vec3<f32>(29.0, 5.0, 23.0)) * 76.0'));
+ assert.ok(shader.includes('let fissure = 1.0 - smoothstep(0.025, 0.095, min(veinA, veinB))'));
+ assert.ok(shader.includes('emissive = mix(moltenBase, hotFissure, fissure)'));
+ assert.ok(shader.includes('Body-local geometric normals keep the molten fissure field continuous across geodesic tile seams.'));
  assert.ok(shader.includes('direct + ambientDiffuse + ambientSpecular + emissive + thermalRadiance'));
  assert.ok(shader.includes('thermalEmission: vec4<f32>'));
  assert.ok(shader.includes('thermalRadiance = u.thermalEmission.rgb * max(u.thermalEmission.w, 0.0)'));

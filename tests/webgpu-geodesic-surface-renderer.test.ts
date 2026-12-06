@@ -183,7 +183,7 @@ test('geodesic PBR shader treats metallic deposits and exposed magma as distinct
   assert.ok(shader.includes(`materialId == ${id}`) && shader.includes(response), `material ${id} must have a dedicated roughness response`);
  }
  assert.ok(shader.includes('if (materialId == 18)'));
-  for(const [id,response] of [[21,'roughness = min(roughness, 0.20)'],[22,'roughness = max(roughness, 0.68)'],[23,'roughness = max(roughness, 0.82)']] as const)assert.ok(shader.includes(`materialId == ${id}`)&&shader.includes(response),`hydrothermal material ${id} must have dedicated PBR roughness`);
+  for(const [id,response] of [[21,'roughness = min(roughness, 0.20)'],[22,'roughness = max(roughness, 0.68)'],[23,'roughness = max(roughness, 0.82)'],[24,'roughness = max(roughness, 0.58)']] as const)assert.ok(shader.includes(`materialId == ${id}`)&&shader.includes(response),`hydrothermal material ${id} must have dedicated PBR roughness`);
  assert.ok(shader.includes('let veinA = abs(sin(dot(p, vec3<f32>(17.0, 31.0, 13.0)) * 92.0'));
  assert.ok(shader.includes('let veinB = abs(sin(dot(p, vec3<f32>(29.0, 5.0, 23.0)) * 76.0'));
  assert.ok(shader.includes('let fissure = 1.0 - smoothstep(0.025, 0.095, min(veinA, veinB))'));

@@ -56,6 +56,7 @@ fn material_relief(material:u8,province:f64,detail:f64,frost:f64,volcanic:f64,mi
   21=>(detail-0.5)*0.003+(micro-0.5)*0.001, // hydrothermal quartz silica
   22=>(province-0.5)*0.012+(detail-0.5)*0.006, // hydrothermal iron oxide
   23=>(detail-0.5)*0.011+(micro-0.5)*0.002, // hydrothermal sulfide fracture relief
+  24=>(province-0.5)*0.007+(detail-0.5)*0.004+(micro-0.5)*0.0015, // layered carbonate beds
   _=>0.0
  }
 }
@@ -76,6 +77,7 @@ fn material_roughness(material:u8,base:f64,detail:f64,frost:f64,volcanic:f64)->f
   21=>(0.18,(detail-0.5)*0.035), // silica-rich quartz veins
   22=>(0.72,(detail-0.5)*0.09), // iron oxide crust
   23=>(0.88,(detail-0.5)*0.08), // sulfide mineral crust
+  24=>(0.62,(detail-0.5)*0.07), // weathered carbonate limestone
   _=>return base
  };
  clamp(base*0.35+target*0.65+variation,0.0,1.0)
@@ -93,6 +95,7 @@ fn material_directional_relief(d:Vec3,seed:u32,material:u8)->f64{
   21=>(0.0,0.0,0), // compact quartz veins
   22=>(12.0,0.003,2), // iron alteration bands
   23=>(19.0,0.004,3), // sulfide fracture bands
+  24=>(14.0,0.003,2), // carbonate bedding and solution grooves
   _=>return 0.0
  };
  let axis_seed=seed.wrapping_add(material as u32*37);
@@ -494,6 +497,20 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  if sulfide_hydrothermal>0.24 && (material==1||material==5||material==11){material=23;color=[color[0]+sulfide_hydrothermal*0.13,color[1]+sulfide_hydrothermal*0.105,color[2]+sulfide_hydrothermal*0.035];}
  else if quartz_deposit>0.26 && (material==1||material==14){material=21;color=[color[0]+quartz_deposit*0.17,color[1]+quartz_deposit*0.18,color[2]+quartz_deposit*0.19];}
  else if iron_hydrothermal>0.24 && (material==1||material==14){material=22;color=[color[0]+iron_hydrothermal*0.16,color[1]+iron_hydrothermal*0.075,color[2]+iron_hydrothermal*0.025];}
+ // Carbonate is a bounded geological proxy, not a measured calcium/carbonate abundance.
+ // Liquid-water availability, silicate host potential, volatile supply and exposure gate deposits.
+ let liquid_water_availability=p.water_fraction*(1.0-p.ice_fraction*0.9)*smooth(245.0,330.0,p.temperature_k)*(0.35+smooth(1000.0,100000.0,p.pressure_pa)*0.65);
+ let carbonate_source_proxy=clamp((p.silicate_fraction-0.28)*1.8,0.0,1.0)*clamp(0.25+p.volatile_fraction*2.5,0.0,1.0);
+ let carbonate_exposure=0.3+p.erosion*0.45+p.tectonic_activity*0.25;
+ let carbonate_potential=clamp(liquid_water_availability*carbonate_source_proxy*carbonate_exposure,0.0,1.0);
+ let carbonate_lens=smooth(0.48,0.76,regional)*(0.35+0.65*smooth(0.25,0.62,macro_n));
+ let carbonate_deposit=carbonate_potential*carbonate_lens;
+ if carbonate_deposit>0.045 && (material==1||material==2||material==4||material==6||material==14){
+  material=24;
+  color=[color[0]+(0.78-color[0])*carbonate_deposit*0.42,color[1]+(0.72-color[1])*carbonate_deposit*0.42,color[2]+(0.56-color[2])*carbonate_deposit*0.42];
+  height+=carbonate_deposit*0.0028-carbonate_deposit*p.erosion*0.00045;
+  rough=clamp(rough+carbonate_deposit*0.12,0.0,1.0);
+ }
  if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{
   // Sulfur/mineral deposits, frost, fractured crust, magma and cooled basalt
   // receive shallow relief; the normal channel is derived from this same height field.
@@ -567,6 +584,7 @@ fn enrich_palette(mut c:[f64;3], d:Vec3, p:&SurfaceProfile, material:u8)->[f64;3
   21 => { c[0]+=0.045+detail*0.025; c[1]+=0.055+detail*0.025; c[2]+=0.075+regional*0.025; } // quartz silica
   22 => { c[0]+=0.085+detail*0.035; c[1]+=0.035+detail*0.018; c[2]-=0.018; } // iron oxide
   23 => { c[0]+=0.035+detail*0.02; c[1]+=0.045+detail*0.02; c[2]+=0.055+regional*0.025; } // sulfide mineral
+  24 => { c[0]+=0.095+detail*0.025; c[1]+=0.075+detail*0.02; c[2]+=0.035+regional*0.018; } // carbonate limestone
   _ => {}
  }
  c.map(|v|clamp(v,0.0,1.0))
@@ -738,7 +756,7 @@ mod tests {
  #[test]
  fn directional_material_relief_is_seeded_continuous_and_material_specific(){
   let direction=normalize(Vec3::new(0.31,0.72,-0.44));
-  let materials=[12,13,15,18,19,20];
+  let materials=[12,13,15,18,19,20,24];
   let values=materials.map(|material|material_directional_relief(direction,1234,material));
   assert!(values.iter().all(|value|value.is_finite()));
   assert!(values.iter().any(|value|value.abs()>1e-5));
@@ -776,7 +794,7 @@ mod tests {
   let a=generate_tile(4,"",32,2,&volcanic).unwrap();
   let b=generate_tile(4,"",32,2,&volcanic).unwrap();
   assert_eq!(a.albedo,b.albedo);assert_eq!(a.material,b.material);assert_eq!(a.height,b.height);
-  assert!(a.material.iter().all(|id|*id<=23));
+  assert!(a.material.iter().all(|id|*id<=24));
   assert!(a.albedo.iter().all(|channel|*channel<=255));
   assert!(a.roughness.iter().all(|value|*value<=255));
  }
@@ -830,7 +848,7 @@ mod tests {
    assert!(sample.albedo.iter().all(|value|value.is_finite()&&*value>=0.0&&*value<=1.0),"{id} albedo");
    assert!(sample.height_m.is_finite(),"{id} height");
    assert!(sample.roughness.is_finite()&&sample.roughness>=0.0&&sample.roughness<=1.0,"{id} roughness");
-   assert!(sample.material_id<=23,"{id} material id");
+   assert!(sample.material_id<=24,"{id} material id");
    let tile=generate_tile(0,"",8,1,&profile).unwrap_or_else(|error|panic!("{id} tile: {error}"));
    assert_eq!(tile.height.len(),100,"{id} height page size");
    assert!(tile.height.iter().all(|value|value.is_finite()),"{id} tile height");

@@ -120,6 +120,7 @@ function enrichPalette(input:[number,number,number],d:Vec3,p:SurfaceProfile,mate
  else if(material===21){color[0]+=.045+detail*.025;color[1]+=.055+detail*.025;color[2]+=.075+regional*.025;} // quartz silica
  else if(material===22){color[0]+=.085+detail*.035;color[1]+=.035+detail*.018;color[2]-=.018;} // iron oxide
  else if(material===23){color[0]+=.035+detail*.02;color[1]+=.045+detail*.02;color[2]+=.055+regional*.025;} // sulfide mineral
+ else if(material===24){color[0]+=.095+detail*.025;color[1]+=.075+detail*.02;color[2]+=.035+regional*.018;} // carbonate limestone
  return color.map(value=>clamp(value)) as [number,number,number];
 }
 function terrainVariation(d:Vec3,p:SurfaceProfile,seed:number,baseHeight:number):{height:number;rough:number;mask:number}{
@@ -166,6 +167,7 @@ function materialRelief(material:number,province:number,detail:number,frost:numb
   case 21:return(detail-.5)*.003+(micro-.5)*.001; // hydrothermal quartz silica
   case 22:return(province-.5)*.012+(detail-.5)*.006; // hydrothermal iron oxide
   case 23:return(detail-.5)*.011+(micro-.5)*.002; // hydrothermal sulfide fracture relief
+  case 24:return(province-.5)*.007+(detail-.5)*.004+(micro-.5)*.0015; // layered carbonate beds
   default:return 0;
  }
 }
@@ -187,6 +189,7 @@ function materialRoughness(material:number,base:number,detail:number,frost:numbe
   case 21:target=.18;variation=(detail-.5)*.035;break; // silica-rich quartz veins
   case 22:target=.72;variation=(detail-.5)*.09;break; // iron oxide crust
   case 23:target=.88;variation=(detail-.5)*.08;break; // sulfide mineral crust
+  case 24:target=.62;variation=(detail-.5)*.07;break; // weathered carbonate limestone
   default:return base;
  }
  return clamp(base*.35+target*.65+variation);
@@ -205,6 +208,7 @@ function materialDirectionalRelief(d:Vec3,seed:number,material:number):number{
   case 21:frequency=0;amplitude=0;mode=0;break; // compact quartz veins
   case 22:frequency=12;amplitude=.003;mode=2;break; // iron alteration bands
   case 23:frequency=19;amplitude=.004;mode=3;break; // sulfide fracture bands
+  case 24:frequency=14;amplitude=.003;mode=2;break; // carbonate bedding and solution grooves
   default:return 0;
  }
  const axisSeed=(seed+material*37)|0;
@@ -586,6 +590,20 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  if(sulfideHydrothermal>.24&&(material===1||material===5||material===11)){material=23;color=[color[0]+sulfideHydrothermal*.13,color[1]+sulfideHydrothermal*.105,color[2]+sulfideHydrothermal*.035];}
  else if(quartzDeposit>.26&&(material===1||material===14)){material=21;color=[color[0]+quartzDeposit*.17,color[1]+quartzDeposit*.18,color[2]+quartzDeposit*.19];}
  else if(ironHydrothermal>.24&&(material===1||material===14)){material=22;color=[color[0]+ironHydrothermal*.16,color[1]+ironHydrothermal*.075,color[2]+ironHydrothermal*.025];}
+ // Carbonate is a bounded geological proxy, not a measured calcium/carbonate abundance.
+ // Liquid-water availability, silicate host potential, volatile supply and exposure gate deposits.
+ const liquidWaterAvailability=p.waterFraction*(1-p.iceFraction*.9)*smooth(245,330,p.temperatureK)*(.35+smooth(1000,100000,p.pressurePa)*.65);
+ const carbonateSourceProxy=clamp((p.silicateFraction-.28)*1.8)*clamp(.25+p.volatileFraction*2.5);
+ const carbonateExposure=.3+p.erosion*.45+p.tectonicActivity*.25;
+ const carbonatePotential=clamp(liquidWaterAvailability*carbonateSourceProxy*carbonateExposure);
+ const carbonateLens=smooth(.48,.76,regional)*(.35+.65*smooth(.25,.62,macro));
+ const carbonateDeposit=carbonatePotential*carbonateLens;
+ if(carbonateDeposit>.045&&(material===1||material===2||material===4||material===6||material===14)){
+  material=24;
+  color=[color[0]+(.78-color[0])*carbonateDeposit*.42,color[1]+(.72-color[1])*carbonateDeposit*.42,color[2]+(.56-color[2])*carbonateDeposit*.42];
+  height+=carbonateDeposit*.0028-carbonateDeposit*p.erosion*.00045;
+  rough=clamp(rough+carbonateDeposit*.12);
+ }
  if(p.kind!=='gas-giant'&&p.kind!=='ice-giant'&&p.bodyId!=='moon'){
   // Material relief shares the height field used to derive normals, preserving page/LOD seams.
   height+=materialRelief(material,materialProvince,detail,frost,volcanic,micro);

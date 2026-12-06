@@ -351,7 +351,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  if(p.kind==="volcanic"&&lavaFlow>.24){
   const blend=clamp(lavaFlow*.72,0,.72);color=[color[0]+(.98-color[0])*blend,color[1]+(.24-color[1])*blend,color[2]+(.035-color[2])*blend];material=18;
  }else if(p.kind==="volcanic"&&lavaFlowEdge>.10){
-  const blend=clamp(lavaFlowEdge*.82,0,.68);color=[color[0]+(.075-color[0])*blend,color[1]+(.045-color[1])*blend,color[2]+(.04-color[2])*blend];material=19;
+  const blend=clamp(lavaFlowEdge*.82,0,.68);color=[color[0]+(.075-color[0])*blend,color[1]+(.045-color[1])*blend,color[2]+(.04-color[2])*blend];height+=lavaFlowEdge*.0025;material=19;
  }
  if(p.lifeEnabled&&p.waterFraction>.2&&p.temperatureK>=240&&p.temperatureK<=330&&p.pressurePa>=1000){
   const vegetation=fbm([d[0]*5.5,d[1]*5.5,d[2]*5.5],seed+1973,4);

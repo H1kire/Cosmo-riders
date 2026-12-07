@@ -41,7 +41,6 @@ Gas and ice giants do not receive a fictitious solid terrain shell. Their atmosp
 
 Stage 1 adds a pure physical geometry model only. It does not change the current surface generator, persisted tile payloads, renderer displacement, GPU cache, or visual output. The next stage will adapt the existing generator's output into the normalized physical height contract and bump the relevant generation/cache version when the tile payload semantics actually change.
 
-
 ## Stage 2 — unified Surface Height Field
 
 The procedural geology sampler now has one canonical physical-height conversion path. Direct body-space sampling and geodesic tile generation both resolve the same surface sample into radial offset metres, using the Stage 1 geometry model.
@@ -55,7 +54,6 @@ The procedural geology sampler now has one canonical physical-height conversion 
 
 The surface generator version is incremented to 59 so cached pages produced under the previous height-envelope rules cannot be reused for newly generated bodies.
 
-
 ## Stage 3 — geometric displacement of geodesic tiles
 
 The active WebGPU geodesic renderer already samples the physical height channel in the vertex stage and moves each vertex radially by the sampled metre offset. This stage makes that deformation visible in both silhouette/depth and lighting:
@@ -67,7 +65,6 @@ The active WebGPU geodesic renderer already samples the physical height channel 
 
 This is still a radial height-field surface, not a volumetric voxel mesh. It is the appropriate first geometry representation for planetary crust and ocean-floor relief; true XYZ volumes remain Stage 5.
 
-
 ## Stage 4 — integration of existing geomorphology
 
 All existing major landform families now feed the same signed body-space height accumulator before physical conversion. The TypeScript tile path and Rust core write that result into the same metre-based height channel; albedo, roughness and material remain parallel attributes rather than substitutes for relief.
@@ -75,3 +72,16 @@ All existing major landform families now feed the same signed body-space height 
 A regression audit covers tectonic relief, impacts, sedimentary strata, rivers/deltas, alluvial fans, coastal abrasion, karst, rifts, glaciation, periglacial deposits, dunes, yardangs, landslides, volcanism and cryovolcanism. A second assertion verifies that the direct global sampler and generated tile path preserve this common field.
 
 No individual landform receives its own unrelated radial displacement scale. Each feature contributes in the shared normalized geology domain, then the body's physical relief envelope converts the combined result to metres. This keeps overlapping forms composable and makes the same field usable by geometry, normals, LOD and future regional simulation.
+
+## Stage 5 — sparse XYZ volume fields
+
+Volumetric data is represented as sparse body-local Cartesian bricks, not one dense planet-wide voxel array. Each brick stores one scalar physical channel with explicit SI origin, per-axis spacing, XYZ dimensions, revision and domain metadata.
+
+- The first brick contract is capped at 16 interior cells per axis plus a one-cell halo on each side (18 samples per axis maximum).
+- Samples are x-fastest in a contiguous Float32Array.
+- Trilinear sampling uses all three axes and returns no value outside the brick; it never silently clamps across missing neighbours.
+- Central-difference gradients are expressed per metre and require valid halo neighbours.
+- Separate field channels can represent density, temperature, pressure, composition or individual velocity components without coupling their units.
+- Brick keys include body, field and integer XYZ brick coordinates for deterministic sparse residency and persistence.
+
+This is a storage/sampling foundation only. It does not yet allocate planet-wide volumes, alter the current thermal solver, or upload voxel textures to the GPU. Chunk streaming, material channels, atmosphere integration and GPU budgets remain later steps.

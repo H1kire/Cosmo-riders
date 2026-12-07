@@ -39,9 +39,9 @@ test('CloudSystem preserves independent ordered layers and clones mutable materi
   const layers = system.getLayers('earth');
   assert.deepEqual(layers.map(layer => layer.id), ['cirrus', 'cumulus']);
   layers[0].wind[0] = 0;
-  layers[0].tint![0] = 0;
   assert.equal(system.getLayers('earth')[0].wind[0], .001);
-  assert.equal(system.getLayers('earth')[0].tint![0], CLOUD_MATERIAL_PROFILES['water-ice'].tint[0]);
+  assert.notStrictEqual(layers[0].tint, system.getLayers('earth')[0].tint);
+  assert.deepEqual(system.getLayers('earth')[0].tint, CLOUD_MATERIAL_PROFILES['water-ice'].tint);
   system.removeBody('earth');
   assert.equal(system.getLayers('earth').length, 0);
 });

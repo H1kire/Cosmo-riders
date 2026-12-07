@@ -80,6 +80,40 @@ test('global surface height sampling and generated tile pages share one physical
  assert.deepEqual([...page.albedo.slice(index*4,index*4+3)],global.albedo.map(value=>Math.round(Math.max(0,Math.min(1,value))*255)));
  assert.equal(page.materialId[index],global.materialId);
 });
+
+test('major geomorphology families all feed the shared physical height field in Rust and TypeScript',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [typescript,rust]=await Promise.all([
+  readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8'),
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8')
+ ]);
+ const contributions=[
+  ['large-scale tectonic relief','height=(macro-.5)*.18','height=(macro_n-0.5)*0.18'],
+  ['impact basins and ejecta','height+=impactActivity*','height+=impact_activity*'],
+  ['sedimentary strata','height+=(strataStep-.5)*.0018','height+=(strata_step-0.5)*0.0018'],
+  ['river incision','height-=incision;','height-=incision;'],
+  ['river deltas','height+=deltaFan*.0015;','height+=delta_fan*0.0015;'],
+  ['alluvial fans','height+=alluvialFan*','height+=alluvial_fan*'],
+  ['coastal abrasion','height-=coastalAbrasion*','height-=coastal_abrasion*'],
+  ['karst dissolution','height-=karstCollapse*','height-=karst_collapse*'],
+  ['rift grabens and horsts','height-=graben*.0042;','height-=graben*0.0042;'],
+  ['glacial scour and moraines','height-=glacialScour*','height-=glacial_scour*'],
+  ['periglacial frost and talus','height-=frostShatter*','height-=frost_shatter*'],
+  ['aeolian dunes','height+=duneDeposit*','height+=dune_deposit*'],
+  ['yardangs and deflation swales','height+=yardangActivity*','height+=yardang_activity*'],
+  ['landslides and rockfalls','height-=scarpCut*','height-=scarp_cut*'],
+  ['volcanic edifices and lava flows','height+=lavaFlow*.006','height+=lava_flow*0.006'],
+  ['cryovolcanic structures','height+=tiger*.032','height+=tiger*0.032']
+ ];
+ for(const [name,tsMarker,rustMarker] of contributions){
+  assert.ok(typescript.includes(tsMarker),name+' must contribute to TypeScript height');
+  assert.ok(rust.includes(rustMarker),name+' must contribute to Rust height');
+ }
+ assert.ok(typescript.includes('height[index]=physicalHeight'),'TypeScript must store the unified physical height');
+ assert.ok(rust.includes('out.height.push(height_m as f32)'),'Rust must store the unified physical height');
+ assert.ok(typescript.includes('surfaceHeightToMeters(sample.height,geometry)'),'TypeScript must use the common physical envelope');
+ assert.ok(rust.includes('height_fraction(s.height)*p.mean_radius_m'),'Rust must use the same physical height envelope');
+});
 test('seeded volcanic edifices, summit calderas and collapse rims are mirrored without extra noise sampling',async()=>{
  const {readFile}=await import('node:fs/promises');
  const [rust,typescript,profile]=await Promise.all([

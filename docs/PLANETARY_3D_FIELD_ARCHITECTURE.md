@@ -66,3 +66,12 @@ The active WebGPU geodesic renderer already samples the physical height channel 
 - The existing geodesic mesh topology, page sampling, gutter layout, and GPU cache remain unchanged.
 
 This is still a radial height-field surface, not a volumetric voxel mesh. It is the appropriate first geometry representation for planetary crust and ocean-floor relief; true XYZ volumes remain Stage 5.
+
+
+## Stage 4 — integration of existing geomorphology
+
+All existing major landform families now feed the same signed body-space height accumulator before physical conversion. The TypeScript tile path and Rust core write that result into the same metre-based height channel; albedo, roughness and material remain parallel attributes rather than substitutes for relief.
+
+A regression audit covers tectonic relief, impacts, sedimentary strata, rivers/deltas, alluvial fans, coastal abrasion, karst, rifts, glaciation, periglacial deposits, dunes, yardangs, landslides, volcanism and cryovolcanism. A second assertion verifies that the direct global sampler and generated tile path preserve this common field.
+
+No individual landform receives its own unrelated radial displacement scale. Each feature contributes in the shared normalized geology domain, then the body's physical relief envelope converts the combined result to metres. This keeps overlapping forms composable and makes the same field usable by geometry, normals, LOD and future regional simulation.

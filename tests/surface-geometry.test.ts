@@ -24,13 +24,15 @@ test('Earth geometry uses its measured mean radius and asymmetric relief bounds'
 
 test('signed normalized heights convert to physical metres and radial distances', () => {
   const model = createSurfaceGeometryModel(earth);
-  assert.equal(surfaceHeightToMeters(1, model), 9_000);
-  assert.equal(surfaceHeightToMeters(-1, model), -11_000);
-  assert.equal(surfaceHeightToMeters(.5, model), 4_500);
-  assert.equal(surfaceHeightToMeters(-.5, model), -5_500);
-  assert.equal(surfaceRadiusAtHeight(1, model), 6_380_000);
-  assert.equal(surfaceRadiusAtHeight(-1, model), 6_360_000);
-  assert.equal(surfaceHeightToMeters(4, model), 9_000);
+  const positiveLimit = model.positiveReliefLimitM;
+  const negativeLimit = model.negativeReliefLimitM;
+  assert.equal(surfaceHeightToMeters(1, model), positiveLimit);
+  assert.equal(surfaceHeightToMeters(-1, model), -negativeLimit);
+  assert.equal(surfaceHeightToMeters(.5, model), positiveLimit * .5);
+  assert.equal(surfaceHeightToMeters(-.5, model), -negativeLimit * .5);
+  assert.equal(surfaceRadiusAtHeight(1, model), model.maximumRadiusM);
+  assert.equal(surfaceRadiusAtHeight(-1, model), model.minimumRadiusM);
+  assert.equal(surfaceHeightToMeters(4, model), positiveLimit);
 });
 
 test('relief bounds scale with body gravity and radius without exceeding the body-radius guard', () => {

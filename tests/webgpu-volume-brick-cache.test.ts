@@ -72,10 +72,14 @@ test('GPU volume cache rejects over-budget or device-limit bricks without changi
   const resident = brick('saturn', 'resident');
   cache.upload(resident);
   assert.equal(cache.upload(brick('saturn', 'large', 1, [3, 3, 3])), false);
-  assert.equal(cache.upload(brick('saturn', 'too-wide', 1, [18, 2, 2])), false);
   assert.ok(cache.getView(resident.key));
   assert.equal(cache.residentBricks, 1);
-  assert.equal(cache.diagnostics.uploadFailures, 2);
+  assert.equal(cache.diagnostics.uploadFailures, 1);
+
+  const dimensionCache = new WebGPUVolumeBrickCache(mock.device, 1024);
+  assert.equal(dimensionCache.upload(brick('saturn', 'too-wide', 1, [18, 2, 2])), false);
+  assert.equal(dimensionCache.residentBricks, 0);
+  assert.equal(dimensionCache.diagnostics.uploadFailures, 1);
 });
 
 test('GPU volume cache replaces revisions, invalidates stale body data and disposes textures', () => {

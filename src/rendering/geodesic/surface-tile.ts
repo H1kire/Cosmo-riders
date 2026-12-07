@@ -1,17 +1,8 @@
 import { barycentricDirection, resolveGeoTile, type GeoTile, type GeoTileId, type Vec3 } from './icosphere.ts';
 import { createSurfaceGeometryModel, surfaceHeightToMeters } from './surface-geometry.ts';
 
-export type SurfaceKind='rocky'|'oceanic'|'desert'|'icy'|'volcanic'|'gas-giant'|'ice-giant'|'unknown';
-export interface SurfaceProfile {
- readonly bodyId:string; readonly seed:number; readonly kind:SurfaceKind;
- readonly massKg:number; readonly meanRadiusM:number; readonly gravityMS2:number;
- readonly temperatureK:number; readonly pressurePa:number; readonly waterFraction:number;
- readonly iceFraction:number; readonly ironFraction:number; readonly silicateFraction:number;
- readonly volatileFraction:number; readonly sulfurFraction:number;
- readonly tectonicActivity:number; readonly volcanicActivity:number; readonly erosion:number;
- readonly age:number; readonly lifeEnabled:boolean; readonly rotationPeriodSeconds:number|null;
- readonly algorithmVersion:number;
-}
+export type { SurfaceProfile, SurfaceKind } from './surface-profile-types.ts';
+import type { SurfaceProfile } from './surface-profile-types.ts';
 export interface SurfaceTileRequest { readonly planetId:string; readonly seed:number; readonly tile:GeoTileId; readonly resolution:number; readonly gutter?:number; readonly profile:SurfaceProfile; }
 export interface SurfaceTileData {
  readonly key:string; readonly resolution:number; readonly gutter:number;

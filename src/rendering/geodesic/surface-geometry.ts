@@ -1,4 +1,4 @@
-import type { SurfaceProfile } from './surface-tile.ts';
+import type { SurfaceProfile } from './surface-profile-types.ts';
 
 const EARTH_REFERENCE_RADIUS_M = 6_371_000;
 const EARTH_REFERENCE_GRAVITY_MS2 = 9.81;

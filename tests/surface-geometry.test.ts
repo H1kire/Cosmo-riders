@@ -13,9 +13,8 @@ test('Earth geometry uses its measured mean radius and asymmetric relief bounds'
   const model = createSurfaceGeometryModel(earth);
   assert.equal(model.baseRadiusM, 6_371_000);
   assert.equal(model.hasSolidSurface, true);
-  const gravityScale = Math.sqrt(9.81 / earth.gravityMS2);
-  const positiveLimit = 9_000 * gravityScale;
-  const negativeLimit = 11_000 * gravityScale;
+  const positiveLimit = 9_000;
+  const negativeLimit = 11_000;
   assert.equal(model.positiveReliefLimitM, positiveLimit);
   assert.equal(model.negativeReliefLimitM, negativeLimit);
   assert.equal(model.minimumRadiusM, earth.meanRadiusM - negativeLimit);

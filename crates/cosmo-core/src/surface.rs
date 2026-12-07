@@ -406,6 +406,20 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     height+=delta_fan*0.0015;
     rough=clamp(rough+delta_fan*0.045-delta_blend*0.02,0.0,1.0);
    }
+   // Alluvial fans form at slope breaks away from permanent shoreline mouths.
+   let fan_source=sediment_source*runoff*sediment_activity*(0.25+0.75*clamp(p.erosion+tectonic*0.25,0.0,1.0))*(1.0-p.ice_fraction*0.8);
+   let fan_phase=regional*4.9+macro_n*1.3;let fan_fraction=fan_phase-fan_phase.floor();
+   let fan_apex=smooth(0.05,0.16,fan_fraction)*(1.0-smooth(0.20,0.28,fan_fraction));
+   let fan_lobe=smooth(0.24,0.34,fan_fraction)*(1.0-smooth(0.58,0.68,fan_fraction));
+   let fan_toe=smooth(0.66,0.76,fan_fraction)*(1.0-smooth(0.90,0.98,fan_fraction));
+   let alluvial_fan=fan_source*(0.25+0.75*lowland)*(fan_apex*0.55+fan_lobe*0.85+fan_toe*0.45);
+   if alluvial_fan>0.014 {
+    height+=alluvial_fan*(fan_apex*0.0010+fan_lobe*0.0028+fan_toe*0.0012);
+    let fan_blend=clamp(alluvial_fan*0.20,0.0,0.15);
+    let fan_tone=[0.47+p.iron_fraction*0.09,0.35+p.water_fraction*0.035,0.24+p.volatile_fraction*0.035];
+    color=[0,1,2].map(|i|color[i]*(1.0-fan_blend)+fan_tone[i]*fan_blend);
+    rough=clamp(rough+alluvial_fan*0.065-fan_blend*0.025,0.0,1.0);
+   }
    // Coastal abrasion and sorted beach sediment share the global continental contour.
    // This is a bounded shoreline proxy, not a wave or tide simulation.
    let shoreline_signal=macro_n-0.48+plate.elevation+tectonic*0.09;

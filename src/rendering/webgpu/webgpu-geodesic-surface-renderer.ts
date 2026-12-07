@@ -272,7 +272,9 @@ struct VOut {
   let h01 = textureLoad(heightTex, vec2<i32>(p0.x, p1.y), layer, 0).r;
   let h11 = textureLoad(heightTex, p1, layer, 0).r;
   let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);
-  let radiusRatio = 1.0 + (heightM * u.params.z * u.params.w) / max(u.params.x, 1.0);
+  // The height channel is a physical radial offset in metres, not a color-only bump.
+  let radialOffsetM = heightM * u.params.z * u.params.w;
+  let radiusRatio = 1.0 + radialOffsetM / max(u.params.x, 1.0);
   let local = input.direction * radiusRatio;
   let world = u.model * vec4<f32>(local, 1.0);
   out.clip = u.vp * world;
@@ -330,8 +332,15 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let baseColor = textureSample(albedoTex, surfaceSampler, input.uv, layer).rgb;
   let encodedNormal = textureSample(normalTex, surfaceSampler, input.uv, layer).xyz * 2.0 - vec3<f32>(1.0);
   let mapNormal = normalize((u.model * vec4<f32>(encodedNormal, 0.0)).xyz);
-  let geometricNormal = normalize(input.worldNormal);
-  let normal = normalize(mix(geometricNormal, mapNormal, 0.96 * clamp(u.params.w, 0.0, 1.0)));
+  // Screen-space derivatives follow the actually displaced triangle surface.
+  // Orient the derivative normal outward using the undeformed radial normal as a stable reference.
+  let derivative = cross(dpdx(input.worldPosition), dpdy(input.worldPosition));
+  let derivativeLength = length(derivative);
+  let radialNormal = normalize(input.worldNormal);
+  let candidateNormal = select(radialNormal, derivative / max(derivativeLength, 0.00000001), derivativeLength > 0.00000001);
+  let geometricNormal = select(-candidateNormal, candidateNormal, dot(candidateNormal, radialNormal) >= 0.0);
+  // Keep material micro-normal detail while allowing displaced macro-relief to control lighting.
+  let normal = normalize(mix(geometricNormal, mapNormal, 0.72 * clamp(u.params.w, 0.0, 1.0)));
   let materialId = i32(round(textureSample(materialTex, surfaceSampler, input.uv, layer).r * 255.0));
   var roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
   // Geological materials receive distinct PBR responses without extra texture reads.

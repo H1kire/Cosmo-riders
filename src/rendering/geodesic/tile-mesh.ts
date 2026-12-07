@@ -15,7 +15,7 @@ export interface GeodesicTileMesh {
  readonly generationMs?:number;
 }
 
-/** Builds the indexed spherical patch consumed by the future planet renderer. */
+/** Builds the indexed spherical patch whose vertices are displaced by the active WebGPU height field. */
 export function buildGeodesicTileMesh(tile:GeoTile,resolution:number,radiusM:number,coarseEdgeMask:StitchEdgeMask=0):GeodesicTileMesh{
  if(!Number.isInteger(resolution)||resolution<2||resolution%2!==0||resolution>64)throw new RangeError('Geodesic mesh resolution must be an even integer in [2, 64].');
  if(!Number.isFinite(radiusM)||radiusM<=0)throw new RangeError('Geodesic mesh radius must be positive metres.');

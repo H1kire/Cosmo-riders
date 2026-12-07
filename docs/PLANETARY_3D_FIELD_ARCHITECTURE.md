@@ -54,3 +54,15 @@ The procedural geology sampler now has one canonical physical-height conversion 
 - Gas/ice-giant cloud-top offsets remain a temporary atmospheric presentation channel; they are explicitly not classified as solid terrain. A later atmosphere stage will move them into their own volumetric representation.
 
 The surface generator version is incremented to 59 so cached pages produced under the previous height-envelope rules cannot be reused for newly generated bodies.
+
+
+## Stage 3 — geometric displacement of geodesic tiles
+
+The active WebGPU geodesic renderer already samples the physical height channel in the vertex stage and moves each vertex radially by the sampled metre offset. This stage makes that deformation visible in both silhouette/depth and lighting:
+
+- The vertex shader names and applies the height as a physical radial offset, scaled only by the body-wide LOD morph and optional height-scale control.
+- Fragment geometric normals now derive from screen-space derivatives of the displaced world position, with outward orientation checked against the stable radial normal.
+- Material normal-map detail is blended with, rather than allowed to overwhelm, the deformed geometric normal.
+- The existing geodesic mesh topology, page sampling, gutter layout, and GPU cache remain unchanged.
+
+This is still a radial height-field surface, not a volumetric voxel mesh. It is the appropriate first geometry representation for planetary crust and ocean-floor relief; true XYZ volumes remain Stage 5.

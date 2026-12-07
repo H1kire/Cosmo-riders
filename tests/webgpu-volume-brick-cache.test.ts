@@ -82,6 +82,28 @@ test('GPU volume cache rejects over-budget or device-limit bricks without changi
   assert.equal(dimensionCache.diagnostics.uploadFailures, 1);
 });
 
+test('GPU volume cache keeps the previous resident set when a replacement allocation fails', () => {
+  const mock = mockDevice();
+  const cache = new WebGPUVolumeBrickCache({
+    ...mock.device,
+    createTexture(descriptor: any) {
+      if (descriptor.label.includes('fail-upload')) throw new Error('simulated allocation failure');
+      return mock.device.createTexture(descriptor);
+    }
+  }, 64);
+  const resident = brick('earth', 'resident');
+  assert.equal(cache.upload(resident), true);
+  const beforeBytes = cache.residentBytes;
+  const failed = brick('earth', 'fail-upload');
+  assert.equal(cache.upload(failed), false);
+  assert.ok(cache.getView(resident.key));
+  assert.equal(cache.residentBricks, 1);
+  assert.equal(cache.residentBytes, beforeBytes);
+  assert.equal(cache.diagnostics.evictions, 0);
+  assert.equal(cache.diagnostics.uploadFailures, 1);
+  cache.dispose();
+});
+
 test('GPU volume cache replaces revisions, invalidates stale body data and disposes textures', () => {
   const mock = mockDevice();
   const cache = new WebGPUVolumeBrickCache(mock.device, 128);

@@ -93,9 +93,8 @@ export class WebGPUVolumeBrickCache {
       evictKeys.push(oldestKey);
       projectedBytes -= this.entries.get(oldestKey)!.bytes;
     }
-    for (const key of evictKeys) this.removeEntry(key, true);
-    if (existing) this.removeEntry(brick.key, false);
-
+    // Allocate and populate before evicting anything. If GPU allocation or upload
+    // fails, the previous resident set remains intact instead of losing useful LRU data.
     let texture: any;
     try {
       texture = this.device.createTexture({
@@ -113,10 +112,14 @@ export class WebGPUVolumeBrickCache {
       this.uploadFailuresValue++;
       return false;
     }
+
+    for (const key of evictKeys) this.removeEntry(key, true);
+    if (existing) this.removeEntry(brick.key, false);
     this.entries.set(brick.key, {
       texture, width, height, depth, bytes,
       lastUsed: ++this.clock, pins: 0, revision: brick.revision
     });
+    this.identities.set(brick.key, { bodyId: brick.bodyId, revision: brick.revision });
     this.residentBytesValue += bytes;
     this.uploadsValue++;
     return true;
@@ -192,7 +195,6 @@ export class WebGPUVolumeBrickCache {
       { offset: 0, bytesPerRow: brick.dimensions[0] * 4, rowsPerImage: brick.dimensions[1] },
       { width: brick.dimensions[0], height: brick.dimensions[1], depthOrArrayLayers: brick.dimensions[2] }
     );
-    this.identities.set(brick.key, { bodyId: brick.bodyId, revision: brick.revision });
   }
   private removeEntry(key: string, countEviction: boolean): void {
     const entry = this.entries.get(key);

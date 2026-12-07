@@ -484,6 +484,26 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    rough=clamp(rough+karstCollapse*.075+karstLapiaz*.095-karstRimDeposit*.025);
   }
  }
+ // Extensional tectonic proxy: rift grabens and paired horst shoulders follow plate-boundary stress.
+ // This is a deterministic relief accent, not a full plate-kinematics solver.
+ if(p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert'){
+  const riftActivity=boundary*generatorParams.crustalComplexity*clamp(p.tectonicActivity)*(.35+.65*clamp(p.silicateFraction));
+  const riftPhase=macro*8+regional*1.35,riftFraction=riftPhase-Math.floor(riftPhase);
+  const riftOffset=Math.abs(riftFraction-.5);
+  const grabenCore=1-smooth(.025,.12,riftOffset);
+  const horstShoulders=smooth(.12,.19,riftOffset)*(1-smooth(.22,.31,riftOffset));
+  const graben=grabenCore*riftActivity,horst=horstShoulders*riftActivity;
+  if(riftActivity>.025){
+   height-=graben*.0042;
+   height+=horst*.0021;
+   const riftBlend=clamp(graben*.16,0,.12),horstBlend=clamp(horst*.12,0,.09);
+   const riftTone:Vec3=[.19+p.ironFraction*.025,.17+p.silicateFraction*.02,.15+p.volatileFraction*.02];
+   const horstTone:Vec3=[.43+p.ironFraction*.045,.35+p.silicateFraction*.035,.27+p.volatileFraction*.025];
+   color=[0,1,2].map(i=>color[i]*(1-riftBlend)+riftTone[i]*riftBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-horstBlend)+horstTone[i]*horstBlend) as [number,number,number];
+   rough=clamp(rough+graben*.055+horst*.035);
+  }
+ }
  // Glacial geomorphology proxy: broad ice-scoured troughs and marginal moraine ridges.
  // It reuses the global drainage contour and climate/composition fields; no flow solver is implied.
  if((p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert')&&p.iceFraction>.08){

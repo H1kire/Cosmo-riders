@@ -43,6 +43,38 @@ const normalized = (v: VolumeFieldVec3): VolumeFieldVec3 => {
   return [v[0] / length, v[1] / length, v[2] / length];
 };
 
+/**
+ * Conservative segment-vs-brick-AABB test for a radial atmospheric column.
+ * Brick bounds cover sample coordinates [0, dimensions - 1], including halo samples.
+ */
+function brickIntersectsAtmosphereColumn(
+  brick: VolumeFieldBrick,
+  request: AtmosphereVolumeColumnRequest,
+  radial: VolumeFieldVec3
+): boolean {
+  if (request.altitudesM.length === 0) return false;
+  const maxAltitudeM = Math.max(0, ...request.altitudesM);
+  let tMin = 0;
+  let tMax = maxAltitudeM;
+  for (let axis = 0; axis < 3; axis++) {
+    const start = request.surfacePositionM[axis];
+    const direction = radial[axis];
+    const brickMin = brick.originM[axis];
+    const brickMax = brickMin + brick.spacingM[axis] * (brick.dimensions[axis] - 1);
+    if (Math.abs(direction) < 1e-12) {
+      if (start < brickMin || start > brickMax) return false;
+      continue;
+    }
+    let near = (brickMin - start) / direction;
+    let far = (brickMax - start) / direction;
+    if (near > far) [near, far] = [far, near];
+    tMin = Math.max(tMin, near);
+    tMax = Math.min(tMax, far);
+    if (tMin > tMax) return false;
+  }
+  return tMax >= 0 && tMin <= maxAltitudeM;
+}
+
 function channelById(catalog: VolumeMaterialCatalog, id: string | undefined): VolumeMaterialChannel | null {
   return id ? catalog.channels.find(channel => channel.id === id) ?? null : null;
 }
@@ -82,7 +114,11 @@ export function sampleAtmosphereVolumeColumn(
   const radial = normalized(request.radialDirection);
   const bricksByField = new Map<string, VolumeFieldBrick[]>();
   for (const brick of bricks) {
-    if (brick.bodyId !== request.bodyId || brick.revision !== catalog.revision) continue;
+    if (
+      brick.bodyId !== request.bodyId ||
+      brick.revision !== catalog.revision ||
+      !brickIntersectsAtmosphereColumn(brick, request, radial)
+    ) continue;
     const group = bricksByField.get(brick.fieldId) ?? [];
     group.push(brick);
     bricksByField.set(brick.fieldId, group);
@@ -173,10 +209,12 @@ export function sampleAtmosphereVolumeColumnResident(
   const fieldIds = new Set(catalog.channels
     .filter(channel => channelIds.includes(channel.id))
     .map(channel => channel.fieldId));
+  const radial = normalized(request.radialDirection);
   const candidates = sourceBricks.filter(brick =>
     brick.bodyId === request.bodyId &&
     brick.revision === catalog.revision &&
-    fieldIds.has(brick.fieldId)
+    fieldIds.has(brick.fieldId) &&
+    brickIntersectsAtmosphereColumn(brick, request, radial)
   );
 
   const activeBricks: VolumeFieldBrick[] = [];
@@ -278,6 +316,7 @@ export function prepareAtmosphereVolumeGpuColumn(
     release() {}
   });
   if (!lod.visible) return emptyLease();
+  if (request.altitudesM.length === 0) return emptyLease();
 
   const channelIds = [
     request.channels.density, request.channels.temperature,
@@ -286,10 +325,12 @@ export function prepareAtmosphereVolumeGpuColumn(
   const fieldIds = new Set(catalog.channels
     .filter(channel => channelIds.includes(channel.id))
     .map(channel => channel.fieldId));
+  const radial = normalized(request.radialDirection);
   const candidates = sourceBricks.filter(brick =>
     brick.bodyId === request.bodyId &&
     brick.revision === catalog.revision &&
-    fieldIds.has(brick.fieldId)
+    fieldIds.has(brick.fieldId) &&
+    brickIntersectsAtmosphereColumn(brick, request, radial)
   );
   const views: GpuAtmosphereBrickView[] = [];
   const pinnedKeys: string[] = [];

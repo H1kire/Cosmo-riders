@@ -55,6 +55,84 @@ test('XYZ atmosphere sampling preserves missing-brick gaps instead of clamping',
   assert.equal(samples[1].densityKgM3, null);
 });
 
+test('atmosphere column spatially filters distant bricks and rejects diagonal AABB false positives', async () => {
+  const { catalog, bricks } = fixture();
+  const near = bricks[0];
+  const far = createVolumeFieldBrick({
+    ...near, brickCoord: [100, 0, 0], originM: [100, 0, 0]
+  });
+  const request = {
+    bodyId: 'earth',
+    surfacePositionM: [0, 0, 0] as const,
+    radialDirection: [1, 0, 0] as const,
+    altitudesM: [0, 1, 2],
+    channels: { density: 'air-density' }
+  };
+
+  const direct = sampleAtmosphereVolumeColumn(catalog, [far], request);
+  assert.deepEqual(direct.map(sample => sample.densityKgM3), [null, null, null]);
+
+  const residentCache = new VolumeFieldResidencyCache(1024);
+  const resident = sampleAtmosphereVolumeColumnResident(
+    catalog, [near, far], request, residentCache,
+    { ...farLodRequest, cameraDistanceM: 1_100_000 }
+  );
+  assert.equal(resident.residency.cachedBricks, 1);
+  assert.equal(resident.residency.bypassedBricks, 0);
+  assert.ok(Math.abs(resident.samples[0].densityKgM3! - 1.2) < 1e-6);
+  assert.equal(residentCache.residentBricks, 1);
+
+  const diagonalFalsePositive = createVolumeFieldBrick({
+    ...near, brickCoord: [0, 9, 0], originM: [0, 9, 0]
+  });
+  const diagonal = sampleAtmosphereVolumeColumn(catalog, [diagonalFalsePositive], {
+    ...request, radialDirection: [1, 1, 0], altitudesM: [10]
+  });
+  assert.equal(diagonal[0].densityKgM3, null);
+
+  const { WebGPUVolumeBrickCache } = await import('../src/rendering/webgpu/webgpu-volume-brick-cache.ts');
+  const device = {
+    limits: { maxTextureDimension3D: 16 },
+    queue: { writeTexture() {} },
+    createTexture(descriptor: any) {
+      return {
+        descriptor, destroy() {},
+        createView(options: any) { return { options }; }
+      };
+    }
+  };
+  const gpuCache = new WebGPUVolumeBrickCache(device, 4096);
+  const { prepareAtmosphereVolumeGpuColumn } = await import('../src/rendering/atmosphere/volume-atmosphere-bridge.ts');
+  const lease = prepareAtmosphereVolumeGpuColumn(catalog, [near, far], request, gpuCache, {
+    ...farLodRequest, cameraDistanceM: 1_100_000
+  });
+  assert.equal(lease.views.length, 1);
+  assert.equal(lease.residency.uploadedBricks, 1);
+  lease.release();
+  gpuCache.dispose();
+});
+
+test('GPU atmosphere preparation does not upload bricks for an empty altitude request', async () => {
+  const { catalog, bricks } = fixture();
+  const { WebGPUVolumeBrickCache } = await import('../src/rendering/webgpu/webgpu-volume-brick-cache.ts');
+  const device = {
+    limits: { maxTextureDimension3D: 16 },
+    queue: { writeTexture() {} },
+    createTexture() { throw new Error('empty column must not allocate'); }
+  };
+  const cache = new WebGPUVolumeBrickCache(device, 4096);
+  const { prepareAtmosphereVolumeGpuColumn } = await import('../src/rendering/atmosphere/volume-atmosphere-bridge.ts');
+  const lease = prepareAtmosphereVolumeGpuColumn(catalog, bricks, {
+    bodyId: 'earth', surfacePositionM: [0, 0, 0], radialDirection: [1, 0, 0],
+    altitudesM: [], channels: { density: 'air-density' }
+  }, cache, { ...farLodRequest, cameraDistanceM: 1_100_000 });
+  assert.equal(lease.views.length, 0);
+  assert.equal(lease.residency.uploadedBricks, 0);
+  assert.equal(cache.residentBricks, 0);
+  lease.release();
+  cache.dispose();
+});
+
 test('cloud density modulates existing layer opacity without changing geometry controls', () => {
   const layer = { id: 'cirrus', altitudeM: 10000, coverage: .5, opacity: .8, wind: [.001, 0] as [number, number], scale: 4, thicknessM: 2000 };
   const result = modulateCloudLayerByVolumeDensity(layer, .5, 1);

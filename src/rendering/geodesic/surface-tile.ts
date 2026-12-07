@@ -402,6 +402,29 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    rough=clamp(rough+alluvial*.09-depositBlend*.025);
    if(alluvial>.16&&material!==3&&material!==4&&material!==5&&material!==11&&material!==12&&material!==13&&material!==17&&material!==18&&material!==19)material=6;
   }
+  // Fluvial landform proxy: continuous body-space channel bands, not a simulated flow network.
+  const channelCore=smooth(.72,.90,drainage)*(1-smooth(.96,.995,drainage));
+  const channelBanks=smooth(.50,.72,drainage)*(1-smooth(.90,.97,drainage));
+  const fluvialActivity=runoff*sedimentActivity*clamp(.35+p.erosion*.65);
+  const channel=channelCore*fluvialActivity*(.25+.75*lowland);
+  if(channel>.012){
+   const incision=channel*.0034;
+   height-=incision;
+   height+=channelBanks*fluvialActivity*.00065;
+   const channelBlend=clamp(channel*.22,0,.16);
+   const channelTone:Vec3=[.16+p.ironFraction*.035,.145+p.waterFraction*.025,.12+p.volatileFraction*.025];
+   color=[0,1,2].map(i=>color[i]*(1-channelBlend)+channelTone[i]*channelBlend) as [number,number,number];
+   rough=clamp(rough+channel*.035-channelBanks*fluvialActivity*.018);
+  }
+  // Low-gradient channel mouths broaden into depositional delta fans.
+  const deltaFan=channelCore*basinLens*fluvialActivity*(.20+.80*lowland);
+  if(deltaFan>.018){
+   const deltaBlend=clamp(deltaFan*.18,0,.12);
+   const deltaTone:Vec3=[.48+p.ironFraction*.08,.36+p.waterFraction*.04,.25+p.volatileFraction*.03];
+   color=[0,1,2].map(i=>color[i]*(1-deltaBlend)+deltaTone[i]*deltaBlend) as [number,number,number];
+   height+=deltaFan*.0015;
+   rough=clamp(rough+deltaFan*.045-deltaBlend*.02);
+  }
  }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;

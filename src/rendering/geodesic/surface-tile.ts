@@ -1040,7 +1040,7 @@ export interface GlobalSurfaceSample {
  readonly materialId:number;
 }
 
-function sampleGlobalSurfaceWithContext(direction:Vec3,profile:SurfaceProfile,plateSet:readonly Plate[],geometry:ReturnType<typeof createSurfaceGeometryModel>):GlobalSurfaceSample{
+function sampleGlobalSurfaceWithContext(direction:Vec3,profile:SurfaceProfile,plateSet:Plate[],geometry:ReturnType<typeof createSurfaceGeometryModel>):GlobalSurfaceSample{
  const d=normalize3(direction);
  const sample=geometry.hasSolidSurface?geologicalSample(d,profile,plateSet):atmosphereSample(d,profile);
  const heightM=geometry.hasSolidSurface

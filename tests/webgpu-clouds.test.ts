@@ -49,6 +49,11 @@ test('CloudSystem preserves independent ordered layers and clones mutable materi
 test('active WebGPU cloud shader uses vertical density, material scattering and self-shadowing', async () => {
   const backend = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
   assert.match(backend, /fn cloudField\(/);
+  assert.match(backend, /fn cloudVortexWarp\(/);
+  assert.match(backend, /let vortexWarp = cloudVortexWarp\(direction\)/);
+  assert.match(backend, /let broadClearings = fbm3/);
+  // Existing material and optical assertions continue below.
+  assert.match(backend, /fn cloudField\(/);
   assert.match(backend, /fn cloudVolume\(/);
   assert.match(backend, /sampleCount = u32\(clamp\(3\.0 \+ detailLevel \* 1\.5, 4\.0, 12\.0\)\)/);
   assert.match(backend, /let selfShadow = exp\(-sunDensity \* 1\.65\)/);

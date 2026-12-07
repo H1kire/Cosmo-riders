@@ -424,6 +424,22 @@ fn surfaceShadowVisibility(worldPosition: vec3<f32>) -> f32 {
 }
 ${WEBGPU_ATMOSPHERE_WGSL}
 
+fn cloudVortexWarp(direction: vec3<f32>) -> vec3<f32> {
+  let centerA = normalize(vec3<f32>(0.31, 0.62, -0.72));
+  let centerB = normalize(vec3<f32>(-0.78, -0.24, 0.57));
+  let tangentA = direction - centerA * dot(direction, centerA);
+  let tangentB = direction - centerB * dot(direction, centerB);
+  let tangentDirA = tangentA / max(length(tangentA), 0.0001);
+  let tangentDirB = tangentB / max(length(tangentB), 0.0001);
+  let distanceA = acos(clamp(dot(direction, centerA), -1.0, 1.0));
+  let distanceB = acos(clamp(dot(direction, centerB), -1.0, 1.0));
+  let influenceA = exp(-distanceA * distanceA / 0.1152);
+  let influenceB = exp(-distanceB * distanceB / 0.1764);
+  let swirlA = cross(centerA, tangentDirA) * sin(distanceA * 23.0) * influenceA;
+  let swirlB = cross(centerB, tangentDirB) * sin(distanceB * 17.0 + 1.2) * influenceB;
+  return swirlA * 0.72 + swirlB * 0.58;
+}
+
 fn cloudField(direction: vec3<f32>, drift: vec3<f32>, scale: f32, coverage: f32, erosion: f32, banding: f32) -> f32 {
   let p = direction * scale + drift;
   let warp = vec3<f32>(
@@ -431,12 +447,14 @@ fn cloudField(direction: vec3<f32>, drift: vec3<f32>, scale: f32, coverage: f32,
     fbm3(p * 0.41 + vec3<f32>(5.0, 23.0, 7.0)),
     fbm3(p * 0.41 + vec3<f32>(13.0, 9.0, 29.0))
   ) - vec3<f32>(0.5);
-  let warped = p + warp * 1.65;
+  let vortexWarp = cloudVortexWarp(direction) * scale * 0.22;
+  let warped = p + warp * 1.65 + vortexWarp;
   let macroShape = fbm3(warped);
   let mesoShape = fbm3(warped * 2.8 + vec3<f32>(4.7, 12.1, 8.3));
   let fineShape = fbm3(warped * 6.4 + vec3<f32>(19.2, 2.4, 15.6));
   let billow = macroShape * 0.57 + mesoShape * 0.30 + fineShape * 0.13;
-  let eroded = billow - (1.0 - fineShape) * erosion * 0.19;
+  let broadClearings = fbm3(direction * (scale * 0.31) + vec3<f32>(31.0, 7.0, 19.0));
+  let eroded = billow - (1.0 - fineShape) * erosion * 0.19 - max(0.0, 0.48 - broadClearings) * 0.16;
   let latitude = direction.y;
   let zonalWave = sin(latitude * 54.0 + macroShape * 3.4) * 0.58 + sin(latitude * 112.0 + mesoShape * 2.1) * 0.27 + sin(latitude * 21.0 + fineShape * 1.7) * 0.15;
   let jetEdges = smoothstep(-0.7, 0.7, zonalWave);

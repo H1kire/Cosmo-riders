@@ -230,7 +230,8 @@ test('active cloud shader keeps solar angular radius separate from cloud banding
  assert.ok(backend.includes('let banding = clamp(body.lightAndEmission.w, 0.0, 1.0)'));
  assert.ok(backend.includes('shell.set([body.gasGiant?.type ?? 0, body.gasGiant?.bandStrength ?? 0, body.gasGiant?.stormStrength ?? 0, cloudBanding], 36)'));
  assert.ok(backend.includes('[solarIrradiance, 1, frame.sunRadius ?? 0,'));
- assert.ok(backend.includes('cloud.erosion, cloud.banding)'));
+ assert.ok(backend.includes('cloud.erosion, cloud.banding,'));
+  assert.ok(backend.includes('[cloud.singleScatteringAlbedo, cloud.anisotropy, cloud.verticalProfileExponent, 0]'));
  assert.ok(!backend.includes('shell[39] = 1'));
 });
 

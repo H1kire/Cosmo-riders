@@ -348,6 +348,30 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     rough=clamp(rough+coastal_abrasion*0.045-beach_sorting*0.055,0.0,1.0);
     if beach_sorting>0.12&&material!=3&&material!=4&&material!=5&&material!=11&&material!=12&&material!=13&&material!=17&&material!=18&&material!=19 { material=6; }
    }
+   // Karst dissolution: carbonate-hosted closed depressions, solution grooves and subtle sinkhole rims.
+   // The pattern is conditioned by liquid-water availability, runoff and existing limestone material.
+   let karst_host=if material==24 {1.0}else{0.0};
+   let karst_water=runoff*p.water_fraction*(1.0-p.ice_fraction*0.75)*smooth(248.0,278.0,p.temperature_k)
+    *(1.0-smooth(355.0,390.0,p.temperature_k))*smooth(611.0,8000.0,p.pressure_pa);
+   let karst_activity=karst_host*karst_water*clamp(p.erosion,0.0,1.0)*(0.35+0.65*sediment_activity);
+   let karst_phase=regional*5.0+macro_n*1.7;
+   let karst_fraction=karst_phase-karst_phase.floor();
+   let karst_doline=smooth(0.08,0.20,karst_fraction)*(1.0-smooth(0.42,0.58,karst_fraction));
+   let karst_rim=smooth(0.48,0.56,karst_fraction)*(1.0-smooth(0.66,0.76,karst_fraction));
+   let karst_solution=smooth(0.72,0.86,drainage)*(1.0-smooth(0.94,0.99,drainage));
+   let karst_basin=karst_doline*(0.35+0.65*basin_lens);
+   let karst_collapse=karst_activity*karst_basin;
+   let karst_rim_deposit=karst_activity*karst_rim*(0.25+0.75*lowland);
+   let karst_lapiaz=karst_activity*karst_solution*(0.25+0.75*p.erosion);
+   if karst_activity>0.018 {
+    height-=karst_collapse*0.0042;
+    height+=karst_rim_deposit*0.0011;
+    height-=karst_lapiaz*0.0014;
+    let karst_blend=clamp((karst_collapse+karst_lapiaz)*0.12,0.0,0.14);
+    let karst_tone=[0.38+p.iron_fraction*0.045,0.39+p.silicate_fraction*0.035,0.36+p.volatile_fraction*0.025];
+    color=[0,1,2].map(|i|color[i]*(1.0-karst_blend)+karst_tone[i]*karst_blend);
+    rough=clamp(rough+karst_collapse*0.075+karst_lapiaz*0.095-karst_rim_deposit*0.025,0.0,1.0);
+   }
   }
   // Glacial geomorphology proxy: broad ice-scoured troughs and marginal moraine ridges.
   // It reuses the global drainage contour and climate/composition fields; no flow solver is implied.

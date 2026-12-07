@@ -446,6 +446,28 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    rough=clamp(rough+coastalAbrasion*.045-beachSorting*.055);
    if(beachSorting>.12&&material!==3&&material!==4&&material!==5&&material!==11&&material!==12&&material!==13&&material!==17&&material!==18&&material!==19)material=6;
   }
+  // Карст: замкнутые понижения, ободки провалов и растворённые борозды в карбонатных породах.
+  // Интенсивность зависит от жидкой воды, стока и уже существующего известнякового материала.
+  const karstHost=material===24?1:0;
+  const karstWater=runoff*p.waterFraction*(1-p.iceFraction*.75)*smooth(248,278,p.temperatureK)
+   *(1-smooth(355,390,p.temperatureK))*smooth(611,8000,p.pressurePa);
+  const karstActivity=karstHost*karstWater*clamp(p.erosion)*(.35+.65*sedimentActivity);
+  const karstPhase=regional*5+macro*1.7,karstFraction=karstPhase-Math.floor(karstPhase);
+  const karstDoline=smooth(.08,.20,karstFraction)*(1-smooth(.42,.58,karstFraction));
+  const karstRim=smooth(.48,.56,karstFraction)*(1-smooth(.66,.76,karstFraction));
+  const karstSolution=smooth(.72,.86,drainage)*(1-smooth(.94,.99,drainage));
+  const karstBasin=karstDoline*(.35+.65*basinLens);
+  const karstCollapse=karstActivity*karstBasin,karstRimDeposit=karstActivity*karstRim*(.25+.75*lowland);
+  const karstLapiaz=karstActivity*karstSolution*(.25+.75*p.erosion);
+  if(karstActivity>.018){
+   height-=karstCollapse*.0042;
+   height+=karstRimDeposit*.0011;
+   height-=karstLapiaz*.0014;
+   const karstBlend=clamp((karstCollapse+karstLapiaz)*.12,0,.14);
+   const karstTone:Vec3=[.38+p.ironFraction*.045,.39+p.silicateFraction*.035,.36+p.volatileFraction*.025];
+   color=[0,1,2].map(i=>color[i]*(1-karstBlend)+karstTone[i]*karstBlend) as [number,number,number];
+   rough=clamp(rough+karstCollapse*.075+karstLapiaz*.095-karstRimDeposit*.025);
+  }
  }
  // Glacial geomorphology proxy: broad ice-scoured troughs and marginal moraine ridges.
  // It reuses the global drainage contour and climate/composition fields; no flow solver is implied.

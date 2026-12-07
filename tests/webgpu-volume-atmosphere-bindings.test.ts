@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVolumeMaterialCatalog } from '../src/planetary-simulation/volume-materials.ts';
-import { createVolumeAtmosphereBindGroup, createVolumeAtmosphereBindGroupLayout, VOLUME_ATMOSPHERE_WGSL } from '../src/rendering/webgpu/volume-atmosphere-bindings.ts';
+import { createVolumeAtmosphereBindGroup, createVolumeAtmosphereBindGroupLayout, createVolumeAtmosphereEffectShader, VOLUME_ATMOSPHERE_WGSL } from '../src/rendering/webgpu/volume-atmosphere-bindings.ts';
 
 test('volume atmosphere WGSL binds four 3D scalar channels and samples only inside brick bounds', () => {
   assert.match(VOLUME_ATMOSPHERE_WGSL, /@group\(1\) @binding\(0\) var volumeDensity: texture_3d<f32>/);
@@ -61,4 +61,18 @@ test('missing volume channels use the explicit zero 3D view rather than inventin
   assert.equal(result.bindGroup.entries[0].resource.fieldId, 'air');
   assert.ok(result.bindGroup.entries.slice(1, 4).every(entry => entry.resource === zeroView));
   result.dispose();
+});
+
+test('active atmosphere shader samples sparse density and cloud fields with procedural fallback', () => {
+  const source = [
+    '    const densityR = atmosphereDensity(altitude, rayleighScale);',
+    '    const densityM = atmosphereDensity(altitude, mieScale);',
+    '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);'
+  ].join('\\n');
+  const shader = createVolumeAtmosphereEffectShader(source);
+  assert.match(shader, /@group\\(1\\) @binding\\(3\\) var volumeCloudDensity/);
+  assert.match(shader, /volumeBrickAvailable\\(volumeAtmosphere\\.transforms\\[0\\]\\)/);
+  assert.match(shader, /volumeBrickAvailable\\(volumeAtmosphere\\.transforms\\[3\\]\\)/);
+  assert.match(shader, /cloudField\\(radialDirection/);
+  assert.match(shader, /149597870700\\.0/);
 });

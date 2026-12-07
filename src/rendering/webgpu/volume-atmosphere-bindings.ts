@@ -24,6 +24,9 @@ fn volumeBrickContains(coordinate: vec3<i32>, transform: VolumeBrickTransform) -
   let dimensions = vec3<i32>(transform.dimensions.xyz);
   return all(coordinate >= vec3<i32>(0)) && all(coordinate < dimensions);
 }
+fn volumeBrickAvailable(transform: VolumeBrickTransform) -> bool {
+  return any(transform.dimensions.xyz > vec3<u32>(0u));
+}
 fn sampleVolumeAtmosphere(positionM: vec3<f32>) -> vec4<f32> {
   let densityCoordinate = volumeBrickCoordinate(positionM, volumeAtmosphere.transforms[0]);
   let temperatureCoordinate = volumeBrickCoordinate(positionM, volumeAtmosphere.transforms[1]);
@@ -45,6 +48,30 @@ fn sampleVolumeAtmosphere(positionM: vec3<f32>) -> vec4<f32> {
   return result;
 }
 `;
+
+
+/** Builds the active atmosphere shader variant without changing the solid-body pipeline. */
+export function createVolumeAtmosphereEffectShader(shader: string): string {
+  const atmosphereAnchor = '    const densityR = atmosphereDensity(altitude, rayleighScale);\\n    const densityM = atmosphereDensity(altitude, mieScale);';
+  const atmosphereReplacement = [
+    '    let volumeLocalPositionM = transpose(mat3x3<f32>(normalize(body.model[0].xyz), normalize(body.model[1].xyz), normalize(body.model[2].xyz))) * (samplePosition - center) * 149597870700.0;',
+    '    let volumeSample = sampleVolumeAtmosphere(volumeLocalPositionM);',
+    '    let hasVolumeDensity = volumeBrickAvailable(volumeAtmosphere.transforms[0]);',
+    '    let baseDensityR = atmosphereDensity(altitude, rayleighScale);',
+    '    let volumeDensity = clamp(volumeSample.x / max(volumeAtmosphere.transforms[0].originM.w, 0.000001), 0.0, 1.0);',
+    '    let densityR = select(baseDensityR, volumeDensity, hasVolumeDensity);',
+    '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, volumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity);'
+  ].join('\\n');
+  const cloudAnchor = '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);';
+  const cloudReplacement = [
+    '    let volumeLocalPositionM = transpose(mat3x3<f32>(normalize(body.model[0].xyz), normalize(body.model[1].xyz), normalize(body.model[2].xyz))) * (samplePosition - center) * 149597870700.0;',
+    '    let volumeSample = sampleVolumeAtmosphere(volumeLocalPositionM);',
+    '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);',
+    '    if (volumeBrickAvailable(volumeAtmosphere.transforms[3])) { density = clamp(volumeSample.w / max(volumeAtmosphere.transforms[3].originM.w, 0.000001), 0.0, 1.0); }'
+  ].join('\\n');
+  if (!shader.includes(atmosphereAnchor) || !shader.includes(cloudAnchor)) throw new Error('Active atmosphere shader anchors were not found.');
+  return shader.replace(atmosphereAnchor, atmosphereReplacement).replace(cloudAnchor, cloudReplacement) + '\\n' + VOLUME_ATMOSPHERE_WGSL;
+}
 
 export interface VolumeAtmosphereGpuBindings {
   readonly bindGroupLayout: any;
@@ -87,7 +114,7 @@ export function createVolumeAtmosphereBindGroup(
     const view = item?.view ?? zeroTextureView;
     entries.push({ binding: index, resource: view });
     if (item) {
-      transforms.set([...item.originM, 0], index * 12);
+      transforms.set([...item.originM, catalog.channels.find(channel => channel.fieldId === item.fieldId)?.maximum ?? 0], index * 12);
       transforms.set([...item.spacingM, 0], index * 12 + 4);
       dimensions.set([...item.dimensions, 0], index * 12 + 8);
     }

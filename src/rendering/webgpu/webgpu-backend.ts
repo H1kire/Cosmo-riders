@@ -6,6 +6,9 @@ import type { VirtualSurfaceManager } from '../geodesic/virtual-surface-manager.
 import { isSpherePotentiallyVisibleInFrustum } from '../geodesic/quadtree-selector.ts';
 import { WEBGPU_ATMOSPHERE_WGSL } from './atmosphere-scattering.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
+import { createVolumeAtmosphereBindGroupLayout, createVolumeAtmosphereEffectShader, createVolumeAtmosphereBindGroup, type VolumeAtmosphereGpuBindings } from './volume-atmosphere-bindings.ts';
+import type { GpuAtmosphereColumnLease } from '../atmosphere/volume-atmosphere-bridge.ts';
+import type { VolumeMaterialCatalog } from '../../planetary-simulation/volume-materials.ts';
 
 /**
  * First native WebGPU sphere renderer.
@@ -85,6 +88,8 @@ export interface WebGPUFrame {
   atmosphereSamples?: number;
   cloudDetail?: number;
   bodies: readonly WebGPUBodyDraw[];
+  /** Per-body sparse volume bindings; released after the frame is submitted. */
+  volumeAtmosphere?: ReadonlyMap<string, VolumeAtmosphereGpuBindings>;
   focusedBodyId?: string | null;
   orbits: readonly WebGPUOrbitDraw[];
   rings: readonly WebGPURingDraw[];
@@ -706,6 +711,10 @@ export class WebGPUBackend {
   initializationMs = 0;
   private pipeline: any = null;
   private effectPipeline: any = null;
+  private volumeAtmosphereBindGroupLayout: any = null;
+  private emptyVolumeAtmosphereTexture: any = null;
+  private emptyVolumeAtmosphereBuffer: any = null;
+  private emptyVolumeAtmosphereBindGroup: any = null;
   private depthTexture: any = null;
   private sceneTexture: any = null;
   private brightTexture: any = null;
@@ -918,10 +927,27 @@ export class WebGPUBackend {
       multisample: { count: this.msaaSamples },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' }
     });
+    this.volumeAtmosphereBindGroupLayout = createVolumeAtmosphereBindGroupLayout(this.device);
+    const effectModule = this.device.createShaderModule({ code: createVolumeAtmosphereEffectShader(SHADER) });
+    const effectCompilation = await effectModule.getCompilationInfo();
+    const effectErrors = effectCompilation.messages.filter((message: any) => message.type === 'error');
+    if (effectErrors.length) throw new Error('Volume atmosphere WGSL compilation failed: ' + effectErrors.map((item: any) => item.message).join('; '));
+    this.emptyVolumeAtmosphereTexture = this.device.createTexture({
+      size: { width: 1, height: 1, depthOrArrayLayers: 1 }, dimension: '3d', format: 'r32float', usage: TEXTURE_USAGE.TEXTURE_BINDING
+    });
+    this.emptyVolumeAtmosphereBuffer = this.device.createBuffer({ size: 192, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+    this.device.queue.writeBuffer(this.emptyVolumeAtmosphereBuffer, 0, new ArrayBuffer(192));
+    const emptyView = this.emptyVolumeAtmosphereTexture.createView({ dimension: '3d' });
+    this.emptyVolumeAtmosphereBindGroup = this.device.createBindGroup({ layout: this.volumeAtmosphereBindGroupLayout, entries: [
+      { binding: 0, resource: emptyView }, { binding: 1, resource: emptyView },
+      { binding: 2, resource: emptyView }, { binding: 3, resource: emptyView },
+      { binding: 4, resource: { buffer: this.emptyVolumeAtmosphereBuffer, offset: 0, size: 192 } }
+    ] });
+    const effectLayout = this.device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout, this.volumeAtmosphereBindGroupLayout] });
     this.effectPipeline = await this.device.createRenderPipelineAsync({
-      layout,
+      layout: effectLayout,
       vertex: {
-        module,
+        module: effectModule,
         entryPoint: 'vertexMain',
         buffers: [
           { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
@@ -929,7 +955,7 @@ export class WebGPUBackend {
         ]
       },
       fragment: {
-        module,
+        module: effectModule,
         entryPoint: 'fragmentMain',
         targets: [{ format: 'rgba16float', blend: {
           color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
@@ -1096,6 +1122,26 @@ export class WebGPUBackend {
     resources = { uniform, bindGroup };
     this.bodyResources.set(id, resources);
     return resources;
+  }
+
+  get volumeAtmosphereLayout(): any { return this.volumeAtmosphereBindGroupLayout; }
+  createVolumeAtmosphereBindings(
+    lease: GpuAtmosphereColumnLease,
+    catalog: VolumeMaterialCatalog,
+    channelIds: { density: string; temperature?: string; composition?: string; cloudDensity?: string }
+  ): VolumeAtmosphereGpuBindings {
+    if (!this.device || !this.volumeAtmosphereBindGroupLayout || !this.emptyVolumeAtmosphereTexture) throw new Error('WebGPU atmosphere volume pipeline is not ready.');
+    const bindings = createVolumeAtmosphereBindGroup(this.device, this.volumeAtmosphereBindGroupLayout, lease, catalog, channelIds, this.emptyVolumeAtmosphereTexture.createView({ dimension: '3d' }));
+    let disposed = false;
+    return {
+      ...bindings,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        bindings.dispose();
+        lease.release();
+      }
+    };
   }
 
   get activeRenderScale(): number { return this.renderScale; }
@@ -1373,6 +1419,7 @@ export class WebGPUBackend {
         this.device.queue.writeBuffer(resources.uniform, 0, shell);
         pass.setVertexBuffer(0, mesh.positions); pass.setVertexBuffer(1, mesh.normals); pass.setIndexBuffer(mesh.indices, 'uint16');
         pass.setBindGroup(0, resources.bindGroup);
+        pass.setBindGroup(1, frame.volumeAtmosphere?.get(body.id)?.bindGroup ?? this.emptyVolumeAtmosphereBindGroup);
         pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
         metrics.drawCalls++;metrics.submittedVertices+=mesh.indexCount;metrics.triangles+=Math.floor(mesh.indexCount/3);
       };
@@ -1458,8 +1505,8 @@ export class WebGPUBackend {
     if(slot&&this.timestampQuerySet&&queryCount>0){
       encoder.resolveQuerySet(this.timestampQuerySet,0,queryCount,slot.resolve,0);
       encoder.copyBufferToBuffer(slot.resolve,0,slot.readback,0,queryCount*8);slot.busy=true;
-      this.device.queue.submit([encoder.finish()]);this.geodesicSystem?.afterSubmit();this.readTimestampResults(slot,queryCount);
-    }else { this.device.queue.submit([encoder.finish()]);this.geodesicSystem?.afterSubmit(); }
+      this.device.queue.submit([encoder.finish()]);for(const bindings of frame.volumeAtmosphere?.values()??[])bindings.dispose();this.geodesicSystem?.afterSubmit();this.readTimestampResults(slot,queryCount);
+    }else { this.device.queue.submit([encoder.finish()]);for(const bindings of frame.volumeAtmosphere?.values()??[])bindings.dispose();this.geodesicSystem?.afterSubmit(); }
     metrics.backendEncodeMs=performance.now()-frameStarted;this.frameMetrics=metrics;this.activeTimestampSlot=null;
   }
 
@@ -1525,6 +1572,9 @@ export class WebGPUBackend {
     this.orbitBindGroupLayout = null;
     this.ringPipeline = null;
     this.ringBindGroupLayout = null;
+    this.emptyVolumeAtmosphereTexture?.destroy?.(); this.emptyVolumeAtmosphereTexture = null;
+    this.emptyVolumeAtmosphereBuffer?.destroy?.(); this.emptyVolumeAtmosphereBuffer = null;
+    this.emptyVolumeAtmosphereBindGroup = null; this.volumeAtmosphereBindGroupLayout = null;
   }
 
   dispose(): void {

@@ -262,6 +262,19 @@ function volcanicEdificeRelief(d:Vec3,seed:number):{relief:number;caldera:number
  return{relief:flank*.055-caldera*.018+rim*.012,caldera,rim,flank};
 }
 
+/** Seeded impact crater with terraced walls, central uplift, raised rim and ejecta blanket; hash-only geometry. */
+function impactCraterRelief(d:Vec3,seed:number):{basin:number;terrace:number;rim:number;ejecta:number;centralPeak:number}{
+ const axisSeed=(seed+2053)>>>0,y=hash(0,0,0,axisSeed)*1.3-.65,angle=hash(1,0,0,axisSeed)*Math.PI*2;
+ const radial=Math.sqrt(1-y*y),axis:Vec3=[Math.cos(angle)*radial,y,Math.sin(angle)*radial];
+ const distance=Math.sqrt(Math.max(0,2-2*(d[0]*axis[0]+d[1]*axis[1]+d[2]*axis[2])));
+ const radius=.12+hash(2,0,0,axisSeed)*.08,normalized=distance/radius;
+ const basin=1-smooth(.52,.96,normalized),terrace=smooth(.55,.66,normalized)*(1-smooth(.80,.92,normalized));
+ const rim=smooth(.88,.96,normalized)*(1-smooth(1.03,1.14,normalized));
+ const ejecta=smooth(1.02,1.18,normalized)*(1-smooth(1.75,2.35,normalized));
+ const centralPeak=1-smooth(0,.18,normalized);
+ return{basin,terrace,rim,ejecta,centralPeak};
+}
+
 function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
@@ -375,6 +388,21 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
  height+=(detail-.5)*.006;
  const varied=terrainVariation(d,p,seed,height);
  height=varied.height;rough=clamp(rough*(1-varied.mask*.22)+varied.rough*varied.mask*.22);
+ // Non-Moon airless rocky and icy bodies retain prominent impact structures.
+ if(p.bodyId!=='moon'&&(p.kind==='rocky'||p.kind==='icy'||p.kind==='desert')){
+  const impactActivity=clamp(generatorParams.impactRetention*(1-smooth(500,50000,p.pressurePa))*(1-p.erosion*.45));
+  if(impactActivity>.025){
+   const impact=impactCraterRelief(d,seed);
+   height+=impactActivity*(-impact.basin*.010+impact.terrace*.0016+impact.rim*.0035+impact.ejecta*.0018+impact.centralPeak*.0028);
+   const icyCrust=p.kind==='icy';
+   const floorTone:Vec3=icyCrust?[.24,.29,.36]:[.20,.17,.14],rimTone:Vec3=icyCrust?[.68,.76,.86]:[.48,.39,.30],ejectaTone:Vec3=icyCrust?[.56,.65,.76]:[.39,.31,.24];
+   const floorBlend=clamp(impactActivity*impact.basin*.12),rimBlend=clamp(impactActivity*(impact.rim+impact.terrace*.55+impact.centralPeak*.35)*.16),ejectaBlend=clamp(impactActivity*impact.ejecta*.18);
+   color=[0,1,2].map(i=>color[i]*(1-floorBlend)+floorTone[i]*floorBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-rimBlend)+rimTone[i]*rimBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-ejectaBlend)+ejectaTone[i]*ejectaBlend) as [number,number,number];
+   rough=clamp(rough+impactActivity*(impact.basin*.045+impact.terrace*.035+impact.rim*.065+impact.ejecta*.035));
+  }
+ }
  // Sedimentary beds are restricted to weathered, silicate-rich rocky hosts.
  // Broad body-space contours create exposed layers without tile-local or extra FBM sampling.
  const sedimentaryHost=(p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert')

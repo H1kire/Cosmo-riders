@@ -155,6 +155,25 @@ fn volcanic_edifice_relief(d:Vec3,seed:u32)->(f64,f64,f64,f64){
  (relief,caldera,rim,flank)
 }
 
+/// Seeded impact crater with a terraced wall, central uplift, raised rim and ejecta blanket.
+/// The crater center and radius are hash-derived; no additional noise field is sampled.
+fn impact_crater_relief(d:Vec3,seed:u32)->(f64,f64,f64,f64,f64){
+ let axis_seed=seed.wrapping_add(2053);
+ let y=hash(0,0,0,axis_seed)*1.3-0.65;
+ let angle=hash(1,0,0,axis_seed)*std::f64::consts::PI*2.0;
+ let radial=(1.0-y*y).sqrt();
+ let axis=Vec3::new(angle.cos()*radial,y,angle.sin()*radial);
+ let distance=(2.0-2.0*d.dot(axis)).max(0.0).sqrt();
+ let radius=0.12+hash(2,0,0,axis_seed)*0.08;
+ let normalized=distance/radius;
+ let basin=1.0-smooth(0.52,0.96,normalized);
+ let terrace=smooth(0.55,0.66,normalized)*(1.0-smooth(0.80,0.92,normalized));
+ let rim=smooth(0.88,0.96,normalized)*(1.0-smooth(1.03,1.14,normalized));
+ let ejecta=smooth(1.02,1.18,normalized)*(1.0-smooth(1.75,2.35,normalized));
+ let central_peak=1.0-smooth(0.0,0.18,normalized);
+ (basin,terrace,rim,ejecta,central_peak)
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -275,6 +294,25 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   terrain_mask=mask;
   height=varied_height;
   rough=clamp(rough*(1.0-terrain_mask*0.22)+terrain_rough*terrain_mask*0.22,0.0,1.0);
+  // Non-Moon airless rocky and icy bodies retain prominent impact structures.
+  if p.body_id!="moon" && (p.kind=="rocky"||p.kind=="icy"||p.kind=="desert") {
+   let impact_activity=clamp(impact_retention*(1.0-smooth(500.0,50000.0,p.pressure_pa))*(1.0-p.erosion*0.45),0.0,1.0);
+   if impact_activity>0.025 {
+    let (basin,terrace,rim,ejecta,central_peak)=impact_crater_relief(d,seed);
+    height+=impact_activity*(-basin*0.010+terrace*0.0016+rim*0.0035+ejecta*0.0018+central_peak*0.0028);
+    let icy_crust=p.kind=="icy";
+    let floor_tone=if icy_crust{[0.24,0.29,0.36]}else{[0.20,0.17,0.14]};
+    let rim_tone=if icy_crust{[0.68,0.76,0.86]}else{[0.48,0.39,0.30]};
+    let ejecta_tone=if icy_crust{[0.56,0.65,0.76]}else{[0.39,0.31,0.24]};
+    let floor_blend=clamp(impact_activity*basin*0.12,0.0,0.12);
+    let rim_blend=clamp(impact_activity*(rim+terrace*0.55+central_peak*0.35)*0.16,0.0,0.16);
+    let ejecta_blend=clamp(impact_activity*ejecta*0.18,0.0,0.14);
+    color=[0,1,2].map(|i|color[i]*(1.0-floor_blend)+floor_tone[i]*floor_blend);
+    color=[0,1,2].map(|i|color[i]*(1.0-rim_blend)+rim_tone[i]*rim_blend);
+    color=[0,1,2].map(|i|color[i]*(1.0-ejecta_blend)+ejecta_tone[i]*ejecta_blend);
+    rough=clamp(rough+impact_activity*(basin*0.045+terrace*0.035+rim*0.065+ejecta*0.035),0.0,1.0);
+   }
+  }
   // Stable material IDs: 11 sulfur deposit, 12 hydrocarbon liquid, 13 volatile ice,
   // 14 iron-rich deposit, 15 cryogenic frost, 16 fractured/impact terrain,
   // 17 vegetation (explicit life profile), 18 exposed magma, 19 cooled obsidian.

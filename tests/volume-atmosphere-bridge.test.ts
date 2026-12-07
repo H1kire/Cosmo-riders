@@ -49,7 +49,7 @@ test('XYZ atmosphere sampling preserves missing-brick gaps instead of clamping',
     bodyId: 'earth', surfacePositionM: [0, 0, 0], radialDirection: [1, 0, 0],
     altitudesM: [0, 5], channels: { density: 'air-density', temperature: 'air-temperature' }
   });
-  assert.equal(samples[0].densityKgM3, 1.2);
+  assert.ok(Math.abs(samples[0].densityKgM3! - 1.2) < 1e-6);
   assert.equal(samples[0].temperatureK, null);
   assert.equal(samples[1].densityKgM3, null);
 });

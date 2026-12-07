@@ -210,6 +210,25 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   color=color.map(|value|value*(1.0-crack_network*0.58)+0.035*crack_network);
   let cryo_blend=clamp(cryovolcanic*0.16,0.0,1.0);
   color=[color[0]+(0.72-color[0])*cryo_blend,color[1]+(0.82-color[1])*cryo_blend,color[2]+(0.94-color[2])*cryo_blend];
+  // Cryovolcanic domes and frozen flow lobes are limited to ice-rich solid worlds.
+  if p.kind=="icy" && p.ice_fraction>0.25 {
+   let cryo_activity=clamp(cryovolcanic_activity*(0.35+0.65*ice)*(0.45+0.55*p.volatile_fraction+0.35*p.tectonic_activity),0.0,1.0);
+   let cryo_phase=regional*5.2+macro_n*1.4;let cryo_fraction=cryo_phase-cryo_phase.floor();
+   let cryo_dome=smooth(0.035,0.13,cryo_fraction)*(1.0-smooth(0.24,0.32,cryo_fraction));
+   let cryo_flank=smooth(0.12,0.22,cryo_fraction)*(1.0-smooth(0.32,0.42,cryo_fraction));
+   let cryo_vent=smooth(0.27,0.31,cryo_fraction)*(1.0-smooth(0.34,0.39,cryo_fraction));
+   let cryo_flow=smooth(0.46,0.56,cryo_fraction)*(1.0-smooth(0.72,0.84,cryo_fraction));
+   let cryo_toe=smooth(0.82,0.88,cryo_fraction)*(1.0-smooth(0.94,0.99,cryo_fraction));
+   let dome_relief=cryo_activity*(cryo_dome*0.0062+cryo_flank*0.0024-cryo_vent*0.0011);
+   let flow_relief=cryo_activity*(cryo_flow*0.0028+cryo_toe*0.0014);
+   height+=dome_relief+flow_relief;
+   let dome_blend=clamp(cryo_activity*(cryo_dome+cryo_flank*0.55)*0.16,0.0,0.12);
+   let flow_blend=clamp(cryo_activity*(cryo_flow+cryo_toe*0.6)*0.18,0.0,0.14);
+   let dome_tone=[0.72,0.83,0.94];let flow_tone=[0.62,0.76,0.89];
+   color=[0,1,2].map(|i|color[i]*(1.0-dome_blend)+dome_tone[i]*dome_blend);
+   color=[0,1,2].map(|i|color[i]*(1.0-flow_blend)+flow_tone[i]*flow_blend);
+   rough=clamp(rough+cryo_activity*(cryo_dome*0.055+cryo_flow*0.075+cryo_toe*0.045),0.0,1.0);
+  }
   rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04+crack_network*0.18,0.0,1.0);material=4;
  }else if p.kind=="volcanic"{
   let lava_frequency=if io_like_volcanism{7.0}else{13.0};

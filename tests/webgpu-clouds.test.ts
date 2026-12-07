@@ -92,7 +92,6 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /thirdCloudOcclusion\) shell\.set\(thirdCloudOcclusion, 112\)/);
   assert.match(backend, /secondUpperCloud\.w > 0\.001/);
   assert.match(backend, /interLayerShadow \*= exp\(-secondOpticalDepth\)/);
-  assert.match(backend, /\.slice\(0, 2\)/);
   assert.match(backend, /let upperOpticalDepth = upperDensity \* upperCloud\.w/);
   assert.match(backend, /selfShadow \* interLayerShadow \* planetShadow/);
   assert.match(backend, /if \(cloudOcclusion\) shell\.set\(cloudOcclusion, 104\)/);

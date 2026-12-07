@@ -272,7 +272,7 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
    height+=alluvial*.0022*(.65+lowland*.35);
    roughness=clamp(roughness+alluvial*.09-blend*.025);
    // Match Rust's protected material IDs when converting a strong deposit to sand.
-   const protectedDeposit=['water','water-ice','lava','sulfur-dioxide-frost','hydrocarbon','magma','obsidian'];
+   const protectedDeposit=['water','water-ice','metal-rich-rock','lava','sulfur','hydrocarbon','volatile-ice','vegetation','magma','obsidian'];
    if(alluvial>.16&&!protectedDeposit.includes(material))material='sand';
   }
  }

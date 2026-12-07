@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOUD_MATERIAL_PROFILES, CloudSystem, normalizeCloudLayer } from '../src/rendering/atmosphere/cloud-system.ts';
+import { CLOUD_MATERIAL_PROFILES, CloudSystem, cloudSpatialDensityMultiplier, normalizeCloudLayer } from '../src/rendering/atmosphere/cloud-system.ts';
 import { readFile } from 'node:fs/promises';
 
 test('cloud material presets provide distinct physically bounded optical profiles', () => {
@@ -30,6 +30,25 @@ test('cloud layer controls clamp optical values and preserve custom tint', () =>
   assert.throws(() => normalizeCloudLayer({ id: 'bad', altitudeM: -1, coverage: .5, opacity: .5, wind: [0,0], scale: 1 }), RangeError);
 });
 
+test('cloud spatial distribution creates bounded latitude belts and moving longitude clusters', () => {
+  const base = { id: 'clouds', altitudeM: 12000, coverage: .5, opacity: .7, wind: [.001, .002] as [number, number], scale: 5 };
+  const equatorial = normalizeCloudLayer({ ...base, latitudeContrast: .6, longitudeContrast: 0 });
+  const polar = normalizeCloudLayer({ ...base, latitudeContrast: -.6, longitudeContrast: 0 });
+  assert.ok(cloudSpatialDensityMultiplier(equatorial, [1, 0, 0]) > cloudSpatialDensityMultiplier(equatorial, [0, 1, 0]));
+  assert.ok(cloudSpatialDensityMultiplier(polar, [0, 1, 0]) > cloudSpatialDensityMultiplier(polar, [1, 0, 0]));
+  const clustered = normalizeCloudLayer({ ...base, latitudeContrast: 0, longitudeContrast: .7, longitudePhase: 0 });
+  const angle = .4;
+  const first = cloudSpatialDensityMultiplier(clustered, [Math.cos(angle), 0, Math.sin(angle)], [0, 0]);
+  const opposite = cloudSpatialDensityMultiplier(clustered, [Math.cos(-angle), 0, Math.sin(-angle)], [0, 0]);
+  const advected = cloudSpatialDensityMultiplier(clustered, [Math.cos(angle), 0, Math.sin(angle)], [0, .8]);
+  assert.notEqual(first, opposite); assert.notEqual(first, advected);
+  assert.ok(first >= .2 && first <= 1.8);
+  assert.equal(cloudSpatialDensityMultiplier(clustered, [0, 0, 0]), 1);
+  assert.equal(normalizeCloudLayer({ ...base, latitudeContrast: 2 }).latitudeContrast, .75);
+  assert.equal(normalizeCloudLayer({ ...base, longitudeContrast: -2 }).longitudeContrast, -.75);
+  assert.equal(normalizeCloudLayer({ ...base, longitudePhase: 20 }).longitudePhase, Math.PI);
+});
+
 test('CloudSystem preserves independent ordered layers and clones mutable material data', () => {
   const system = new CloudSystem();
   system.setLayers('earth', [
@@ -52,6 +71,9 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /fn cloudVortexWarp\(/);
   assert.match(backend, /let vortexWarp = cloudVortexWarp\(direction\)/);
   assert.match(backend, /let broadClearings = fbm3/);
+  assert.match(backend, /let cloudDistribution = body\\.effectParams\\[1\\]/);
+  assert.match(backend, /let spatialBias = clamp\\(latitudeBias \\* longitudeBias, 0\\.2, 1\\.8\\)/);
+  assert.match(backend, /cloudField\\(sunDensityPosition, drift, scale, coverage, erosion, banding, cloudDistribution\\)/);
   // Existing material and optical assertions continue below.
   assert.match(backend, /fn cloudField\(/);
   assert.match(backend, /fn cloudVolume\(/);
@@ -77,5 +99,7 @@ test('Solar3DView assigns condensate materials to the planetary cloud decks', as
   assert.match(solar, /material:'ammonium-hydrosulfide'/);
   assert.match(solar, /singleScatteringAlbedo:layer\.singleScatteringAlbedo/);
   assert.match(solar, /verticalProfileExponent:layer\.verticalProfileExponent/);
+  assert.match(solar, /latitudeContrast:layer\.latitudeContrast\?\?0/);
+  assert.match(solar, /longitudeContrast:layer\.longitudeContrast\?\?0/);
   assert.match(solar, /cloudDetail:this\.graphics\.cloudDetail/);
 });

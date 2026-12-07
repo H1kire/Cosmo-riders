@@ -44,6 +44,11 @@ export interface CloudLayer {
   singleScatteringAlbedo?: number;
   anisotropy?: number;
   verticalProfileExponent?: number;
+  /** Positive values favor equatorial belts; negative values favor polar regions. */
+  latitudeContrast?: number;
+  /** Broad longitudinal cloud clusters and clearings. */
+  longitudeContrast?: number;
+  longitudePhase?: number;
 }
 
 export function normalizeCloudLayer(layer: CloudLayer): CloudLayer {
@@ -71,8 +76,28 @@ export function normalizeCloudLayer(layer: CloudLayer): CloudLayer {
     tint: [clamp(tint[0], 0, 1), clamp(tint[1], 0, 1), clamp(tint[2], 0, 1)],
     singleScatteringAlbedo: clamp(layer.singleScatteringAlbedo ?? profile.singleScatteringAlbedo, 0, 1),
     anisotropy: clamp(layer.anisotropy ?? profile.anisotropy, -0.95, 0.95),
-    verticalProfileExponent: clamp(layer.verticalProfileExponent ?? profile.verticalProfileExponent, 0.25, 4)
+    verticalProfileExponent: clamp(layer.verticalProfileExponent ?? profile.verticalProfileExponent, 0.25, 4),
+    latitudeContrast: clamp(layer.latitudeContrast ?? 0, -0.75, 0.75),
+    longitudeContrast: clamp(layer.longitudeContrast ?? 0, -0.75, 0.75),
+    longitudePhase: clamp(layer.longitudePhase ?? 0, -Math.PI, Math.PI)
   };
+}
+
+/** Bounded cloud-density bias in body-local spherical coordinates. */
+export function cloudSpatialDensityMultiplier(
+  layer: Pick<CloudLayer, 'latitudeContrast' | 'longitudeContrast' | 'longitudePhase'>,
+  direction: readonly [number, number, number],
+  windDrift: readonly [number, number] = [0, 0]
+): number {
+  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  if (!Number.isFinite(length) || length <= 1e-9) return 1;
+  const y = Math.max(-1, Math.min(1, direction[1] / length));
+  const latitudeShape = Math.sqrt(Math.max(0, 1 - y * y));
+  const latitudeBias = 1 + (layer.latitudeContrast ?? 0) * (2 * latitudeShape * latitudeShape - 1);
+  const longitude = Math.atan2(direction[2], direction[0]);
+  const phase = (layer.longitudePhase ?? 0) + (windDrift[0] + windDrift[1]) * 2;
+  const longitudeWave = Math.sin(longitude * 3 + phase) * 0.68 + Math.sin(longitude * 7 - phase * 0.6) * 0.32;
+  return Math.max(0.2, Math.min(1.8, latitudeBias * (1 + (layer.longitudeContrast ?? 0) * longitudeWave)));
 }
 
 export class CloudSystem {

@@ -41,6 +41,16 @@ fn atmosphereDensity(altitude: f32, scaleHeight: f32) -> f32 {
   return exp(-max(0.0, altitude) / max(scaleHeight, 0.000001));
 }
 
+
+fn aerosolLayerDensity(layerIndex: u32, altitudeRatio: f32) -> f32 {
+  let geometry = body.aerosolLayers[layerIndex * 3u];
+  if (geometry.w < 0.5 || altitudeRatio < geometry.x || altitudeRatio > geometry.y) { return 0.0; }
+  let edgeWidth = max(0.0000001, min((geometry.y - geometry.x) * 0.2, geometry.z * 0.35));
+  let fromBase = smoothstep(0.0, edgeWidth, altitudeRatio - geometry.x);
+  let fromTop = smoothstep(0.0, edgeWidth, geometry.y - altitudeRatio);
+  return exp(-max(0.0, altitudeRatio - geometry.x) / max(geometry.z, 0.0000001)) * fromBase * fromTop;
+}
+
 fn raySphereInterval(origin: vec3<f32>, direction: vec3<f32>, radius: f32) -> vec2<f32> {
   let b = dot(origin, direction);
   let c = dot(origin, origin) - radius * radius;
@@ -85,6 +95,7 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
 
   var viewDepthR = 0.0;
   var viewDepthM = 0.0;
+  var aerosolViewDepth = vec3<f32>(0.0);
   var radiance = vec3<f32>(0.0);
   for (var index = 0u; index < 16u; index = index + 1u) {
     if (index >= samples) { break; }
@@ -95,6 +106,16 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
     let densityM = atmosphereDensity(altitude, mieScale);
     viewDepthR += densityR * stepLength / planetRadius;
     viewDepthM += densityM * stepLength / planetRadius;
+    var aerosolExtinction = vec3<f32>(0.0);
+    var aerosolScattering = vec3<f32>(0.0);
+    for (var aerosolIndex = 0u; aerosolIndex < 4u; aerosolIndex = aerosolIndex + 1u) {
+      let density = aerosolLayerDensity(aerosolIndex, altitude / planetRadius);
+      let optical = body.aerosolLayers[aerosolIndex * 3u + 1u];
+      let tint = body.aerosolLayers[aerosolIndex * 3u + 2u].rgb;
+      aerosolExtinction += tint * optical.x * density;
+      aerosolScattering += tint * optical.x * clamp(optical.y, 0.0, 1.0) * density * miePhase(cosineAngle, optical.z);
+    }
+    aerosolViewDepth += aerosolExtinction * (stepLength / planetRadius);
 
     let toSun = body.sunPosition.xyz - samplePosition;
     let sunDistance = length(toSun);
@@ -109,16 +130,25 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
     let sunEnd = max(0.0, sunInterval.y);
     var sunDepthR = 0.0;
     var sunDepthM = 0.0;
+    var aerosolSunDepth = vec3<f32>(0.0);
     for (var lightStep = 0u; lightStep < 4u; lightStep = lightStep + 1u) {
       let lightDistance = (f32(lightStep) + 0.5) * sunEnd / 4.0;
       let lightPosition = samplePosition + sunDirection * lightDistance;
       let lightAltitude = max(0.0, length(lightPosition - center) - planetRadius);
       sunDepthR += atmosphereDensity(lightAltitude, rayleighScale) * sunEnd / (4.0 * planetRadius);
       sunDepthM += atmosphereDensity(lightAltitude, mieScale) * sunEnd / (4.0 * planetRadius);
+      var lightAerosolExtinction = vec3<f32>(0.0);
+      for (var aerosolIndex = 0u; aerosolIndex < 4u; aerosolIndex = aerosolIndex + 1u) {
+        let density = aerosolLayerDensity(aerosolIndex, lightAltitude / planetRadius);
+        let optical = body.aerosolLayers[aerosolIndex * 3u + 1u];
+        let tint = body.aerosolLayers[aerosolIndex * 3u + 2u].rgb;
+        lightAerosolExtinction += tint * optical.x * density;
+      }
+      aerosolSunDepth += lightAerosolExtinction * (sunEnd / (4.0 * planetRadius));
     }
 
-    let transmittance = exp(-betaR * (viewDepthR + sunDepthR) - betaM * (viewDepthM + sunDepthM));
-    let source = betaR * densityR * phaseR + betaM * densityM * phaseM;
+    let transmittance = exp(-betaR * (viewDepthR + sunDepthR) - betaM * (viewDepthM + sunDepthM) - aerosolViewDepth - aerosolSunDepth);
+    let source = betaR * densityR * phaseR + betaM * densityM * phaseM + aerosolScattering;
     radiance += source * transmittance * sunlightVisibility * (stepLength / planetRadius);
   }
 

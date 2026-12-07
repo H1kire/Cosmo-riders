@@ -68,7 +68,7 @@ export interface WebGPUBodyDraw {
   shadowsEnabled?: boolean;
   ringShadow?: { innerRadiusAU: number; outerRadiusAU: number; opacity: number; };
   surfaceProfile?: SurfaceProfile;
-  atmosphere?: { color: readonly [number, number, number]; intensity: number; thicknessRatio: number; mie: number; anisotropy: number; rayleighScaleHeightRatio: number; mieScaleHeightRatio: number; };
+  atmosphere?: { color: readonly [number, number, number]; intensity: number; thicknessRatio: number; mie: number; anisotropy: number; rayleighScaleHeightRatio: number; mieScaleHeightRatio: number; aerosols?: readonly { baseAltitudeRatio: number; topAltitudeRatio: number; scaleHeightRatio: number; extinctionTimesRadius: number; singleScatteringAlbedo: number; anisotropy: number; tint: readonly [number, number, number]; }[]; };
   clouds?: readonly { altitudeRatio: number; thicknessRatio: number; coverage: number; opacity: number; scale: number; wind: readonly [number, number]; erosion: number; banding: number; detail: number; }[];
 }
 
@@ -296,6 +296,7 @@ struct BodyUniforms {
   sunPosition: vec4<f32>,
   shadowOccluders: array<vec4<f32>, 8>,
   ringParams: vec4<f32>,
+  aerosolLayers: array<vec4<f32>, 12>,
 };
 
 @group(0) @binding(0) var<uniform> body: BodyUniforms;
@@ -905,7 +906,7 @@ export class WebGPUBackend {
     const errors = compilation.messages.filter((message: any) => message.type === 'error');
     if (errors.length) throw new Error('WGSL compilation failed: ' + errors.map((item: any) => item.message).join('; '));
     const bindGroupLayout = this.device.createBindGroupLayout({
-      entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 384 } }]
+      entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 576 } }]
     });
     const layout = this.device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
     this.pipeline = await this.device.createRenderPipelineAsync({
@@ -1114,10 +1115,10 @@ export class WebGPUBackend {
   private resourcesFor(id: string): BodyGpuResources {
     let resources = this.bodyResources.get(id);
     if (resources) return resources;
-    const uniform = this.device.createBuffer({ size: 384, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+    const uniform = this.device.createBuffer({ size: 576, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
     const bindGroup = this.device.createBindGroup({
       layout: this.bindGroupLayout,
-      entries: [{ binding: 0, resource: { buffer: uniform, offset: 0, size: 384 } }]
+      entries: [{ binding: 0, resource: { buffer: uniform, offset: 0, size: 576 } }]
     });
     resources = { uniform, bindGroup };
     this.bodyResources.set(id, resources);
@@ -1253,7 +1254,7 @@ export class WebGPUBackend {
       }
     });
     pass.setPipeline(this.pipeline);
-    const matrix = new Float32Array(96);
+    const matrix = new Float32Array(144);
     const camera = frame.cameraPosition;
     // Великі видимі тіла отримують пріоритет під час обмеженого завантаження VT-сторінок.
     const orderedBodies = [...frame.bodies].sort((a, b) => {
@@ -1387,7 +1388,7 @@ export class WebGPUBackend {
       );
       if (!isRenderSphereVisible(body.position, bodyRadius * shellScale, frame)) continue;
       const mesh = this.meshResources.get(Math.max(0, Math.min(3, Math.floor(body.lod)))) ?? this.meshResources.get(2)!;
-      const base = new Float32Array(96);
+      const base = new Float32Array(144);
       base.set(Array.from(body.model).slice(0, 16), 0);
       base.set(Array.from(frame.viewProjection).slice(0, 16), 16);
       base.set([1, 1, 1, 1], 32);
@@ -1407,6 +1408,12 @@ export class WebGPUBackend {
       base.set([frame.sunPosition[0], frame.sunPosition[1], frame.sunPosition[2], body.shadowsEnabled === false ? 0 : 1], 56);
       base.set(body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, 60);
       base.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [0, 0, 0, 0], 92);
+      for (const [index, aerosol] of (body.atmosphere?.aerosols ?? []).slice(0, 4).entries()) {
+        const offset = 96 + index * 12;
+        base.set([aerosol.baseAltitudeRatio, aerosol.topAltitudeRatio, aerosol.scaleHeightRatio, 1], offset);
+        base.set([aerosol.extinctionTimesRadius, aerosol.singleScatteringAlbedo, aerosol.anisotropy, 0], offset + 4);
+        base.set([aerosol.tint[0], aerosol.tint[1], aerosol.tint[2], 0], offset + 8);
+      }
       const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0) => {
         const resources = this.resourcesFor(resourceId);
         const shell = new Float32Array(base);

@@ -122,6 +122,11 @@ export class WebGPUVolumeBrickCache {
     return true;
   }
 
+  hasRevision(key: string, revision: number): boolean {
+    this.assertActive();
+    return this.entries.get(key)?.revision === revision;
+  }
+
   getView(key: string): any | null {
     this.assertActive();
     const entry = this.entries.get(key);

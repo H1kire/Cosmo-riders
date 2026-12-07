@@ -151,3 +151,86 @@ test('resident atmosphere sampling skips stale revisions and invisible sub-pixel
   assert.equal(staleOnly.samples[0].densityKgM3, null);
   assert.equal(cache.residentBricks, 0);
 });
+
+
+test('GPU atmosphere preparation uploads only requested current fields and leases pinned views', async () => {
+  const { catalog, bricks } = fixture();
+  const { WebGPUVolumeBrickCache } = await import('../src/rendering/webgpu/webgpu-volume-brick-cache.ts');
+  const textures: any[] = [];
+  const device = {
+    limits: { maxTextureDimension3D: 16 },
+    queue: { writeTexture() {} },
+    createTexture(descriptor: any) {
+      const texture = {
+        descriptor,
+        destroyed: false,
+        destroy() { this.destroyed = true; },
+        createView(options: any) { return { texture, options }; }
+      };
+      textures.push(texture);
+      return texture;
+    }
+  };
+  const cache = new WebGPUVolumeBrickCache(device, 4096);
+  const request = {
+    bodyId: 'earth',
+    surfacePositionM: [0, 0, 0] as const,
+    radialDirection: [1, 0, 0] as const,
+    altitudesM: [0, 1],
+    channels: { density: 'air-density', temperature: 'air-temperature' }
+  };
+  const { prepareAtmosphereVolumeGpuColumn } = await import('../src/rendering/atmosphere/volume-atmosphere-bridge.ts');
+  const lease = prepareAtmosphereVolumeGpuColumn(catalog, bricks, request, cache, {
+    ...farLodRequest, cameraDistanceM: 1_100_000
+  });
+  assert.equal(lease.views.length, 2);
+  assert.equal(lease.residency.uploadedBricks, 2);
+  assert.equal(lease.residency.reusedBricks, 0);
+  assert.equal(lease.residency.bypassedBricks, 0);
+  assert.equal(cache.diagnostics.pinnedBricks, 2);
+  assert.ok(lease.views.every(item => item.view.options.dimension === '3d'));
+  lease.release();
+  lease.release();
+  assert.equal(cache.diagnostics.pinnedBricks, 0);
+
+  const repeated = prepareAtmosphereVolumeGpuColumn(catalog, bricks, request, cache, {
+    ...farLodRequest, cameraDistanceM: 1_100_000
+  });
+  assert.equal(repeated.residency.uploadedBricks, 0);
+  assert.equal(repeated.residency.reusedBricks, 2);
+  repeated.release();
+  assert.equal(cache.residentBricks, 2);
+  assert.equal(textures.length, 2);
+  cache.dispose();
+});
+
+test('GPU atmosphere preparation skips invisible bodies and safely bypasses over-budget bricks', async () => {
+  const { catalog, bricks } = fixture();
+  const { WebGPUVolumeBrickCache } = await import('../src/rendering/webgpu/webgpu-volume-brick-cache.ts');
+  const device = {
+    limits: { maxTextureDimension3D: 16 },
+    queue: { writeTexture() {} },
+    createTexture() { throw new Error('oversized volume must not allocate'); }
+  };
+  const cache = new WebGPUVolumeBrickCache(device, 4);
+  const request = {
+    bodyId: 'earth',
+    surfacePositionM: [0, 0, 0] as const,
+    radialDirection: [1, 0, 0] as const,
+    altitudesM: [0, 1],
+    channels: { density: 'air-density' }
+  };
+  const { prepareAtmosphereVolumeGpuColumn } = await import('../src/rendering/atmosphere/volume-atmosphere-bridge.ts');
+  const invisible = prepareAtmosphereVolumeGpuColumn(catalog, bricks, request, cache, {
+    ...farLodRequest, cameraDistanceM: 1e12
+  });
+  assert.equal(invisible.views.length, 0);
+  assert.equal(cache.diagnostics.uploadFailures, 0);
+  const visible = prepareAtmosphereVolumeGpuColumn(catalog, bricks, request, cache, {
+    ...farLodRequest, cameraDistanceM: 1_100_000
+  });
+  assert.equal(visible.views.length, 0);
+  assert.equal(visible.residency.bypassedBricks, 1);
+  assert.equal(cache.residentBricks, 0);
+  cache.dispose();
+});

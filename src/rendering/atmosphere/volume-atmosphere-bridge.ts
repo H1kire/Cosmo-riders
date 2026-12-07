@@ -11,6 +11,7 @@ import {
   type VolumeFieldLodSelection
 } from '../../planetary-simulation/volume-field-residency.ts';
 import type { CloudLayer } from './cloud-system.ts';
+import { WebGPUVolumeBrickCache } from '../webgpu/webgpu-volume-brick-cache.ts';
 
 export interface AtmosphereVolumeChannelIds {
   readonly density: string;
@@ -230,4 +231,110 @@ export function sampleAtmosphereVolumeColumnResident(
   } finally {
     for (const key of pinnedKeys) cache.unpin(key);
   }
+}
+
+
+export interface GpuAtmosphereBrickView {
+  readonly key: string;
+  readonly fieldId: string;
+  readonly view: any;
+}
+
+export interface GpuAtmosphereColumnLease {
+  readonly lod: VolumeFieldLodSelection;
+  readonly views: readonly GpuAtmosphereBrickView[];
+  readonly residency: {
+    readonly uploadedBricks: number;
+    readonly reusedBricks: number;
+    readonly bypassedBricks: number;
+  };
+  /** Keeps textures pinned while the caller builds/submits GPU work using these views. */
+  release(): void;
+}
+
+/**
+ * Prepares only the atmosphere fields needed by a visible column for GPU binding.
+ * The returned lease pins every exposed texture until release(); callers must release it
+ * after command submission. This does not allocate dense volume grids or fabricate gaps.
+ */
+export function prepareAtmosphereVolumeGpuColumn(
+  catalog: VolumeMaterialCatalog,
+  sourceBricks: readonly VolumeFieldBrick[],
+  request: AtmosphereVolumeColumnRequest,
+  cache: WebGPUVolumeBrickCache,
+  lodRequest: VolumeFieldLodRequest
+): GpuAtmosphereColumnLease {
+  if (catalog.bodyId !== request.bodyId) {
+    throw new TypeError('Atmosphere volume catalogue body does not match the GPU request.');
+  }
+  const lod = selectVolumeFieldLod(lodRequest);
+  const emptyLease = (): GpuAtmosphereColumnLease => ({
+    lod,
+    views: [],
+    residency: { uploadedBricks: 0, reusedBricks: 0, bypassedBricks: 0 },
+    release() {}
+  });
+  if (!lod.visible) return emptyLease();
+
+  const channelIds = [
+    request.channels.density, request.channels.temperature,
+    request.channels.composition, request.channels.cloudDensity
+  ].filter((id): id is string => Boolean(id));
+  const fieldIds = new Set(catalog.channels
+    .filter(channel => channelIds.includes(channel.id))
+    .map(channel => channel.fieldId));
+  const candidates = sourceBricks.filter(brick =>
+    brick.bodyId === request.bodyId &&
+    brick.revision === catalog.revision &&
+    fieldIds.has(brick.fieldId)
+  );
+  const views: GpuAtmosphereBrickView[] = [];
+  const pinnedKeys: string[] = [];
+  let uploadedBricks = 0;
+  let reusedBricks = 0;
+  let bypassedBricks = 0;
+  const visited = new Set<string>();
+
+  try {
+    for (const brick of candidates) {
+      if (visited.has(brick.key)) continue;
+      visited.add(brick.key);
+      const alreadyResident = cache.hasRevision(brick.key, catalog.revision);
+      if (!alreadyResident && !cache.upload(brick)) {
+        bypassedBricks++;
+        continue;
+      }
+      if (alreadyResident) reusedBricks++;
+      else uploadedBricks++;
+
+      if (!cache.pin(brick.key)) {
+        bypassedBricks++;
+        continue;
+      }
+      pinnedKeys.push(brick.key);
+      const view = cache.getView(brick.key);
+      if (!view) {
+        cache.unpin(brick.key);
+        pinnedKeys.pop();
+        bypassedBricks++;
+        continue;
+      }
+      views.push({ key: brick.key, fieldId: brick.fieldId, view });
+    }
+  } catch (error) {
+    for (const key of pinnedKeys) cache.unpin(key);
+    throw error;
+  }
+
+  let released = false;
+  return {
+    lod,
+    views,
+    residency: { uploadedBricks, reusedBricks, bypassedBricks },
+    release() {
+      if (released) return;
+      released = true;
+      for (const key of pinnedKeys) cache.unpin(key);
+    }
+  };
 }

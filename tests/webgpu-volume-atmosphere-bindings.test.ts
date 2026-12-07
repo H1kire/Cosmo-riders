@@ -68,7 +68,7 @@ test('active atmosphere shader samples sparse density and cloud fields with proc
     '    const densityR = atmosphereDensity(altitude, rayleighScale);',
     '    const densityM = atmosphereDensity(altitude, mieScale);',
     '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);',
-    '  const samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));',
+    '  let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));',
     '  let sampleCount = u32(clamp(3.0 + detailLevel * 1.5, 4.0, 12.0));'
   ].join('\n');
   const shader = createVolumeAtmosphereEffectShader(source);

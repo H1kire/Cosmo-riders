@@ -62,10 +62,10 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '    let densityR = select(baseDensityR, volumeDensity, hasVolumeDensity);',
     '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, volumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity);'
   ].join('\n');
-  const atmosphereSamplesAnchor = '  const samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));';
+  const atmosphereSamplesAnchor = '  let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));';
   const atmosphereSamplesReplacement = [
     '  let volumeSampleStride = max(volumeAtmosphere.transforms[0].spacingM.w, 1.0);',
-    '  const samples = u32(clamp(body.surfaceParams.w / sqrt(volumeSampleStride), 2.0, 16.0));'
+    '  let samples = u32(clamp(body.surfaceParams.w / sqrt(volumeSampleStride), 2.0, 16.0));'
   ].join('\n');
   const cloudSamplesAnchor = '  let sampleCount = u32(clamp(3.0 + detailLevel * 1.5, 4.0, 12.0));';
   const cloudSamplesReplacement = [

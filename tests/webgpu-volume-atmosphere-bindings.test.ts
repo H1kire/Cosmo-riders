@@ -38,7 +38,8 @@ test('volume atmosphere bind group maps channel fields to leased 3D views and ow
   assert.equal(bindings.bindGroup.entries.length, 5);
   assert.deepEqual(bindings.bindGroup.entries.slice(0, 4).map(entry => entry.resource.fieldId), ['air', 'temperature', 'mix', 'cloud']);
   assert.equal(writes.length, 1);
-  assert.equal(new Float32Array(writes[0][2])[0], 0);\n  assert.equal(new Float32Array(writes[0][2])[4], 4);
+  assert.equal(new Float32Array(writes[0][2])[0], 0);
+  assert.equal(new Float32Array(writes[0][2])[4], 4);
   assert.equal(new Uint32Array(writes[0][2])[8], 4);
   assert.equal(new Uint32Array(writes[0][2])[20], 4);
   bindings.dispose();
@@ -76,5 +77,7 @@ test('active atmosphere shader samples sparse density and cloud fields with proc
   assert.ok(shader.includes('volumeBrickAvailable(volumeAtmosphere.transforms[0])'));
   assert.ok(shader.includes('volumeBrickAvailable(volumeAtmosphere.transforms[3])'));
   assert.ok(shader.includes('cloudField(radialDirection'));
-  assert.ok(shader.includes('149597870700.0'));\n  assert.ok(shader.includes('sqrt(volumeSampleStride)'));\n  assert.ok(shader.includes('sqrt(cloudSampleStride)'));
+  assert.ok(shader.includes('149597870700.0'));
+  assert.ok(shader.includes('sqrt(volumeSampleStride)'));
+  assert.ok(shader.includes('sqrt(cloudSampleStride)'));
 });

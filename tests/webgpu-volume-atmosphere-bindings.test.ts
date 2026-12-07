@@ -39,7 +39,7 @@ test('volume atmosphere bind group maps channel fields to leased 3D views and ow
   assert.deepEqual(bindings.bindGroup.entries.slice(0, 4).map(entry => entry.resource.fieldId), ['air', 'temperature', 'mix', 'cloud']);
   assert.equal(writes.length, 1);
   assert.equal(new Float32Array(writes[0][2])[0], 0);
-  assert.equal(new Float32Array(writes[0][2])[4], 4);
+  assert.equal(new Float32Array(writes[0][2])[7], 4);
   assert.equal(new Uint32Array(writes[0][2])[8], 4);
   assert.equal(new Uint32Array(writes[0][2])[20], 4);
   bindings.dispose();
@@ -51,7 +51,7 @@ test('missing volume channels use the explicit zero 3D view rather than inventin
   const catalog = createVolumeMaterialCatalog('earth', 1, [
     { id: 'rho', fieldId: 'air', domain: 'atmosphere', quantity: 'density', unit: 'kg/m3', role: 'density', minimum: 0, maximum: 2 }
   ]);
-  const lease = { views: [{ key: 'air', fieldId: 'air', view: { fieldId: 'air' }, originM: [0,0,0], spacingM: [1,1,1], dimensions: [2,2,2] }], release() {} } as any;
+  const lease = { lod: { visible: true, level: 0, sampleStride: 1 }, views: [{ key: 'air', fieldId: 'air', view: { fieldId: 'air' }, originM: [0,0,0], spacingM: [1,1,1], dimensions: [2,2,2] }], release() {} } as any;
   const device = {
     createBuffer: (descriptor: any) => ({ descriptor, destroy() {} }),
     queue: { writeBuffer() {} },

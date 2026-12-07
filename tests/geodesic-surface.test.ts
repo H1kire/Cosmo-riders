@@ -96,9 +96,9 @@ test('cryovolcanic domes, vents and frozen flow lobes are mirrored without extra
  for(const token of ['if p.kind=="icy" && p.ice_fraction>0.25','let cryo_activity=clamp(cryovolcanic_activity*(0.35+0.65*ice)*(0.45+0.55*p.volatile_fraction+0.35*p.tectonic_activity),0.0,1.0)','height+=dome_relief+flow_relief','cryo_vent*0.0011'])assert.ok(rust.includes(token),token);
  for(const token of ["if(p.kind==='icy'&&p.iceFraction>.25)",'const cryoActivity=clamp(generatorParams.cryovolcanicActivity*(.35+.65*ice)*(.45+.55*p.volatileFraction+.35*p.tectonicActivity))','height+=domeRelief+flowRelief','cryoVent*.0011'])assert.ok(typescript.includes(token),token);
  assert.ok(profile.includes('algorithmVersion:55'));
- const rustBranch=rust.slice(rust.indexOf('if p.kind=="icy"||p.kind=="ice-giant"'),rust.indexOf('}else if p.kind=="volcanic"'));
- const tsBranch=typescript.slice(typescript.indexOf("}else if(p.kind==='icy'||p.kind==='ice-giant')"),typescript.indexOf("}else if(p.kind==='volcanic')"));
- assert.ok(!rustBranch.includes('fbm(')&&!tsBranch.includes('fbm('),'cryovolcanic relief must reuse already sampled fields');
+ const rustFeature=rust.slice(rust.indexOf('// Cryovolcanic domes and frozen flow lobes'),rust.indexOf('rough=clamp(0.24+(1.0-ice)',rust.indexOf('// Cryovolcanic domes and frozen flow lobes')));
+ const tsFeature=typescript.slice(typescript.indexOf('// Cryovolcanic domes and frozen flow lobes'),typescript.indexOf('rough=clamp(.24+(1-ice)',typescript.indexOf('// Cryovolcanic domes and frozen flow lobes')));
+ assert.ok(!rustFeature.includes('fbm(')&&!tsFeature.includes('fbm('),'new cryovolcanic relief must reuse already sampled fields');
 });
 
 test('volcanic lava channels use the canonical body-space field in both generators',async()=>{

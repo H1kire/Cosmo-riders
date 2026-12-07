@@ -71,9 +71,9 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /fn cloudVortexWarp\(/);
   assert.match(backend, /let vortexWarp = cloudVortexWarp\(direction\)/);
   assert.match(backend, /let broadClearings = fbm3/);
-  assert.match(backend, /let cloudDistribution = body\\.effectParams\\[1\\]/);
-  assert.match(backend, /let spatialBias = clamp\\(latitudeBias \\* longitudeBias, 0\\.2, 1\\.8\\)/);
-  assert.match(backend, /cloudField\\(sunDensityPosition, drift, scale, coverage, erosion, banding, cloudDistribution\\)/);
+  assert.match(backend, /let cloudDistribution = body\.effectParams\[1\]/);
+  assert.match(backend, /let spatialBias = clamp\(latitudeBias \* longitudeBias, 0\.2, 1\.8\)/);
+  assert.match(backend, /cloudField\(sunDensityPosition, drift, scale, coverage, erosion, banding, cloudDistribution\)/);
   // Existing material and optical assertions continue below.
   assert.match(backend, /fn cloudField\(/);
   assert.match(backend, /fn cloudVolume\(/);

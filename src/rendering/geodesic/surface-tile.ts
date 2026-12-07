@@ -612,6 +612,22 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    if(duneDeposit>.16&&material!==3&&material!==4&&material!==5&&material!==11&&material!==12&&material!==13&&material!==17&&material!==18&&material!==19)material=6;
   }
  }
+ // Yardangs: wind-aligned abrasion ridges and intervening deflation grooves on dry rocky terrain.
+ if((p.kind==='rocky'||p.kind==='desert')&&p.bodyId!=='moon'){
+  const yardangSource=clamp(p.silicateFraction*.72+p.ironFraction*.18+p.volatileFraction*.10);
+  const yardangActivity=generatorParams.windActivity*yardangSource*clamp(p.erosion)*(1-p.waterFraction*.75)*(1-p.iceFraction*.85);
+  const windAngle=hash(3,1,7,seed+2063)*Math.PI*2,crosswind=d[0]*Math.cos(windAngle)+d[2]*Math.sin(windAngle);
+  const windWave=Math.abs(Math.sin(crosswind*58+regional*2.1+macro*.8));
+  const yardangRidge=smooth(.84,.99,1-windWave),yardangSwale=smooth(.84,.99,windWave);
+  if(yardangActivity>.018){
+   height+=yardangActivity*(yardangRidge*.0026-yardangSwale*.0011);
+   const ridgeBlend=clamp(yardangActivity*yardangRidge*.16),swaleBlend=clamp(yardangActivity*yardangSwale*.12);
+   const ridgeTone:Vec3=[.57+p.ironFraction*.07,.43+p.volatileFraction*.05,.29+p.silicateFraction*.035],swaleTone:Vec3=[.27+p.ironFraction*.045,.24+p.silicateFraction*.035,.21+p.volatileFraction*.025];
+   color=[0,1,2].map(i=>color[i]*(1-ridgeBlend)+ridgeTone[i]*ridgeBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-swaleBlend)+swaleTone[i]*swaleBlend) as [number,number,number];
+   rough=clamp(rough+yardangRidge*yardangActivity*.055+yardangSwale*yardangActivity*.025);
+  }
+ }
  // Mass wasting: slope-failure scarps, downslope slide tracks and rockfall aprons.
  // This bounded geomorphic proxy reuses terrain, tectonic, climate and gravity fields.
  if((p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert')&&p.bodyId!=='moon'){

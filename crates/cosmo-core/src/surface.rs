@@ -548,6 +548,26 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     if dune_deposit>0.16&&material!=3&&material!=4&&material!=5&&material!=11&&material!=12&&material!=13&&material!=17&&material!=18&&material!=19 { material=6; }
    }
   }
+  // Yardangs: wind-aligned abrasion ridges and intervening deflation grooves on dry rocky terrain.
+  if (p.kind=="rocky"||p.kind=="desert") && p.body_id!="moon" {
+   let yardang_source=clamp(p.silicate_fraction*0.72+p.iron_fraction*0.18+p.volatile_fraction*0.10,0.0,1.0);
+   let yardang_activity=wind_activity*yardang_source*clamp(p.erosion,0.0,1.0)*(1.0-p.water_fraction*0.75)*(1.0-p.ice_fraction*0.85);
+   let wind_angle=hash(3,1,7,seed.wrapping_add(2063))*std::f64::consts::PI*2.0;
+   let crosswind=d.x*wind_angle.cos()+d.z*wind_angle.sin();
+   let wind_wave=(crosswind*58.0+regional*2.1+macro_n*0.8).sin().abs();
+   let yardang_ridge=smooth(0.84,0.99,1.0-wind_wave);
+   let yardang_swale=smooth(0.84,0.99,wind_wave);
+   if yardang_activity>0.018 {
+    height+=yardang_activity*(yardang_ridge*0.0026-yardang_swale*0.0011);
+    let ridge_blend=clamp(yardang_activity*yardang_ridge*0.16,0.0,0.12);
+    let swale_blend=clamp(yardang_activity*yardang_swale*0.12,0.0,0.10);
+    let ridge_tone=[0.57+p.iron_fraction*0.07,0.43+p.volatile_fraction*0.05,0.29+p.silicate_fraction*0.035];
+    let swale_tone=[0.27+p.iron_fraction*0.045,0.24+p.silicate_fraction*0.035,0.21+p.volatile_fraction*0.025];
+    color=[0,1,2].map(|i|color[i]*(1.0-ridge_blend)+ridge_tone[i]*ridge_blend);
+    color=[0,1,2].map(|i|color[i]*(1.0-swale_blend)+swale_tone[i]*swale_blend);
+    rough=clamp(rough+yardang_ridge*yardang_activity*0.055+yardang_swale*yardang_activity*0.025,0.0,1.0);
+   }
+  }
   // Mass wasting: slope failure scarps, downslope slide tracks and rockfall aprons.
   // A bounded geomorphic proxy reuses terrain, tectonic, climate and gravity fields.
   if (p.kind=="rocky"||p.kind=="oceanic"||p.kind=="desert") && p.body_id!="moon" {

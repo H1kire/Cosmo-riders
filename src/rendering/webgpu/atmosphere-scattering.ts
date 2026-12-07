@@ -42,13 +42,20 @@ fn atmosphereDensity(altitude: f32, scaleHeight: f32) -> f32 {
 }
 
 
-fn aerosolLayerDensity(layerIndex: u32, altitudeRatio: f32) -> f32 {
+fn aerosolLayerDensity(layerIndex: u32, altitudeRatio: f32, radialDirection: vec3<f32>) -> f32 {
   let geometry = body.effectParams[layerIndex * 3u];
-  if (geometry.w < 0.5 || altitudeRatio < geometry.x || altitudeRatio > geometry.y) { return 0.0; }
+  let optical = body.effectParams[layerIndex * 3u + 1u];
+  let tint = body.effectParams[layerIndex * 3u + 2u];
+  if (optical.x <= 0.0 || altitudeRatio < geometry.x || altitudeRatio > geometry.y) { return 0.0; }
   let edgeWidth = max(0.0000001, min((geometry.y - geometry.x) * 0.2, geometry.z * 0.35));
   let fromBase = smoothstep(0.0, edgeWidth, altitudeRatio - geometry.x);
   let fromTop = smoothstep(0.0, edgeWidth, geometry.y - altitudeRatio);
-  return exp(-max(0.0, altitudeRatio - geometry.x) / max(geometry.z, 0.0000001)) * fromBase * fromTop;
+  let latitude = clamp(radialDirection.y, -1.0, 1.0);
+  let longitude = atan2(radialDirection.z, radialDirection.x);
+  let latitudePattern = 1.0 + clamp(geometry.w, -0.75, 0.75) * (1.5 * latitude * latitude - 0.5);
+  let longitudePattern = 1.0 + clamp(optical.w, -0.75, 0.75) * sin(longitude + tint.w + 2.0 * latitude);
+  let spatialDensity = clamp(latitudePattern * longitudePattern, 0.15, 1.85);
+  return exp(-max(0.0, altitudeRatio - geometry.x) / max(geometry.z, 0.0000001)) * fromBase * fromTop * spatialDensity;
 }
 
 fn raySphereInterval(origin: vec3<f32>, direction: vec3<f32>, radius: f32) -> vec2<f32> {
@@ -110,7 +117,7 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
     var aerosolScattering = vec3<f32>(0.0);
     var aerosolIsotropicScattering = vec3<f32>(0.0);
     for (var aerosolIndex = 0u; aerosolIndex < 4u; aerosolIndex = aerosolIndex + 1u) {
-      let density = aerosolLayerDensity(aerosolIndex, altitude / planetRadius);
+      let density = aerosolLayerDensity(aerosolIndex, altitude / planetRadius, normalize(samplePosition - center));
       let optical = body.effectParams[aerosolIndex * 3u + 1u];
       let tint = body.effectParams[aerosolIndex * 3u + 2u].rgb;
       aerosolExtinction += tint * optical.x * density;
@@ -141,7 +148,7 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
       sunDepthM += atmosphereDensity(lightAltitude, mieScale) * sunEnd / (4.0 * planetRadius);
       var lightAerosolExtinction = vec3<f32>(0.0);
       for (var aerosolIndex = 0u; aerosolIndex < 4u; aerosolIndex = aerosolIndex + 1u) {
-        let density = aerosolLayerDensity(aerosolIndex, lightAltitude / planetRadius);
+        let density = aerosolLayerDensity(aerosolIndex, lightAltitude / planetRadius, normalize(lightPosition - center));
         let optical = body.effectParams[aerosolIndex * 3u + 1u];
         let tint = body.effectParams[aerosolIndex * 3u + 2u].rgb;
         lightAerosolExtinction += tint * optical.x * density;

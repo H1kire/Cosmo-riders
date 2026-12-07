@@ -68,7 +68,7 @@ export interface WebGPUBodyDraw {
   shadowsEnabled?: boolean;
   ringShadow?: { innerRadiusAU: number; outerRadiusAU: number; opacity: number; };
   surfaceProfile?: SurfaceProfile;
-  atmosphere?: { color: readonly [number, number, number]; intensity: number; thicknessRatio: number; mie: number; anisotropy: number; rayleighScaleHeightRatio: number; mieScaleHeightRatio: number; aerosols?: readonly { baseAltitudeRatio: number; topAltitudeRatio: number; scaleHeightRatio: number; extinctionTimesRadius: number; singleScatteringAlbedo: number; anisotropy: number; tint: readonly [number, number, number]; }[]; };
+  atmosphere?: { color: readonly [number, number, number]; intensity: number; thicknessRatio: number; mie: number; anisotropy: number; rayleighScaleHeightRatio: number; mieScaleHeightRatio: number; aerosols?: readonly { baseAltitudeRatio: number; topAltitudeRatio: number; scaleHeightRatio: number; extinctionTimesRadius: number; singleScatteringAlbedo: number; anisotropy: number; tint: readonly [number, number, number]; latitudeContrast?: number; longitudeContrast?: number; longitudePhase?: number; }[]; };
   clouds?: readonly { altitudeRatio: number; thicknessRatio: number; coverage: number; opacity: number; scale: number; wind: readonly [number, number]; erosion: number; banding: number; detail: number; tint: readonly [number, number, number]; singleScatteringAlbedo: number; anisotropy: number; verticalProfileExponent: number; }[];
 }
 
@@ -1436,9 +1436,9 @@ export class WebGPUBackend {
       base.set(body.ringShadow ? [body.ringShadow.innerRadiusAU, body.ringShadow.outerRadiusAU, body.ringShadow.opacity, 1] : [0, 0, 0, 0], 92);
       for (const [index, aerosol] of (body.atmosphere?.aerosols ?? []).slice(0, 4).entries()) {
         const offset = 96 + index * 12;
-        base.set([aerosol.baseAltitudeRatio, aerosol.topAltitudeRatio, aerosol.scaleHeightRatio, 1], offset);
-        base.set([aerosol.extinctionTimesRadius, aerosol.singleScatteringAlbedo, aerosol.anisotropy, 0], offset + 4);
-        base.set([aerosol.tint[0], aerosol.tint[1], aerosol.tint[2], 0], offset + 8);
+        base.set([aerosol.baseAltitudeRatio, aerosol.topAltitudeRatio, aerosol.scaleHeightRatio, aerosol.latitudeContrast ?? 0], offset);
+        base.set([aerosol.extinctionTimesRadius, aerosol.singleScatteringAlbedo, aerosol.anisotropy, aerosol.longitudeContrast ?? 0], offset + 4);
+        base.set([aerosol.tint[0], aerosol.tint[1], aerosol.tint[2], aerosol.longitudePhase ?? 0], offset + 8);
       }
       const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number]) => {
         const resources = this.resourcesFor(resourceId);

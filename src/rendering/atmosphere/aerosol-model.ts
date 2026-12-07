@@ -19,6 +19,12 @@ export interface AerosolLayer {
   singleScatteringAlbedo: number;
   anisotropy: number;
   tint: Color3;
+  /** Positive values concentrate aerosols toward the poles; negative values toward the equator. */
+  latitudeContrast?: number;
+  /** Longitude-dependent plume/band contrast, in [-0.75, 0.75]. */
+  longitudeContrast?: number;
+  /** Radian offset for the longitudinal distribution. */
+  longitudePhase?: number;
 }
 
 export interface AerosolSample {
@@ -56,7 +62,25 @@ export function normalizeAerosolLayer(layer: AerosolLayer): AerosolLayer {
   if (layer.tint.length !== 3 || layer.tint.some(value => !Number.isFinite(value) || value < 0)) {
     throw new RangeError('Aerosol tint must contain three finite non-negative channels.');
   }
-  return { ...layer, tint: [...layer.tint] as Color3 };
+  const latitudeContrast = layer.latitudeContrast ?? 0;
+  const longitudeContrast = layer.longitudeContrast ?? 0;
+  const longitudePhase = layer.longitudePhase ?? 0;
+  if (!Number.isFinite(latitudeContrast) || latitudeContrast < -0.75 || latitudeContrast > 0.75) throw new RangeError('Aerosol latitude contrast must be in [-0.75, 0.75].');
+  if (!Number.isFinite(longitudeContrast) || longitudeContrast < -0.75 || longitudeContrast > 0.75) throw new RangeError('Aerosol longitude contrast must be in [-0.75, 0.75].');
+  if (!Number.isFinite(longitudePhase) || longitudePhase < -Math.PI || longitudePhase > Math.PI) throw new RangeError('Aerosol longitude phase must be in [-pi, pi].');
+  return { ...layer, latitudeContrast, longitudeContrast, longitudePhase, tint: [...layer.tint] as Color3 };
+}
+
+/** Directional concentration multiplier for broad latitude belts and longitudinal plumes. */
+export function aerosolSpatialDensityMultiplier(layer: AerosolLayer, direction: readonly [number, number, number]): number {
+  if (direction.some(value => !Number.isFinite(value))) return 0;
+  const length = Math.hypot(...direction);
+  if (length <= 1e-12) return 0;
+  const latitude = direction[1] / length;
+  const longitude = Math.atan2(direction[2], direction[0]);
+  const latitudePattern = 1 + (layer.latitudeContrast ?? 0) * (1.5 * latitude * latitude - 0.5);
+  const longitudePattern = 1 + (layer.longitudeContrast ?? 0) * Math.sin(longitude + (layer.longitudePhase ?? 0) + 2 * latitude);
+  return clamp(latitudePattern * longitudePattern, 0.15, 1.85);
 }
 
 /** Smoothly bounded exponential aerosol concentration profile. */

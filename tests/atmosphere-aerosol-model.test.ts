@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   aerosolDensityAtAltitude,
   aerosolOpticalDepth,
+  aerosolSpatialDensityMultiplier,
   normalizeAerosolLayer,
   sampleAerosolsAtAltitude
 } from '../src/rendering/atmosphere/aerosol-model.ts';
@@ -22,6 +23,21 @@ test('aerosol density is smoothly bounded and exponentially decreases with altit
   assert.ok(aerosolDensityAtAltitude(dust, 4_000) > aerosolDensityAtAltitude(dust, 12_000));
   assert.ok(aerosolDensityAtAltitude(dust, 10_000) > 0);
   assert.equal(aerosolDensityAtAltitude(dust, Number.NaN), 0);
+});
+
+test('aerosol layers form controllable latitude belts and longitude plumes', () => {
+  const patterned = normalizeAerosolLayer({ ...dust, latitudeContrast: 0.7, longitudeContrast: 0.65, longitudePhase: 0.4 });
+  const northPole = aerosolSpatialDensityMultiplier(patterned, [0, 1, 0]);
+  const equator = aerosolSpatialDensityMultiplier(patterned, [1, 0, 0]);
+  const plume = aerosolSpatialDensityMultiplier(patterned, [Math.cos(1.2), 0, Math.sin(1.2)]);
+  const opposite = aerosolSpatialDensityMultiplier(patterned, [Math.cos(1.2 + Math.PI), 0, Math.sin(1.2 + Math.PI)]);
+  assert.ok(northPole > equator);
+  assert.notEqual(plume, opposite);
+  assert.ok(northPole >= 0.15 && northPole <= 1.85);
+  assert.equal(aerosolSpatialDensityMultiplier(patterned, [0, 0, 0]), 0);
+  assert.throws(() => normalizeAerosolLayer({ ...dust, latitudeContrast: 0.9 }), /latitude contrast/);
+  assert.throws(() => normalizeAerosolLayer({ ...dust, longitudeContrast: -1 }), /longitude contrast/);
+  assert.throws(() => normalizeAerosolLayer({ ...dust, longitudePhase: 4 }), /longitude phase/);
 });
 
 test('aerosol samples separate scattering and absorption contributions', () => {

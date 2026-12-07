@@ -38,6 +38,10 @@ test('Active WebGPU WGSL includes view and solar optical-depth integration', () 
   assert.match(WEBGPU_ATMOSPHERE_WGSL, /miePhase/);
   assert.match(WEBGPU_ATMOSPHERE_WGSL, /rayleighPhase/);
   assert.match(WEBGPU_ATMOSPHERE_WGSL, /aerosolLayerDensity/);
+  assert.match(WEBGPU_ATMOSPHERE_WGSL, /latitudePattern/);
+  assert.match(WEBGPU_ATMOSPHERE_WGSL, /longitudePattern/);
+  assert.match(WEBGPU_ATMOSPHERE_WGSL, /normalize\(samplePosition - center\)/);
+  assert.match(WEBGPU_ATMOSPHERE_WGSL, /normalize\(lightPosition - center\)/);
   assert.match(WEBGPU_ATMOSPHERE_WGSL, /aerosolViewDepth/);
   assert.match(WEBGPU_ATMOSPHERE_WGSL, /aerosolSunDepth/);
   assert.match(WEBGPU_ATMOSPHERE_WGSL, /aerosolIsotropicScattering/);

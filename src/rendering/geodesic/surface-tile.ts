@@ -252,6 +252,16 @@ function secondaryPrecipitationFactor(weathering:number,environmentalWindow:numb
  return clamp(weathering*environmentalWindow*source*lens*(.35+.65*transport));
 }
 
+/** Seeded volcanic edifice with a summit caldera and raised collapse rim; no extra noise sampling. */
+function volcanicEdificeRelief(d:Vec3,seed:number):{relief:number;caldera:number;rim:number;flank:number}{
+ const axisSeed=(seed+2029)>>>0,y=hash(0,0,0,axisSeed)*1.4-.7,angle=hash(1,0,0,axisSeed)*Math.PI*2;
+ const radial=Math.sqrt(1-y*y),axis:Vec3=[Math.cos(angle)*radial,y,Math.sin(angle)*radial];
+ const distance=Math.sqrt(Math.max(0,2-2*(d[0]*axis[0]+d[1]*axis[1]+d[2]*axis[2])));
+ const normalized=distance/.24,flank=Math.pow(Math.max(0,1-normalized),1.4);
+ const caldera=1-smooth(.015,.09,normalized),rim=smooth(.045,.075,normalized)*(1-smooth(.10,.14,normalized));
+ return{relief:flank*.055-caldera*.018+rim*.012,caldera,rim,flank};
+}
+
 function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[number,number,number];height:number;rough:number;material:number}{
  const seed=p.seed,macro=fbm([d[0]*3.1,d[1]*3.1,d[2]*3.1],seed,5),regional=fbm([d[0]*11,d[1]*11,d[2]*11],seed+31,4);
  let nearest=2,second=2,first:Plate|undefined;
@@ -322,7 +332,12 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   lavaFlowEdge=smooth(.38,.54,flowSignal)*(1-smooth(.54,.7,flowSignal))*volcanic;
   height=(macro-.5)*.08+volcanic*.16+boundary*.035+flow*.012;
   color=[.13+lava*.48+flow*.22+sulfur*.12,.09+lava*.17+flow*.12+sulfur*.11,.055+lava*.04+flow*.025+sulfur*.02];
-  height+=lavaFlow*.006-lavaFlowEdge*.0015;rough=clamp(.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08);material=5;
+  const edifice=volcanicEdificeRelief(d,seed),edificeActivity=clamp(p.volcanicActivity);
+   height+=lavaFlow*.006-lavaFlowEdge*.0015+edifice.relief*edificeActivity;
+   color[0]=clamp(color[0]-edifice.caldera*edificeActivity*.075+edifice.rim*edificeActivity*.055);
+   color[1]=clamp(color[1]-edifice.caldera*edificeActivity*.065+edifice.rim*edificeActivity*.028);
+   color[2]=clamp(color[2]-edifice.caldera*edificeActivity*.055+edifice.rim*edificeActivity*.012);
+   rough=clamp(.58-flow*.22+lavaFlowEdge*.12-lavaFlow*.08+edifice.rim*.12+edifice.flank*.035);material=5;
  }else{
   const mountains=Math.pow(1-Math.abs(fbm([d[0]*8,d[1]*8,d[2]*8],seed+211,5)-.5)*2,2);
   const crater=1-smooth(.18,.42,fbm([d[0]*9,d[1]*9,d[2]*9],seed+223,4));

@@ -139,6 +139,22 @@ fn sediment_transport_factor(runoff:f64,wind:f64,source:f64,basin:f64)->f64{
  clamp((runoff*0.65+wind*0.35)*source*basin,0.0,1.0)
 }
 
+/// Seeded volcanic edifice with a summit caldera and raised collapse rim; reuses hash only.
+fn volcanic_edifice_relief(d:Vec3,seed:u32)->(f64,f64,f64,f64){
+ let axis_seed=seed.wrapping_add(2029);
+ let y=hash(0,0,0,axis_seed)*1.4-0.7;
+ let angle=hash(1,0,0,axis_seed)*std::f64::consts::PI*2.0;
+ let radial=(1.0-y*y).sqrt();
+ let axis=Vec3::new(angle.cos()*radial,y,angle.sin()*radial);
+ let distance=(2.0-2.0*d.dot(axis)).max(0.0).sqrt();
+ let normalized=distance/0.24;
+ let flank=(1.0-normalized).max(0.0).powf(1.4);
+ let caldera=1.0-smooth(0.015,0.09,normalized);
+ let rim=smooth(0.045,0.075,normalized)*(1.0-smooth(0.10,0.14,normalized));
+ let relief=flank*0.055-caldera*0.018+rim*0.012;
+ (relief,caldera,rim,flank)
+}
+
 fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
  let seed=p.seed as u32;let macro_n=fbm(d.scale(3.1),seed,5);let regional=fbm(d.scale(11.0),seed.wrapping_add(31),4);
  let mut nearest=2.0;let mut second=2.0;let mut first=None;
@@ -207,7 +223,13 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   let sulfur=clamp(p.sulfur_fraction*1.4,0.0,1.0);
   height=(macro_n-0.5)*0.08+volcanic*0.16+boundary*0.035+flow*0.012;
   color=[0.13+lava*0.48+flow*0.22+sulfur*0.12,0.09+lava*0.17+flow*0.12+sulfur*0.11,0.055+lava*0.04+flow*0.025+sulfur*0.02];
-  height+=lava_flow*0.006-lava_flow_edge*0.0015;rough=clamp(0.58-flow*0.22+lava_flow_edge*0.12-lava_flow*0.08,0.0,1.0);material=5;
+  let (edifice_relief,caldera,rim,flank)=volcanic_edifice_relief(d,seed);
+   let edifice_activity=clamp(p.volcanic_activity,0.0,1.0);
+   height+=lava_flow*0.006-lava_flow_edge*0.0015+edifice_relief*edifice_activity;
+   color[0]=clamp(color[0]-caldera*edifice_activity*0.075+rim*edifice_activity*0.055,0.0,1.0);
+   color[1]=clamp(color[1]-caldera*edifice_activity*0.065+rim*edifice_activity*0.028,0.0,1.0);
+   color[2]=clamp(color[2]-caldera*edifice_activity*0.055+rim*edifice_activity*0.012,0.0,1.0);
+   rough=clamp(0.58-flow*0.22+lava_flow_edge*0.12-lava_flow*0.08+rim*0.12+flank*0.035,0.0,1.0);material=5;
  }else{
   let mountains=(1.0-(fbm(d.scale(8.0),seed.wrapping_add(211),5)-0.5).abs()*2.0).powi(2);
   let crater=1.0-smooth(0.18,0.42,fbm(d.scale(9.0),seed.wrapping_add(223),4));

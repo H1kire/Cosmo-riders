@@ -606,6 +606,7 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let selfShadow = exp(-sunDensity * 1.65);
     let upperCloud = body.effectParams[2];
     let secondUpperCloud = body.effectParams[3];
+    let thirdUpperCloud = body.effectParams[4];
     var interLayerShadow = 1.0;
     let sunwardCosine = max(dot(radialDirection, sunDirection), 0.25);
     if (upperCloud.w > 0.001) {
@@ -633,6 +634,19 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
       let secondDensity = cloudField(secondRadialDirection, drift, scale, secondUpperCloud.z, erosion, banding, cloudDistribution) * secondVerticalEnvelope;
       let secondOpticalDepth = secondDensity * secondUpperCloud.w * 1.85 / sunwardCosine;
       interLayerShadow *= exp(-secondOpticalDepth);
+    }
+    if (thirdUpperCloud.w > 0.001) {
+      let thirdBaseRadius = groundRadius * (1.0 + thirdUpperCloud.x);
+      let thirdThickness = max(groundRadius * thirdUpperCloud.y, 0.000001);
+      let thirdSeparation = max(0.0, thirdBaseRadius - radialAltitude);
+      let thirdSamplePosition = samplePosition + sunDirection * (thirdSeparation / sunwardCosine);
+      let thirdRadialDirection = normalize(thirdSamplePosition - center);
+      let thirdAltitude = length(thirdSamplePosition - center);
+      let thirdVerticalCoordinate = clamp((thirdAltitude - thirdBaseRadius) / thirdThickness, 0.0, 1.0);
+      let thirdVerticalEnvelope = pow(max(sin(thirdVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
+      let thirdDensity = cloudField(thirdRadialDirection, drift, scale, thirdUpperCloud.z, erosion, banding, cloudDistribution) * thirdVerticalEnvelope;
+      let thirdOpticalDepth = thirdDensity * thirdUpperCloud.w * 1.85 / sunwardCosine;
+      interLayerShadow *= exp(-thirdOpticalDepth);
     }
     let planetShadow = surfaceShadowVisibility(samplePosition);
     let directLight = max(dot(radialDirection, sunDirection), 0.0);
@@ -1484,7 +1498,7 @@ export class WebGPUBackend {
         base.set([aerosol.extinctionTimesRadius, aerosol.singleScatteringAlbedo, aerosol.anisotropy, aerosol.longitudeContrast ?? 0], offset + 4);
         base.set([aerosol.tint[0], aerosol.tint[1], aerosol.tint[2], aerosol.longitudePhase ?? 0], offset + 8);
       }
-      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number], cloudDistribution?: readonly [number, number, number, number], cloudOcclusion?: readonly [number, number, number, number], secondCloudOcclusion?: readonly [number, number, number, number]) => {
+      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number], cloudDistribution?: readonly [number, number, number, number], cloudOcclusion?: readonly [number, number, number, number], secondCloudOcclusion?: readonly [number, number, number, number], thirdCloudOcclusion?: readonly [number, number, number, number]) => {
         const resources = this.resourcesFor(resourceId);
         const shell = new Float32Array(base);
         for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) shell[index] *= scale;
@@ -1497,6 +1511,7 @@ export class WebGPUBackend {
         if (cloudDistribution) shell.set(cloudDistribution, 100);
         if (cloudOcclusion) shell.set(cloudOcclusion, 104);
         if (secondCloudOcclusion) shell.set(secondCloudOcclusion, 108);
+        if (thirdCloudOcclusion) shell.set(thirdCloudOcclusion, 112);
         this.device.queue.writeBuffer(resources.uniform, 0, shell);
         pass.setVertexBuffer(0, mesh.positions); pass.setVertexBuffer(1, mesh.normals); pass.setIndexBuffer(mesh.indices, 'uint16');
         pass.setBindGroup(0, resources.bindGroup);
@@ -1515,9 +1530,10 @@ export class WebGPUBackend {
         const upperClouds = body.clouds!
           .filter((candidate, candidateIndex) => candidateIndex !== cloudIndex && candidate.altitudeRatio > cloud.altitudeRatio)
           .sort((a, b) => a.altitudeRatio - b.altitudeRatio)
-          .slice(0, 2);
+          .slice(0, 3);
         const upperCloud = upperClouds[0];
         const secondUpperCloud = upperClouds[1];
+        const thirdUpperCloud = upperClouds[2];
         drawShell(body.id + ':cloud:' + cloudIndex, 1 + Math.max(0.0001, cloud.altitudeRatio), cloud.tint,
           [10, cloud.coverage, cloud.opacity, Math.max(1, cloud.scale)],
           [cloud.wind[0], cloud.wind[1], cloud.altitudeRatio, cloud.thicknessRatio],
@@ -1526,7 +1542,8 @@ export class WebGPUBackend {
           [cloud.singleScatteringAlbedo, cloud.anisotropy, cloud.verticalProfileExponent, cloud.verticalPeakOffset ?? 0],
           [cloud.latitudeContrast ?? 0, cloud.longitudeContrast ?? 0, cloud.longitudePhase ?? 0, 0],
           upperCloud ? [upperCloud.altitudeRatio, upperCloud.thicknessRatio, upperCloud.coverage, upperCloud.opacity] : [0, 0, 0, 0],
-          secondUpperCloud ? [secondUpperCloud.altitudeRatio, secondUpperCloud.thicknessRatio, secondUpperCloud.coverage, secondUpperCloud.opacity] : [0, 0, 0, 0]);
+          secondUpperCloud ? [secondUpperCloud.altitudeRatio, secondUpperCloud.thicknessRatio, secondUpperCloud.coverage, secondUpperCloud.opacity] : [0, 0, 0, 0],
+          thirdUpperCloud ? [thirdUpperCloud.altitudeRatio, thirdUpperCloud.thicknessRatio, thirdUpperCloud.coverage, thirdUpperCloud.opacity] : [0, 0, 0, 0]);
       }
     }
     const ringConfigs: Record<string, { inner: number; outer: number; color: readonly [number, number, number]; opacity: number }> = {

@@ -212,7 +212,7 @@ test('gas giants generate zonal cloud-top relief and multiple atmospheric materi
 test('surface normals derive from the same displaced height samples without resampling geology',async()=>{
  const {readFile}=await import('node:fs/promises');
  const source=await readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8');
- assert.ok(source.includes('const sample=sampleDirection(direction)'));
+ assert.ok(source.includes('const sample=sampleGlobalSurfaceWithContext(direction,profile,plateSet,geometry)'));
  assert.ok(source.includes('displacedPositions'));
  assert.ok(source.includes('Нормаль отримується з похідних уже зміщеної геометрії'));
  assert.ok(!source.includes('const sampleHeight='));

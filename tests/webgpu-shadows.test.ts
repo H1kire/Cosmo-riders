@@ -30,7 +30,7 @@ test('active WebGPU sphere and geodesic pipelines calculate finite-disc shadows 
  const geo=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts',import.meta.url),'utf8');
  assert.match(backend,/fn angularDiskOverlap\(/);
  assert.match(backend,/body\.ringParams/);
- assert.match(backend,/minBindingSize: 384/);
+ assert.match(backend,/minBindingSize: 576/);
  assert.match(geo,/fn shadowVisibility\(/);
  assert.match(geo,/shadowOccluders: array<vec4<f32>, 8>/);
  assert.match(geo,/minBindingSize: 352/);

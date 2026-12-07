@@ -4,6 +4,12 @@ import {
   type VolumeMaterialCatalog,
   type VolumeMaterialChannel
 } from '../../planetary-simulation/volume-materials.ts';
+import {
+  VolumeFieldResidencyCache,
+  selectVolumeFieldLod,
+  type VolumeFieldLodRequest,
+  type VolumeFieldLodSelection
+} from '../../planetary-simulation/volume-field-residency.ts';
 import type { CloudLayer } from './cloud-system.ts';
 
 export interface AtmosphereVolumeChannelIds {
@@ -43,7 +49,7 @@ function channelById(catalog: VolumeMaterialCatalog, id: string | undefined): Vo
 function sampleRole(
   catalog: VolumeMaterialCatalog,
   channel: VolumeMaterialChannel | null,
-  brickByField: ReadonlyMap<string, VolumeFieldBrick>,
+  bricksByField: ReadonlyMap<string, readonly VolumeFieldBrick[]>,
   positionM: VolumeFieldVec3,
   role: VolumeMaterialChannel['role'],
   domain: VolumeMaterialChannel['domain']
@@ -52,8 +58,11 @@ function sampleRole(
   if (channel.role !== role || channel.domain !== domain) {
     throw new TypeError(`Atmosphere volume channel "${channel.id}" must use role ${role} in domain ${domain}.`);
   }
-  const brick = brickByField.get(channel.fieldId);
-  return brick ? sampleVolumeMaterialChannel(catalog, channel.id, brick, positionM) : null;
+  for (const brick of bricksByField.get(channel.fieldId) ?? []) {
+    const value = sampleVolumeMaterialChannel(catalog, channel.id, brick, positionM);
+    if (value !== null) return value;
+  }
+  return null;
 }
 
 /**
@@ -70,7 +79,13 @@ export function sampleAtmosphereVolumeColumn(
     throw new RangeError('Atmosphere sample altitudes must be finite non-negative metres.');
   }
   const radial = normalized(request.radialDirection);
-  const brickByField = new Map(bricks.filter(brick => brick.bodyId === request.bodyId).map(brick => [brick.fieldId, brick]));
+  const bricksByField = new Map<string, VolumeFieldBrick[]>();
+  for (const brick of bricks) {
+    if (brick.bodyId !== request.bodyId || brick.revision !== catalog.revision) continue;
+    const group = bricksByField.get(brick.fieldId) ?? [];
+    group.push(brick);
+    bricksByField.set(brick.fieldId, group);
+  }
   const density = channelById(catalog, request.channels.density);
   const temperature = channelById(catalog, request.channels.temperature);
   const composition = channelById(catalog, request.channels.composition);
@@ -96,10 +111,10 @@ export function sampleAtmosphereVolumeColumn(
     ];
     return {
       altitudeM,
-      densityKgM3: sampleRole(catalog, density, brickByField, position, 'density', 'atmosphere'),
-      temperatureK: sampleRole(catalog, temperature, brickByField, position, 'temperature', 'atmosphere'),
-      composition: sampleRole(catalog, composition, brickByField, position, 'composition', 'atmosphere'),
-      cloudDensityKgM3: sampleRole(catalog, cloudDensity, brickByField, position, 'density', 'cloud')
+      densityKgM3: sampleRole(catalog, density, bricksByField, position, 'density', 'atmosphere'),
+      temperatureK: sampleRole(catalog, temperature, bricksByField, position, 'temperature', 'atmosphere'),
+      composition: sampleRole(catalog, composition, bricksByField, position, 'composition', 'atmosphere'),
+      cloudDensityKgM3: sampleRole(catalog, cloudDensity, bricksByField, position, 'density', 'cloud')
     };
   });
 }
@@ -117,4 +132,102 @@ export function modulateCloudLayerByVolumeDensity(
     ? 0
     : Math.max(0, Math.min(1, densityKgM3 / referenceDensityKgM3));
   return { ...layer, wind: [...layer.wind] as [number, number], opacity: layer.opacity * densityFactor };
+}
+
+
+export interface ResidentAtmosphereColumnResult {
+  readonly samples: readonly AtmosphereVolumeSample[];
+  readonly lod: VolumeFieldLodSelection;
+  readonly residency: {
+    readonly cachedBricks: number;
+    readonly pinnedBricks: number;
+    readonly bypassedBricks: number;
+  };
+}
+
+/**
+ * Atmosphere sampling path backed by the shared sparse-brick cache.
+ * The LOD stride reduces column sample count; missing bricks remain null and are never synthesized.
+ */
+export function sampleAtmosphereVolumeColumnResident(
+  catalog: VolumeMaterialCatalog,
+  sourceBricks: readonly VolumeFieldBrick[],
+  request: AtmosphereVolumeColumnRequest,
+  cache: VolumeFieldResidencyCache,
+  lodRequest: VolumeFieldLodRequest
+): ResidentAtmosphereColumnResult {
+  const lod = selectVolumeFieldLod(lodRequest);
+  if (!lod.visible) {
+    return {
+      samples: [],
+      lod,
+      residency: { cachedBricks: 0, pinnedBricks: 0, bypassedBricks: 0 }
+    };
+  }
+
+  const channelIds = [
+    request.channels.density, request.channels.temperature,
+    request.channels.composition, request.channels.cloudDensity
+  ].filter((id): id is string => Boolean(id));
+  const fieldIds = new Set(catalog.channels
+    .filter(channel => channelIds.includes(channel.id))
+    .map(channel => channel.fieldId));
+  const candidates = sourceBricks.filter(brick =>
+    brick.bodyId === request.bodyId &&
+    brick.revision === catalog.revision &&
+    fieldIds.has(brick.fieldId)
+  );
+
+  const activeBricks: VolumeFieldBrick[] = [];
+  const pinnedKeys: string[] = [];
+  const visited = new Set<string>();
+  let cachedBricks = 0;
+  let bypassedBricks = 0;
+
+  for (const source of candidates) {
+    if (visited.has(source.key)) continue;
+    visited.add(source.key);
+
+    let resident = cache.get(source.key);
+    if (!resident || resident.revision !== catalog.revision) {
+      if (!cache.put(source)) {
+        activeBricks.push(source);
+        bypassedBricks++;
+        continue;
+      }
+      resident = cache.get(source.key);
+    }
+
+    if (resident && cache.pin(resident.key)) {
+      activeBricks.push(resident);
+      pinnedKeys.push(resident.key);
+      cachedBricks++;
+    } else {
+      activeBricks.push(source);
+      bypassedBricks++;
+    }
+  }
+
+  const lastIndex = request.altitudesM.length - 1;
+  const selectedAltitudes = request.altitudesM.filter((_, index) =>
+    index % lod.sampleStride === 0 || index === lastIndex
+  );
+
+  try {
+    const samples = sampleAtmosphereVolumeColumn(catalog, activeBricks, {
+      ...request,
+      altitudesM: selectedAltitudes
+    });
+    return {
+      samples,
+      lod,
+      residency: {
+        cachedBricks,
+        pinnedBricks: pinnedKeys.length,
+        bypassedBricks
+      }
+    };
+  } finally {
+    for (const key of pinnedKeys) cache.unpin(key);
+  }
 }

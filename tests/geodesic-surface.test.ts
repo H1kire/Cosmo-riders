@@ -81,7 +81,7 @@ test('seeded volcanic edifices, summit calderas and collapse rims are mirrored w
  for(const token of ['fn volcanic_edifice_relief(','let (edifice_relief,caldera,rim,flank)=volcanic_edifice_relief(d,seed)','height+=lava_flow*0.006-lava_flow_edge*0.0015+edifice_relief*edifice_activity','color[0]=clamp(color[0]-caldera*edifice_activity*0.075+rim*edifice_activity*0.055'])assert.ok(rust.includes(token),token);
  for(const token of ['function volcanicEdificeRelief(','const edifice=volcanicEdificeRelief(d,seed)','height+=lavaFlow*.006-lavaFlowEdge*.0015+edifice.relief*edificeActivity','color[0]=clamp(color[0]-edifice.caldera*edificeActivity*.075+edifice.rim*edificeActivity*.055'])assert.ok(typescript.includes(token),token);
  const rustHelper=rust.slice(rust.indexOf('fn volcanic_edifice_relief('),rust.indexOf('fn geology(',rust.indexOf('fn volcanic_edifice_relief(')));
- const tsHelper=typescript.slice(typescript.indexOf('function volcanicEdificeRelief('),typescript.indexOf('function geologicalSample(',typescript.indexOf('function volcanicEdificeRelief('))));
+ const tsHelper=typescript.slice(typescript.indexOf('function volcanicEdificeRelief('),typescript.indexOf('function geologicalSample(',typescript.indexOf('function volcanicEdificeRelief(')));
  assert.ok(!rustHelper.includes('fbm(')&&!tsHelper.includes('fbm('),'edifice geometry must not add FBM sampling');
  assert.ok(profile.includes('algorithmVersion:53'));
 });

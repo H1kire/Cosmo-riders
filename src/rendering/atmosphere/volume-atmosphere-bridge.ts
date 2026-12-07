@@ -238,6 +238,9 @@ export interface GpuAtmosphereBrickView {
   readonly key: string;
   readonly fieldId: string;
   readonly view: any;
+  readonly originM: VolumeFieldVec3;
+  readonly spacingM: VolumeFieldVec3;
+  readonly dimensions: readonly [number, number, number];
 }
 
 export interface GpuAtmosphereColumnLease {
@@ -319,7 +322,7 @@ export function prepareAtmosphereVolumeGpuColumn(
         bypassedBricks++;
         continue;
       }
-      views.push({ key: brick.key, fieldId: brick.fieldId, view });
+      views.push({ key: brick.key, fieldId: brick.fieldId, view, originM: brick.originM, spacingM: brick.spacingM, dimensions: brick.dimensions });
     }
   } catch (error) {
     for (const key of pinnedKeys) cache.unpin(key);

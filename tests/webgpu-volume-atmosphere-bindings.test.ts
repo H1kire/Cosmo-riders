@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createVolumeMaterialCatalog } from '../src/planetary-simulation/volume-materials.ts';
+import { createVolumeAtmosphereBindGroup, createVolumeAtmosphereBindGroupLayout, VOLUME_ATMOSPHERE_WGSL } from '../src/rendering/webgpu/volume-atmosphere-bindings.ts';
+
+test('volume atmosphere WGSL binds four 3D scalar channels and samples only inside brick bounds', () => {
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /@group\(1\) @binding\(0\) var volumeDensity: texture_3d<f32>/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /textureLoad\(volumeCloudDensity, cloudCoordinate, 0\)/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeBrickContains/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /return result/);
+});
+
+test('volume atmosphere bind group maps channel fields to leased 3D views and owns its transform buffer', () => {
+  const catalog = createVolumeMaterialCatalog('earth', 2, [
+    { id: 'rho', fieldId: 'air', domain: 'atmosphere', quantity: 'density', unit: 'kg/m3', role: 'density', minimum: 0, maximum: 2 },
+    { id: 'temp', fieldId: 'temperature', domain: 'atmosphere', quantity: 'temperature', unit: 'K', role: 'temperature', minimum: 100, maximum: 400 },
+    { id: 'mix', fieldId: 'mix', domain: 'atmosphere', quantity: 'composition', unit: '1', role: 'composition', minimum: 0, maximum: 1 },
+    { id: 'cloud', fieldId: 'cloud', domain: 'cloud', quantity: 'density', unit: 'kg/m3', role: 'density', minimum: 0, maximum: 1 }
+  ]);
+  const views = ['air', 'temperature', 'mix', 'cloud'].map((fieldId, index) => ({
+    key: fieldId, fieldId, view: { fieldId }, originM: [index, 2, 3] as const,
+    spacingM: [1, 2, 3] as const, dimensions: [4, 5, 6] as const
+  }));
+  const lease = { views, lod: { visible: true, level: 0, sampleStride: 1 }, residency: { uploadedBricks: 4, reusedBricks: 0, bypassedBricks: 0 }, release() {} } as any;
+  const writes: any[] = [];
+  const device = {
+    createBindGroupLayout: (descriptor: any) => descriptor,
+    createBuffer: (descriptor: any) => ({ descriptor, destroyed: false, destroy() { this.destroyed = true; } }),
+    queue: { writeBuffer: (...args: any[]) => writes.push(args) },
+    createBindGroup: (descriptor: any) => descriptor
+  };
+  const layout = createVolumeAtmosphereBindGroupLayout(device);
+  assert.equal(layout.entries.length, 5);
+  const zeroView = { zero: true };
+  const bindings = createVolumeAtmosphereBindGroup(device, layout, lease, catalog, {
+    density: 'rho', temperature: 'temp', composition: 'mix', cloudDensity: 'cloud'
+  }, zeroView);
+  assert.equal(bindings.bindGroup.entries.length, 5);
+  assert.deepEqual(bindings.bindGroup.entries.slice(0, 4).map(entry => entry.resource.fieldId), ['air', 'temperature', 'mix', 'cloud']);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][2][0], 0);
+  assert.equal(writes[0][2][12], 1);
+  bindings.dispose();
+  bindings.dispose();
+  assert.equal(bindings.transformBuffer.destroyed, true);
+});
+
+test('missing volume channels use the explicit zero 3D view rather than inventing data', () => {
+  const catalog = createVolumeMaterialCatalog('earth', 1, [
+    { id: 'rho', fieldId: 'air', domain: 'atmosphere', quantity: 'density', unit: 'kg/m3', role: 'density', minimum: 0, maximum: 2 }
+  ]);
+  const lease = { views: [{ key: 'air', fieldId: 'air', view: { fieldId: 'air' }, originM: [0,0,0], spacingM: [1,1,1], dimensions: [2,2,2] }], release() {} } as any;
+  const device = {
+    createBuffer: (descriptor: any) => ({ descriptor, destroy() {} }),
+    queue: { writeBuffer() {} },
+    createBindGroup: (descriptor: any) => descriptor
+  };
+  const zeroView = { zero: true };
+  const result = createVolumeAtmosphereBindGroup(device, {}, lease, catalog, { density: 'rho' }, zeroView);
+  assert.equal(result.bindGroup.entries[0].resource.fieldId, 'air');
+  assert.ok(result.bindGroup.entries.slice(1, 4).every(entry => entry.resource === zeroView));
+  result.dispose();
+});

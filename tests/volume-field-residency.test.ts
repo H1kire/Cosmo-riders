@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import { createVolumeFieldBrick } from '../src/planetary-simulation/volume-field.ts';
 import { VolumeFieldResidencyCache, selectVolumeFieldLod } from '../src/planetary-simulation/volume-field-residency.ts';
 
-function brick(bodyId: string, fieldId: string, revision = 1, samples = 8) {
+function brick(
+  bodyId: string,
+  fieldId: string,
+  revision = 1,
+  dimensions: readonly [number, number, number] = [2, 2, 2]
+) {
+  const sampleCount = dimensions[0] * dimensions[1] * dimensions[2];
   return createVolumeFieldBrick({
     bodyId, fieldId, domain: 'atmosphere', quantity: 'density', unit: 'kg/m3',
     revision, brickCoord: [0, 0, 0], originM: [0, 0, 0], spacingM: [1, 1, 1],
-    dimensions: [2, 2, 2], values: new Float32Array(8).fill(samples)
+    dimensions, values: new Float32Array(sampleCount)
   });
 }
 
@@ -42,7 +48,7 @@ test('pinned bricks survive pressure and oversized bricks are rejected without d
   const a = brick('saturn', 'a');
   const b = brick('saturn', 'b');
   cache.put(a); cache.pin(a.key); cache.put(b);
-  assert.equal(cache.put(brick('saturn', 'oversized', 1, 100)), false);
+  assert.equal(cache.put(brick('saturn', 'oversized', 1, [4, 4, 4])), false);
   assert.equal(cache.get(a.key)?.key, a.key);
   assert.equal(cache.get(b.key)?.key, b.key);
   assert.equal(cache.evict(a.key), false);

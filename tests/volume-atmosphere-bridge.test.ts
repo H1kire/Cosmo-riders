@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVolumeFieldBrick } from '../src/planetary-simulation/volume-field.ts';
 import { createVolumeMaterialCatalog } from '../src/planetary-simulation/volume-materials.ts';
-import { modulateCloudLayerByVolumeDensity, sampleAtmosphereVolumeColumn } from '../src/rendering/atmosphere/volume-atmosphere-bridge.ts';
+import { modulateCloudLayerByVolumeDensity, sampleAtmosphereVolumeColumn, sampleAtmosphereVolumeColumnResident } from '../src/rendering/atmosphere/volume-atmosphere-bridge.ts';
+import { VolumeFieldResidencyCache } from '../src/planetary-simulation/volume-field-residency.ts';
 
 function fixture() {
   const catalog = createVolumeMaterialCatalog('earth', 3, [
@@ -63,4 +64,90 @@ test('cloud density modulates existing layer opacity without changing geometry c
   assert.notEqual(result.wind, layer.wind);
   assert.equal(modulateCloudLayerByVolumeDensity(layer, null, 1).opacity, 0);
   assert.throws(() => modulateCloudLayerByVolumeDensity(layer, 1, 0), RangeError);
+});
+
+
+const farLodRequest = {
+  cameraDistanceM: 10_000_000,
+  bodyRadiusM: 1_000_000,
+  baseVoxelSizeM: 1000,
+  viewportHeightPx: 1080,
+  verticalFovRadians: Math.PI / 3,
+  targetPixelsPerVoxel: 1,
+  maxLevel: 6
+};
+
+test('resident atmosphere sampling uses shared cache, pins during sampling, and applies distance LOD', () => {
+  const { catalog, bricks } = fixture();
+  const cache = new VolumeFieldResidencyCache(1024);
+  const request = {
+    bodyId: 'earth',
+    surfacePositionM: [0, 0, 0] as const,
+    radialDirection: [1, 0, 0] as const,
+    altitudesM: Array.from({ length: 17 }, (_, index) => index),
+    channels: {
+      density: 'air-density',
+      temperature: 'air-temperature',
+      composition: 'air-composition',
+      cloudDensity: 'cloud-density'
+    }
+  };
+
+  const result = sampleAtmosphereVolumeColumnResident(catalog, bricks, request, cache, farLodRequest);
+  assert.ok(result.lod.sampleStride > 1);
+  assert.deepEqual(result.samples.map(sample => sample.altitudeM), [0, 8, 16]);
+  assert.equal(result.residency.cachedBricks, 4);
+  assert.equal(result.residency.pinnedBricks, 4);
+  assert.equal(result.residency.bypassedBricks, 0);
+  assert.equal(cache.diagnostics.pinnedBricks, 0);
+  assert.equal(cache.residentBricks, 4);
+
+  const repeated = sampleAtmosphereVolumeColumnResident(catalog, bricks, request, cache, farLodRequest);
+  assert.equal(repeated.samples.length, 3);
+  assert.ok(cache.diagnostics.hits >= 4);
+});
+
+test('resident atmosphere sampling bypasses cache safely when its budget cannot admit every brick', () => {
+  const { catalog, bricks } = fixture();
+  const cache = new VolumeFieldResidencyCache(128);
+  const result = sampleAtmosphereVolumeColumnResident(catalog, bricks, {
+    bodyId: 'earth',
+    surfacePositionM: [0, 0, 0],
+    radialDirection: [1, 0, 0],
+    altitudesM: [0, 1],
+    channels: { density: 'air-density', temperature: 'air-temperature' }
+  }, cache, { ...farLodRequest, cameraDistanceM: 1_100_000 });
+
+  assert.equal(result.residency.cachedBricks, 1);
+  assert.equal(result.residency.bypassedBricks, 1);
+  assert.ok(Math.abs(result.samples[0].densityKgM3! - 1.2) < 1e-6);
+  assert.ok(Math.abs(result.samples[0].temperatureK! - 288) < 1e-5);
+  assert.equal(cache.diagnostics.pinnedBricks, 0);
+});
+
+test('resident atmosphere sampling skips stale revisions and invisible sub-pixel bodies', () => {
+  const { catalog, bricks } = fixture();
+  const stale = createVolumeFieldBrick({
+    ...bricks[0], revision: catalog.revision - 1, brickCoord: [1, 0, 0]
+  });
+  const cache = new VolumeFieldResidencyCache(1024);
+  const request = {
+    bodyId: 'earth',
+    surfacePositionM: [0, 0, 0] as const,
+    radialDirection: [1, 0, 0] as const,
+    altitudesM: [0, 1],
+    channels: { density: 'air-density' }
+  };
+  const invisible = sampleAtmosphereVolumeColumnResident(catalog, [stale], request, cache, {
+    ...farLodRequest, cameraDistanceM: 1e12
+  });
+  assert.equal(invisible.samples.length, 0);
+  assert.equal(invisible.lod.visible, false);
+  assert.equal(cache.residentBricks, 0);
+
+  const staleOnly = sampleAtmosphereVolumeColumnResident(catalog, [stale], request, cache, {
+    ...farLodRequest, cameraDistanceM: 1_100_000
+  });
+  assert.equal(staleOnly.samples[0].densityKgM3, null);
+  assert.equal(cache.residentBricks, 0);
 });

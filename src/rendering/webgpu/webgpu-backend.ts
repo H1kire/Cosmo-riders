@@ -69,7 +69,7 @@ export interface WebGPUBodyDraw {
   ringShadow?: { innerRadiusAU: number; outerRadiusAU: number; opacity: number; };
   surfaceProfile?: SurfaceProfile;
   atmosphere?: { color: readonly [number, number, number]; intensity: number; thicknessRatio: number; mie: number; anisotropy: number; rayleighScaleHeightRatio: number; mieScaleHeightRatio: number; aerosols?: readonly { baseAltitudeRatio: number; topAltitudeRatio: number; scaleHeightRatio: number; extinctionTimesRadius: number; singleScatteringAlbedo: number; anisotropy: number; tint: readonly [number, number, number]; }[]; };
-  clouds?: readonly { altitudeRatio: number; thicknessRatio: number; coverage: number; opacity: number; scale: number; wind: readonly [number, number]; erosion: number; banding: number; detail: number; }[];
+  clouds?: readonly { altitudeRatio: number; thicknessRatio: number; coverage: number; opacity: number; scale: number; wind: readonly [number, number]; erosion: number; banding: number; detail: number; tint: readonly [number, number, number]; singleScatteringAlbedo: number; anisotropy: number; verticalProfileExponent: number; }[];
 }
 
 export interface WebGPUOrbitDraw { id: string; model: ArrayLike<number>; points: Float32Array; color: readonly [number, number, number]; opacity: number; }
@@ -296,7 +296,7 @@ struct BodyUniforms {
   sunPosition: vec4<f32>,
   shadowOccluders: array<vec4<f32>, 8>,
   ringParams: vec4<f32>,
-  aerosolLayers: array<vec4<f32>, 12>,
+  effectParams: array<vec4<f32>, 12>,
 };
 
 @group(0) @binding(0) var<uniform> body: BodyUniforms;
@@ -547,7 +547,11 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
   let banding = clamp(body.lightAndEmission.w, 0.0, 1.0);
   let lightDirection = normalize(body.sunPosition.xyz - center);
   let cosine = clamp(dot(-viewRay, lightDirection), -1.0, 1.0);
-  let forwardPhase = miePhase(cosine, 0.58);
+  let cloudOptics = body.effectParams[0];
+  let cloudAlbedo = clamp(cloudOptics.x, 0.0, 1.0);
+  let cloudAnisotropy = clamp(cloudOptics.y, -0.95, 0.95);
+  let verticalExponent = clamp(cloudOptics.z, 0.25, 4.0);
+  let forwardPhase = miePhase(cosine, cloudAnisotropy);
   var opticalDepth = 0.0;
   var cloudRadiance = vec3<f32>(0.0);
   for (var index = 0u; index < 12u; index = index + 1u) {
@@ -556,6 +560,10 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let samplePosition = body.cameraPosition.xyz + viewRay * distanceAlong;
     let radialDirection = normalize(samplePosition - center);
     var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);
+    let radialAltitude = length(samplePosition - center);
+    let verticalCoordinate = clamp((radialAltitude - innerRadius) / max(thickness, 0.000001), 0.0, 1.0);
+    let verticalEnvelope = pow(max(sin(verticalCoordinate * 3.14159265), 0.0), verticalExponent);
+    density *= verticalEnvelope;
     let gasType = body.lightAndEmission.x;
     let stormActivity = gasStormField(radialDirection, gasType, body.lightAndEmission.z);
     density = clamp(density * (1.0 + stormActivity * 0.48), 0.0, 1.0);
@@ -572,8 +580,8 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let transmittance = exp(-opticalDepth);
     let silverLining = 0.24 + forwardPhase * 1.9;
     let gasTint = gasGiantPalette(radialDirection, gasType, body.lightAndEmission.y);
-    let cloudTint = mix(vec3<f32>(0.88, 0.93, 1.0), gasTint, select(0.0, 0.72, gasType > 0.5));
-    cloudRadiance += cloudTint * density * transmittance * illumination * silverLining * stepLength / max(thickness, 0.000001);
+    let cloudTint = mix(body.color.rgb, gasTint, select(0.0, 0.72, gasType > 0.5));
+    cloudRadiance += cloudTint * cloudAlbedo * density * transmittance * illumination * silverLining * stepLength / max(thickness, 0.000001);
     opticalDepth += stepOptical;
   }
   let alpha = clamp(1.0 - exp(-opticalDepth), 0.0, 0.94);
@@ -1414,7 +1422,7 @@ export class WebGPUBackend {
         base.set([aerosol.extinctionTimesRadius, aerosol.singleScatteringAlbedo, aerosol.anisotropy, 0], offset + 4);
         base.set([aerosol.tint[0], aerosol.tint[1], aerosol.tint[2], 0], offset + 8);
       }
-      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0) => {
+      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number]) => {
         const resources = this.resourcesFor(resourceId);
         const shell = new Float32Array(base);
         for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) shell[index] *= scale;
@@ -1423,6 +1431,7 @@ export class WebGPUBackend {
         shell.set(params, 40);
         shell.set(surfaceParams, 44);
         if (lighting) shell.set(lighting, 52);
+        if (cloudOptics) shell.set(cloudOptics, 96);
         this.device.queue.writeBuffer(resources.uniform, 0, shell);
         pass.setVertexBuffer(0, mesh.positions); pass.setVertexBuffer(1, mesh.normals); pass.setIndexBuffer(mesh.indices, 'uint16');
         pass.setBindGroup(0, resources.bindGroup);
@@ -1438,11 +1447,12 @@ export class WebGPUBackend {
       }
       for (let cloudIndex = 0; cloudIndex < (body.clouds?.length ?? 0); cloudIndex++) {
         const cloud = body.clouds![cloudIndex];
-        drawShell(body.id + ':cloud:' + cloudIndex, 1 + Math.max(0.0001, cloud.altitudeRatio), [0.82, 0.88, 0.96],
+        drawShell(body.id + ':cloud:' + cloudIndex, 1 + Math.max(0.0001, cloud.altitudeRatio), cloud.tint,
           [10, cloud.coverage, cloud.opacity, Math.max(1, cloud.scale)],
           [cloud.wind[0], cloud.wind[1], cloud.altitudeRatio, cloud.thicknessRatio],
           [solarIrradiance, 1, frame.sunRadius ?? 0, Math.max(1, Math.min(6, Math.min(frame.cloudDetail ?? 3, cloud.detail)))],
-          cloud.erosion, cloud.banding);
+          cloud.erosion, cloud.banding,
+          [cloud.singleScatteringAlbedo, cloud.anisotropy, cloud.verticalProfileExponent, 0]);
       }
     }
     const ringConfigs: Record<string, { inner: number; outer: number; color: readonly [number, number, number]; opacity: number }> = {

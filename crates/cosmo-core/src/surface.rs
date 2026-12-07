@@ -210,6 +210,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
   color=color.map(|value|value*(1.0-crack_network*0.58)+0.035*crack_network);
   let cryo_blend=clamp(cryovolcanic*0.16,0.0,1.0);
   color=[color[0]+(0.72-color[0])*cryo_blend,color[1]+(0.82-color[1])*cryo_blend,color[2]+(0.94-color[2])*cryo_blend];
+  rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04+crack_network*0.18,0.0,1.0);
   // Cryovolcanic domes and frozen flow lobes are limited to ice-rich solid worlds.
   if p.kind=="icy" && p.ice_fraction>0.25 {
    let cryo_activity=clamp(cryovolcanic_activity*(0.35+0.65*ice)*(0.45+0.55*p.volatile_fraction+0.35*p.tectonic_activity),0.0,1.0);
@@ -229,7 +230,7 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    color=[0,1,2].map(|i|color[i]*(1.0-flow_blend)+flow_tone[i]*flow_blend);
    rough=clamp(rough+cryo_activity*(cryo_dome*0.055+cryo_flow*0.075+cryo_toe*0.045),0.0,1.0);
   }
-  rough=clamp(0.24+(1.0-ice)*0.58+impact_retention*0.08+wind_activity*0.04+crack_network*0.18,0.0,1.0);material=4;
+  material=4;
  }else if p.kind=="volcanic"{
   let lava_frequency=if io_like_volcanism{7.0}else{13.0};
   let lava=smooth(0.62,0.86,fbm(d.scale(lava_frequency),seed.wrapping_add(181),5)+volcanic*0.4);

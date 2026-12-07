@@ -350,6 +350,30 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     rough=clamp(rough+glacial_scour*0.045+moraine*0.065,0.0,1.0);
    }
   }
+  // Periglacial frost-weathering proxy: freeze-thaw cracking and downslope talus reuse existing global fields.
+  // It is strongest near the seasonal freezing window, not on permanently frozen ice-sheet surfaces.
+  if p.kind=="rocky"||p.kind=="oceanic"||p.kind=="desert" {
+   let freeze_thaw_window=smooth(238.0,258.0,p.temperature_k)*(1.0-smooth(278.0,292.0,p.temperature_k));
+   let available_moisture=clamp(p.water_fraction*0.72+p.ice_fraction*0.28,0.0,1.0);
+   let ice_sheet_suppression=1.0-smooth(0.58,0.90,p.ice_fraction)*0.55;
+   let frost_weathering_activity=freeze_thaw_window*available_moisture*clamp(p.erosion,0.0,1.0)
+    *clamp(p.silicate_fraction,0.0,1.0)*ice_sheet_suppression;
+   let frost_fracture_band=smooth(0.36,0.68,1.0-(regional-0.5).abs()*2.0);
+   let talus_foot=smooth(0.22,0.44,drainage)*(1.0-smooth(0.58,0.76,drainage));
+   let frost_shatter=frost_fracture_band*frost_weathering_activity*(0.35+0.65*terrain_mask);
+   let talus_deposit=talus_foot*frost_weathering_activity*(0.25+0.75*lowland);
+   if frost_weathering_activity>0.018 {
+    height-=frost_shatter*0.0012;
+    height+=talus_deposit*0.00085;
+    let fracture_blend=clamp(frost_shatter*0.16,0.0,0.12);
+    let talus_blend=clamp(talus_deposit*0.18,0.0,0.13);
+    let frost_tone=[0.43,0.45,0.44];
+    let talus_tone=[0.37+p.iron_fraction*0.04,0.34+p.silicate_fraction*0.04,0.30+p.volatile_fraction*0.03];
+    color=[0,1,2].map(|i|color[i]*(1.0-fracture_blend)+frost_tone[i]*fracture_blend);
+    color=[0,1,2].map(|i|color[i]*(1.0-talus_blend)+talus_tone[i]*talus_blend);
+    rough=clamp(rough+frost_shatter*0.055+talus_deposit*0.045,0.0,1.0);
+   }
+  }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }
   else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && material_province*0.72+fbm(d.scale(9.0),seed.wrapping_add(1913),3)*0.28>0.58 { material=12; }

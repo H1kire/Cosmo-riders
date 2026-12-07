@@ -199,7 +199,7 @@ test('sedimentary beds are broad, host-gated and mirrored by the Rust generator'
  assert.ok(typescript.includes('const resistanceScale=.55+layerHardness*.9'));
  assert.ok(rust.includes('(1.0-layer_hardness)*strata_band*strata_exposure*0.08'));
  assert.ok(typescript.includes('(1-layerHardness)*strataBand*strataExposure*.08'));
- assert.ok(profileSource.includes('algorithmVersion:47'));
+ assert.ok(profileSource.includes('algorithmVersion:48'));
 });
 
 test('whole-body frustum culling includes diagonal rectangle corners without admitting distant outside spheres',()=>{
@@ -416,7 +416,7 @@ test('Pan-level shared material detail is applied to all non-Moon bodies without
  assert.ok(rust.includes('if p.body_id!="moon"{'));
  for(const token of ['regionalContrast','grainContrast','mineralContrast','generatorParams.windActivity'])assert.ok(ts.includes(token));
  for(const token of ['regional_contrast','grain_contrast','mineral_contrast','wind_activity'])assert.ok(rust.includes(token));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
  assert.ok(ts.includes('function materialRelief(')&&rust.includes('fn material_relief('));
  for(const token of ['case 11:','case 13:','case 14:','case 15:','case 16:','case 18:','case 19:','case 20:'])assert.ok(ts.includes(token),token);
  for(const token of ['11=>','13=>','14=>','15=>','16=>','18=>','19=>','20=>'])assert.ok(rust.includes(token),token);
@@ -436,7 +436,7 @@ test('icy surfaces generate a continuous spherical crack network in Rust and Typ
  ]);
  for(const token of ['seed+157,3','smooth(.72,.94,crackContour)','crackNetwork*.009','crackNetwork*.58'])assert.ok(ts.includes(token),token);
  for(const token of ['seed.wrapping_add(157),3','smooth(0.72,0.94,crack_contour)','crack_network*0.009','crack_network*0.58'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 
@@ -449,7 +449,7 @@ test('iron and sulfur mineral veins use one continuous spherical field in Rust a
  ]);
  for(const token of ['seed+1987,4','smooth(.78,.96,veinContour)','const ironVein=','const sulfurVein=','height+=ironVein*.004+sulfurVein*.003'])assert.ok(ts.includes(token),token);
  for(const token of ['seed.wrapping_add(1987),4','smooth(0.78,0.96,vein_contour)','let iron_vein=','let sulfur_vein=','height+=iron_vein*0.004+sulfur_vein*0.003'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 
@@ -462,7 +462,7 @@ test('sedimentary strata reuse continuous world-space fields in Rust and TypeScr
  ]);
  for(const token of ['const sedimentActivity=','const strataThickness=clamp(.82+(macro-.5)*.34+(regional-.5)*.22+(varied.mask-.5)*.16,.62,1.18)','const strataStrength=clamp(.84+(regional-.5)*.24+(varied.mask-.5)*.18+p.tectonicActivity*.12,.68,1.12)','const strataBand=smooth(.805-.105*strataThickness,.805+.105*strataThickness,strataRidge)','const strataPhase=macro*7+regional*.85','const strataLens=smooth(.54,.76,regional)*(.35+.65*smooth(.22,.58,macro))','const strataExposure=sedimentActivity*(.08+strataLens*.92)*(.12+smooth(.12,.52,varied.mask+p.erosion*.28)*.88)'])assert.ok(ts.includes(token),token);
  for(const token of ['let sediment_activity=','let strata_thickness=clamp(0.82+(macro_n-0.5)*0.34+(regional-0.5)*0.22+(terrain_mask-0.5)*0.16,0.62,1.18)','let strata_strength=clamp(0.84+(regional-0.5)*0.24+(terrain_mask-0.5)*0.18+p.tectonic_activity*0.12,0.68,1.12)','let strata_band=smooth(0.805-0.105*strata_thickness,0.805+0.105*strata_thickness,strata_ridge)','let strata_phase=macro_n*7.0+regional*0.85','let strata_lens=smooth(0.54,0.76,regional)*(0.35+0.65*smooth(0.22,0.58,macro_n))','let strata_exposure=sediment_activity*(0.08+strata_lens*0.92)*(0.12+smooth(0.12,0.52,terrain_mask+p.erosion*0.28)*0.88)'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('sedimentary scarps soften with erosion while resistant layers retain relief in Rust and TypeScript',async()=>{
@@ -480,7 +480,7 @@ test('sedimentary scarps soften with erosion while resistant layers retain relie
  assert.ok(rust.includes('let scarp_persistence=1.0-strata_erosion*0.72'));
  assert.ok(rust.includes('*resistance_scale*scarp_persistence'));
  assert.ok(rust.includes('strata_erosion*strata_exposure*0.035'));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('weak moist sedimentary beds weather toward a muted mineral tone in Rust and TypeScript',async()=>{
@@ -496,7 +496,7 @@ test('weak moist sedimentary beds weather toward a muted mineral tone in Rust an
  assert.ok(rust.includes('let weathering_moisture=clamp(p.water_fraction*0.65+atmospheric_weathering*0.35,0.0,1.0)'));
  assert.ok(rust.includes('let strata_weathering=clamp(strata_erosion*(0.35+weathering_moisture*0.65),0.0,1.0)'));
  assert.ok(rust.includes('let weathering_blend=strata_band*strata_exposure*strata_weathering*0.24'));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('weathered sedimentary beds gain matching matte roughness in Rust and TypeScript',async()=>{
@@ -508,7 +508,7 @@ test('weathered sedimentary beds gain matching matte roughness in Rust and TypeS
  ]);
  assert.ok(ts.includes('+strataScarp*.14*strataStrength+weatheringBlend*.12'));
  assert.ok(rust.includes('+strata_scarp*0.14*strata_strength+weathering_blend*0.12'));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 
@@ -525,7 +525,7 @@ test('material roughness differentiates sulfur, hydrocarbons, ice, iron, frost, 
  }
  assert.ok(ts.includes('rough=materialRoughness(material,rough,detail,frost,volcanic)'));
  assert.ok(rust.includes('rough=material_roughness(material,rough,detail,frost,volcanic)'));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('sedimentary lenses form discontinuous deposits from shared world-space fields',async()=>{
@@ -539,7 +539,7 @@ test('sedimentary lenses form discontinuous deposits from shared world-space fie
  assert.ok(ts.includes('sedimentActivity*(.08+strataLens*.92)'));
  assert.ok(rust.includes('let strata_lens=smooth(0.54,0.76,regional)*(0.35+0.65*smooth(0.22,0.58,macro_n))'));
  assert.ok(rust.includes('sediment_activity*(0.08+strata_lens*0.92)'));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('water-rock alteration halos share the global mineral-vein field in Rust and TypeScript',async()=>{
@@ -551,7 +551,7 @@ test('water-rock alteration halos share the global mineral-vein field in Rust an
  ]);
  for(const token of ['const alterationActivity=','smooth(.42,.78,veinContour)','const alterationBlend=alterationHalo*.14','height-=alterationHalo*alterationActivity*.0015'])assert.ok(ts.includes(token),token);
  for(const token of ['let alteration_activity=','smooth(0.42,0.78,vein_contour)','let alteration_blend=alteration_halo*0.14','height-=alteration_halo*alteration_activity*0.0015'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('hydrothermal quartz, iron oxide and sulfide deposits are composition-conditioned and mirrored',async()=>{
@@ -563,7 +563,7 @@ test('hydrothermal quartz, iron oxide and sulfide deposits are composition-condi
  ]);
  for(const token of ['const hydrothermalActivity=','const quartzDeposit=','const ironHydrothermal=','const sulfideHydrothermal=','material=23','material=21','material=22'])assert.ok(ts.includes(token),token);
  for(const token of ['let hydrothermal_activity=','let quartz_deposit=','let iron_hydrothermal=','let sulfide_hydrothermal=','material=23','material=21','material=22'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 
@@ -577,7 +577,7 @@ test('carbonate deposits use liquid-water, silicate-host, volatile and exposure 
  for(const token of ['const liquidWaterAvailability=','const carbonateSourceProxy=','const carbonateExposure=','const carbonateLens=','const carbonateDeposit=','material=24','height+=carbonateDeposit*.0028'])assert.ok(ts.includes(token),token);
  for(const token of ['let liquid_water_availability=','let carbonate_source_proxy=','let carbonate_exposure=','let carbonate_lens=','let carbonate_deposit=','material=24','height+=carbonate_deposit*0.0028'])assert.ok(rust.includes(token),token);
  assert.ok(ts.includes('not a measured calcium/carbonate abundance')&&rust.includes('not a measured calcium/carbonate abundance'));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 
@@ -590,7 +590,7 @@ test('carbonate, iron-rich and sulfide-rich deposits weather consistently in Rus
  ]);
  for(const token of ['function mineralWeatheringFactor(','const mineralWeathering=mineralWeatheringFactor(','if(material===24)','else if(material===22)','else if(material===23)','height-=mineralWeathering*.00065'])assert.ok(ts.includes(token),token);
  for(const token of ['fn mineral_weathering_factor(','let mineral_weathering=mineral_weathering_factor(','24=>{','22=>{','23=>{','height-=mineral_weathering*0.00065'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('evaporite deposits require surface water and evaporation and distinguish sulfate from mixed salt proxies in Rust and TypeScript',async()=>{
@@ -605,7 +605,7 @@ test('evaporite deposits require surface water and evaporation and distinguish s
  assert.ok(ts.includes('function evaporiteRetentionFactor(')&&rust.includes('fn evaporite_retention_factor('));
  assert.ok(ts.includes('does not expose measured sulfate, sodium or chloride abundances'));
  assert.ok(rust.includes('does not expose measured sulfate, sodium or chloride abundances'));
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 
@@ -618,7 +618,19 @@ test('glacial troughs and moraine ridges are mirrored in Rust and TypeScript and
  ]);
  for(const token of ['const glacialActivity=','const glacialTrough=','const moraineRidge=','height-=glacialScour*.0038','height+=moraine*.0015','const glacialTone:Vec3'])assert.ok(ts.includes(token),token);
  for(const token of ['let glacial_activity=','let glacial_trough=','let moraine_ridge=','height-=glacial_scour*0.0038','height+=moraine*0.0015','let glacial_tone='])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
+});
+
+test('periglacial frost cracking and talus deposits are mirrored in Rust and TypeScript and invalidate cached pages',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [ts,rust,profile]=await Promise.all([
+  readFile(new URL('../src/rendering/geodesic/surface-tile.ts',import.meta.url),'utf8'),
+  readFile(new URL('../crates/cosmo-core/src/surface.rs',import.meta.url),'utf8'),
+  readFile(new URL('../src/rendering/geodesic/surface-profile.ts',import.meta.url),'utf8')
+ ]);
+ for(const token of ['const freezeThawWindow=smooth(238,258,p.temperatureK)','const frostWeatheringActivity=','const frostFractureBand=','const talusFoot=','height-=frostShatter*.0012','height+=talusDeposit*.00085','const frostTone:Vec3'])assert.ok(ts.includes(token),token);
+ for(const token of ['let freeze_thaw_window=smooth(238.0,258.0,p.temperature_k)','let frost_weathering_activity=','let frost_fracture_band=','let talus_foot=','height-=frost_shatter*0.0012','height+=talus_deposit*0.00085','let frost_tone='])assert.ok(rust.includes(token),token);
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('active surface renderer uses exactly twenty canonical faces per body',async()=>{
@@ -660,7 +672,7 @@ test('material micro-relief distinguishes granular, icy, vegetated and volcanic 
  assert.ok(ts.includes('height+=materialRelief(material,materialProvince,detail,frost,volcanic,micro)'));
  assert.ok(rust.includes('height+=material_relief(material,material_province,detail,frost,volcanic,micro)'));
  assert.ok(!tsHelper.includes('fbm(')&&!rustHelper.includes('fbm('),'material relief must reuse existing sampled fields');
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 test('directional material relief uses deterministic world-space axes in Rust and TypeScript',async()=>{
@@ -688,7 +700,7 @@ test('directional material relief uses deterministic world-space axes in Rust an
  const rustGuard=rust.lastIndexOf('if p.kind!="gas-giant"&&p.kind!="ice-giant"&&p.body_id!="moon"{',rustRelief);
  assert.ok(tsGuard>=ts.indexOf('const veinField=')&&ts.indexOf('}',tsRelief)>tsRelief,'TypeScript directional relief must remain inside the non-Moon final-material block');
  assert.ok(rustGuard>=rust.indexOf('let vein_field=')&&rust.indexOf('}',rustRelief)>rustRelief,'Rust directional relief must remain inside the non-Moon final-material block');
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
 });
 
 
@@ -707,7 +719,7 @@ test('secondary mineral precipitation is mirrored in Rust and TypeScript and adv
  assert.ok(rustHelper.includes('weathering*environmental_window*source*lens*(0.35+0.65*transport)'));
  for(const token of ['carbonateReprecipitation','ironStaining','sulfateReprecipitation','material=24','material=22','material=25'])assert.ok(ts.includes(token),token);
  for(const token of ['carbonate_reprecipitation','iron_staining','sulfate_reprecipitation','material=24','material=22','material=25'])assert.ok(rust.includes(token),token);
- assert.ok(profile.includes('algorithmVersion:47'));
+ assert.ok(profile.includes('algorithmVersion:48'));
  assert.ok(ts.includes('secondaryHost=material===1||material===2||material===4||material===6||material===14||material===24'));
  assert.ok(rust.includes('secondary_host=material==1||material==2||material==4||material==6||material==14||material==24'));
 });

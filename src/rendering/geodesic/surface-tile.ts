@@ -445,6 +445,27 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    rough=clamp(rough+glacialScour*.045+moraine*.065);
   }
  }
+ // Periglacial frost-weathering proxy: freeze-thaw cracking and downslope talus reuse existing global fields.
+ // It is strongest near the seasonal freezing window, not on permanently frozen ice-sheet surfaces.
+ if(p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert'){
+  const freezeThawWindow=smooth(238,258,p.temperatureK)*(1-smooth(278,292,p.temperatureK));
+  const availableMoisture=clamp(p.waterFraction*.72+p.iceFraction*.28);
+  const iceSheetSuppression=1-smooth(.58,.90,p.iceFraction)*.55;
+  const frostWeatheringActivity=freezeThawWindow*availableMoisture*clamp(p.erosion)*clamp(p.silicateFraction)*iceSheetSuppression;
+  const frostFractureBand=smooth(.36,.68,1-Math.abs(regional-.5)*2);
+  const talusFoot=smooth(.22,.44,drainage)*(1-smooth(.58,.76,drainage));
+  const frostShatter=frostFractureBand*frostWeatheringActivity*(.35+.65*varied.mask);
+  const talusDeposit=talusFoot*frostWeatheringActivity*(.25+.75*lowland);
+  if(frostWeatheringActivity>.018){
+   height-=frostShatter*.0012;
+   height+=talusDeposit*.00085;
+   const fractureBlend=clamp(frostShatter*.16,0,.12),talusBlend=clamp(talusDeposit*.18,0,.13);
+   const frostTone:Vec3=[.43,.45,.44],talusTone:Vec3=[.37+p.ironFraction*.04,.34+p.silicateFraction*.04,.30+p.volatileFraction*.03];
+   color=[0,1,2].map(i=>color[i]*(1-fractureBlend)+frostTone[i]*fractureBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-talusBlend)+talusTone[i]*talusBlend) as [number,number,number];
+   rough=clamp(rough+frostShatter*.055+talusDeposit*.045);
+  }
+ }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;
  else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&materialProvince*.72+fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)*.28>.58)material=12;

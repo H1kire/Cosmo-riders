@@ -604,10 +604,26 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let sunDensityPosition = normalize(samplePosition + sunDirection * thickness * 1.4 - center);
     let sunDensity = cloudField(sunDensityPosition, drift, scale, coverage, erosion, banding, cloudDistribution);
     let selfShadow = exp(-sunDensity * 1.65);
+    let upperCloud = body.effectParams[2];
+    var interLayerShadow = 1.0;
+    if (upperCloud.w > 0.001) {
+      let sunwardCosine = max(dot(radialDirection, sunDirection), 0.25);
+      let upperBaseRadius = groundRadius * (1.0 + upperCloud.x);
+      let upperThickness = max(groundRadius * upperCloud.y, 0.000001);
+      let layerSeparation = max(0.0, upperBaseRadius - radialAltitude);
+      let upperSamplePosition = samplePosition + sunDirection * (layerSeparation / sunwardCosine);
+      let upperRadialDirection = normalize(upperSamplePosition - center);
+      let upperAltitude = length(upperSamplePosition - center);
+      let upperVerticalCoordinate = clamp((upperAltitude - upperBaseRadius) / upperThickness, 0.0, 1.0);
+      let upperVerticalEnvelope = pow(max(sin(upperVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
+      let upperDensity = cloudField(upperRadialDirection, drift, scale, upperCloud.z, erosion, banding, cloudDistribution) * upperVerticalEnvelope;
+      let upperOpticalDepth = upperDensity * upperCloud.w * 1.85 / sunwardCosine;
+      interLayerShadow = exp(-upperOpticalDepth);
+    }
     let planetShadow = surfaceShadowVisibility(samplePosition);
     let directLight = max(dot(radialDirection, sunDirection), 0.0);
     let solarIrradiance = max(body.lighting.x, 0.0);
-    let illumination = solarIrradiance * (0.24 + 0.76 * directLight * selfShadow * planetShadow);
+    let illumination = solarIrradiance * (0.24 + 0.76 * directLight * selfShadow * interLayerShadow * planetShadow);
     let stepOptical = density * opacity * stepLength / max(thickness, 0.000001) * 1.85;
     let transmittance = exp(-opticalDepth);
     let silverLining = 0.24 + forwardPhase * 1.9;
@@ -1454,7 +1470,7 @@ export class WebGPUBackend {
         base.set([aerosol.extinctionTimesRadius, aerosol.singleScatteringAlbedo, aerosol.anisotropy, aerosol.longitudeContrast ?? 0], offset + 4);
         base.set([aerosol.tint[0], aerosol.tint[1], aerosol.tint[2], aerosol.longitudePhase ?? 0], offset + 8);
       }
-      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number], cloudDistribution?: readonly [number, number, number, number]) => {
+      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number], cloudDistribution?: readonly [number, number, number, number], cloudOcclusion?: readonly [number, number, number, number]) => {
         const resources = this.resourcesFor(resourceId);
         const shell = new Float32Array(base);
         for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) shell[index] *= scale;
@@ -1465,6 +1481,7 @@ export class WebGPUBackend {
         if (lighting) shell.set(lighting, 52);
         if (cloudOptics) shell.set(cloudOptics, 96);
         if (cloudDistribution) shell.set(cloudDistribution, 100);
+        if (cloudOcclusion) shell.set(cloudOcclusion, 104);
         this.device.queue.writeBuffer(resources.uniform, 0, shell);
         pass.setVertexBuffer(0, mesh.positions); pass.setVertexBuffer(1, mesh.normals); pass.setIndexBuffer(mesh.indices, 'uint16');
         pass.setBindGroup(0, resources.bindGroup);
@@ -1480,13 +1497,17 @@ export class WebGPUBackend {
       }
       for (let cloudIndex = 0; cloudIndex < (body.clouds?.length ?? 0); cloudIndex++) {
         const cloud = body.clouds![cloudIndex];
+        const upperCloud = body.clouds!
+          .filter((candidate, candidateIndex) => candidateIndex !== cloudIndex && candidate.altitudeRatio > cloud.altitudeRatio)
+          .sort((a, b) => a.altitudeRatio - b.altitudeRatio)[0];
         drawShell(body.id + ':cloud:' + cloudIndex, 1 + Math.max(0.0001, cloud.altitudeRatio), cloud.tint,
           [10, cloud.coverage, cloud.opacity, Math.max(1, cloud.scale)],
           [cloud.wind[0], cloud.wind[1], cloud.altitudeRatio, cloud.thicknessRatio],
           [solarIrradiance, 1, frame.sunRadius ?? 0, Math.max(1, Math.min(6, Math.min(frame.cloudDetail ?? 3, cloud.detail)))],
           cloud.erosion, cloud.banding,
           [cloud.singleScatteringAlbedo, cloud.anisotropy, cloud.verticalProfileExponent, cloud.verticalPeakOffset ?? 0],
-          [cloud.latitudeContrast ?? 0, cloud.longitudeContrast ?? 0, cloud.longitudePhase ?? 0, 0]);
+          [cloud.latitudeContrast ?? 0, cloud.longitudeContrast ?? 0, cloud.longitudePhase ?? 0, 0],
+          upperCloud ? [upperCloud.altitudeRatio, upperCloud.thicknessRatio, upperCloud.coverage, upperCloud.opacity] : [0, 0, 0, 0]);
       }
     }
     const ringConfigs: Record<string, { inner: number; outer: number; color: readonly [number, number, number]; opacity: number }> = {

@@ -605,9 +605,10 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let sunDensity = cloudField(sunDensityPosition, drift, scale, coverage, erosion, banding, cloudDistribution);
     let selfShadow = exp(-sunDensity * 1.65);
     let upperCloud = body.effectParams[2];
+    let secondUpperCloud = body.effectParams[3];
     var interLayerShadow = 1.0;
+    let sunwardCosine = max(dot(radialDirection, sunDirection), 0.25);
     if (upperCloud.w > 0.001) {
-      let sunwardCosine = max(dot(radialDirection, sunDirection), 0.25);
       let upperBaseRadius = groundRadius * (1.0 + upperCloud.x);
       let upperThickness = max(groundRadius * upperCloud.y, 0.000001);
       let layerSeparation = max(0.0, upperBaseRadius - radialAltitude);
@@ -618,7 +619,20 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
       let upperVerticalEnvelope = pow(max(sin(upperVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
       let upperDensity = cloudField(upperRadialDirection, drift, scale, upperCloud.z, erosion, banding, cloudDistribution) * upperVerticalEnvelope;
       let upperOpticalDepth = upperDensity * upperCloud.w * 1.85 / sunwardCosine;
-      interLayerShadow = exp(-upperOpticalDepth);
+      interLayerShadow *= exp(-upperOpticalDepth);
+    }
+    if (secondUpperCloud.w > 0.001) {
+      let secondBaseRadius = groundRadius * (1.0 + secondUpperCloud.x);
+      let secondThickness = max(groundRadius * secondUpperCloud.y, 0.000001);
+      let secondSeparation = max(0.0, secondBaseRadius - radialAltitude);
+      let secondSamplePosition = samplePosition + sunDirection * (secondSeparation / sunwardCosine);
+      let secondRadialDirection = normalize(secondSamplePosition - center);
+      let secondAltitude = length(secondSamplePosition - center);
+      let secondVerticalCoordinate = clamp((secondAltitude - secondBaseRadius) / secondThickness, 0.0, 1.0);
+      let secondVerticalEnvelope = pow(max(sin(secondVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
+      let secondDensity = cloudField(secondRadialDirection, drift, scale, secondUpperCloud.z, erosion, banding, cloudDistribution) * secondVerticalEnvelope;
+      let secondOpticalDepth = secondDensity * secondUpperCloud.w * 1.85 / sunwardCosine;
+      interLayerShadow *= exp(-secondOpticalDepth);
     }
     let planetShadow = surfaceShadowVisibility(samplePosition);
     let directLight = max(dot(radialDirection, sunDirection), 0.0);
@@ -1470,7 +1484,7 @@ export class WebGPUBackend {
         base.set([aerosol.extinctionTimesRadius, aerosol.singleScatteringAlbedo, aerosol.anisotropy, aerosol.longitudeContrast ?? 0], offset + 4);
         base.set([aerosol.tint[0], aerosol.tint[1], aerosol.tint[2], aerosol.longitudePhase ?? 0], offset + 8);
       }
-      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number], cloudDistribution?: readonly [number, number, number, number], cloudOcclusion?: readonly [number, number, number, number]) => {
+      const drawShell = (resourceId: string, scale: number, color: readonly [number, number, number], params: readonly [number, number, number, number], surfaceParams: readonly [number, number, number, number] = [body.ironFraction ?? 0, body.tectonicActivity ?? 0, body.volcanicActivity ?? 0, body.erosion ?? 0], lighting?: readonly [number, number, number, number], cloudErosion = 0, cloudBanding = 0, cloudOptics?: readonly [number, number, number, number], cloudDistribution?: readonly [number, number, number, number], cloudOcclusion?: readonly [number, number, number, number], secondCloudOcclusion?: readonly [number, number, number, number]) => {
         const resources = this.resourcesFor(resourceId);
         const shell = new Float32Array(base);
         for (const index of [0, 1, 2, 4, 5, 6, 8, 9, 10]) shell[index] *= scale;
@@ -1482,6 +1496,7 @@ export class WebGPUBackend {
         if (cloudOptics) shell.set(cloudOptics, 96);
         if (cloudDistribution) shell.set(cloudDistribution, 100);
         if (cloudOcclusion) shell.set(cloudOcclusion, 104);
+        if (secondCloudOcclusion) shell.set(secondCloudOcclusion, 108);
         this.device.queue.writeBuffer(resources.uniform, 0, shell);
         pass.setVertexBuffer(0, mesh.positions); pass.setVertexBuffer(1, mesh.normals); pass.setIndexBuffer(mesh.indices, 'uint16');
         pass.setBindGroup(0, resources.bindGroup);
@@ -1497,9 +1512,12 @@ export class WebGPUBackend {
       }
       for (let cloudIndex = 0; cloudIndex < (body.clouds?.length ?? 0); cloudIndex++) {
         const cloud = body.clouds![cloudIndex];
-        const upperCloud = body.clouds!
+        const upperClouds = body.clouds!
           .filter((candidate, candidateIndex) => candidateIndex !== cloudIndex && candidate.altitudeRatio > cloud.altitudeRatio)
-          .sort((a, b) => a.altitudeRatio - b.altitudeRatio)[0];
+          .sort((a, b) => a.altitudeRatio - b.altitudeRatio)
+          .slice(0, 2);
+        const upperCloud = upperClouds[0];
+        const secondUpperCloud = upperClouds[1];
         drawShell(body.id + ':cloud:' + cloudIndex, 1 + Math.max(0.0001, cloud.altitudeRatio), cloud.tint,
           [10, cloud.coverage, cloud.opacity, Math.max(1, cloud.scale)],
           [cloud.wind[0], cloud.wind[1], cloud.altitudeRatio, cloud.thicknessRatio],
@@ -1507,7 +1525,8 @@ export class WebGPUBackend {
           cloud.erosion, cloud.banding,
           [cloud.singleScatteringAlbedo, cloud.anisotropy, cloud.verticalProfileExponent, cloud.verticalPeakOffset ?? 0],
           [cloud.latitudeContrast ?? 0, cloud.longitudeContrast ?? 0, cloud.longitudePhase ?? 0, 0],
-          upperCloud ? [upperCloud.altitudeRatio, upperCloud.thicknessRatio, upperCloud.coverage, upperCloud.opacity] : [0, 0, 0, 0]);
+          upperCloud ? [upperCloud.altitudeRatio, upperCloud.thicknessRatio, upperCloud.coverage, upperCloud.opacity] : [0, 0, 0, 0],
+          secondUpperCloud ? [secondUpperCloud.altitudeRatio, secondUpperCloud.thicknessRatio, secondUpperCloud.coverage, secondUpperCloud.opacity] : [0, 0, 0, 0]);
       }
     }
     const ringConfigs: Record<string, { inner: number; outer: number; color: readonly [number, number, number]; opacity: number }> = {

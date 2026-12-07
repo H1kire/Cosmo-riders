@@ -12,13 +12,14 @@ test('cloud material presets provide distinct physically bounded optical profile
   assert.ok(water.anisotropy! > haze.anisotropy!);
   assert.ok(water.verticalProfileExponent! > 0);
   assert.equal(water.verticalPeakOffset, 0);
+  assert.equal(water.verticalWindShear, 0);
 });
 
 test('cloud layer controls clamp optical values and preserve custom tint', () => {
   const layer = normalizeCloudLayer({
     id: 'test', altitudeM: 12000, coverage: 2, opacity: -1, wind: [1, -1], scale: 4,
     material: 'mineral-dust', tint: [1.4, -0.2, .3], singleScatteringAlbedo: 2,
-    anisotropy: -2, verticalProfileExponent: 9, verticalPeakOffset: 2
+    anisotropy: -2, verticalProfileExponent: 9, verticalPeakOffset: 2, verticalWindShear: 2
   });
   assert.equal(layer.coverage, .98);
   assert.equal(layer.opacity, 0);
@@ -29,6 +30,7 @@ test('cloud layer controls clamp optical values and preserve custom tint', () =>
   assert.equal(layer.anisotropy, -.95);
   assert.equal(layer.verticalProfileExponent, 4);
   assert.equal(layer.verticalPeakOffset, 0.8);
+  assert.equal(layer.verticalWindShear, 0.75);
   assert.throws(() => normalizeCloudLayer({ id: 'bad', altitudeM: -1, coverage: .5, opacity: .5, wind: [0,0], scale: 1 }), RangeError);
 });
 
@@ -74,6 +76,11 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /let vortexWarp = cloudVortexWarp\(direction\)/);
   assert.match(backend, /let broadClearings = fbm3/);
   assert.match(backend, /let cloudDistribution = body\.effectParams\[1\]/);
+  assert.match(backend, /let shearOffset = \(clamp\(verticalCoordinate, 0\.0, 1\.0\) - 0\.5\) \* distribution\.w/);
+  assert.match(backend, /let sunVerticalCoordinate = clamp/);
+  assert.match(backend, /let upperCloudDistribution = body\.effectParams\[5\]/);
+  assert.match(backend, /cloudField\(upperRadialDirection, drift, upperVerticalCoordinate, scale, upperCloud\.z, erosion, banding, upperCloudDistribution\)/);
+  assert.match(backend, /if \(upperCloudDistribution\) shell\.set\(upperCloudDistribution, 116\)/);
   assert.match(backend, /let spatialBias = clamp\(latitudeBias \* longitudeBias, 0\.2, 1\.8\)/);
   assert.match(backend, /cloudField\(sunDensityPosition, drift, scale, coverage, erosion, banding, cloudDistribution\)/);
   // Existing material and optical assertions continue below.
@@ -119,6 +126,8 @@ test('Solar3DView assigns condensate materials to the planetary cloud decks', as
   assert.match(solar, /singleScatteringAlbedo:layer\.singleScatteringAlbedo/);
   assert.match(solar, /verticalProfileExponent:layer\.verticalProfileExponent/);
   assert.match(solar, /verticalPeakOffset:layer\.verticalPeakOffset\?\?0/);
+  assert.match(solar, /verticalWindShear:layer\.verticalWindShear\?\?0/);
+  assert.match(solar, /verticalWindShear:\.28/);
   assert.match(solar, /latitudeContrast:layer\.latitudeContrast\?\?0/);
   assert.match(solar, /longitudeContrast:layer\.longitudeContrast\?\?0/);
   assert.match(solar, /cloudDetail:this\.graphics\.cloudDetail/);

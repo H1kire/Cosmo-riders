@@ -286,9 +286,9 @@ export class Solar3DView{
   }
   const cloudProfiles:Record<string,CloudLayer[]> = {
    earth:[
-    {id:'high-cirrus',material:'water-ice',altitudeM:10500,thicknessM:2600,coverage:.28,opacity:.34,wind:[.00013,.00007],scale:8.8,detail:5,erosion:.72},
-    {id:'mid-altostratus',material:'water-droplet',altitudeM:6500,thicknessM:3200,coverage:.43,opacity:.56,wind:[.00009,-.00005],scale:6.4,detail:4,erosion:.48},
-    {id:'low-cumulus',material:'water-droplet',altitudeM:1800,thicknessM:1800,coverage:.38,opacity:.78,wind:[.0002,.0001],scale:5.8,detail:5,erosion:.82}
+    {id:'high-cirrus',material:'water-ice',altitudeM:10500,thicknessM:2600,coverage:.28,opacity:.34,wind:[.00013,.00007],scale:8.8,detail:5,erosion:.72,verticalWindShear:.22},
+    {id:'mid-altostratus',material:'water-droplet',altitudeM:6500,thicknessM:3200,coverage:.43,opacity:.56,wind:[.00009,-.00005],scale:6.4,detail:4,erosion:.48,verticalWindShear:.08},
+    {id:'low-cumulus',material:'water-droplet',altitudeM:1800,thicknessM:1800,coverage:.38,opacity:.78,wind:[.0002,.0001],scale:5.8,detail:5,erosion:.82,verticalWindShear:-.12}
    ],
    titan:[
     {id:'upper-haze-clouds',material:'hydrocarbon-haze',altitudeM:38000,thicknessM:12000,coverage:.7,opacity:.44,wind:[.000055,.00003],scale:4.6,detail:4,erosion:.3},
@@ -303,9 +303,9 @@ export class Solar3DView{
     {id:'high-ice-clouds',material:'water-ice',altitudeM:28000,thicknessM:6500,coverage:.2,opacity:.28,wind:[.00011,.00006],scale:7.0,detail:4,erosion:.78}
    ],
    jupiter:[
-    {id:'upper-ammonia-clouds',material:'ammonia-ice',altitudeM:120000,thicknessM:42000,coverage:.72,opacity:.68,wind:[.000035,.00002],scale:8.2,detail:5,erosion:.4,banding:.9},
-    {id:'middle-ammonium-hydrosulfide',material:'ammonium-hydrosulfide',altitudeM:70000,thicknessM:28000,coverage:.58,opacity:.62,wind:[.000025,-.000018],scale:7.2,detail:5,erosion:.5,banding:1},
-    {id:'deep-water-clouds',material:'water-droplet',altitudeM:35000,thicknessM:16000,coverage:.44,opacity:.38,wind:[.00002,.000014],scale:5.8,detail:4,erosion:.58,banding:.82}
+    {id:'upper-ammonia-clouds',material:'ammonia-ice',altitudeM:120000,thicknessM:42000,coverage:.72,opacity:.68,wind:[.000035,.00002],scale:8.2,detail:5,erosion:.4,banding:.9,verticalWindShear:.28},
+    {id:'middle-ammonium-hydrosulfide',material:'ammonium-hydrosulfide',altitudeM:70000,thicknessM:28000,coverage:.58,opacity:.62,wind:[.000025,-.000018],scale:7.2,detail:5,erosion:.5,banding:1,verticalWindShear:.16},
+    {id:'deep-water-clouds',material:'water-droplet',altitudeM:35000,thicknessM:16000,coverage:.44,opacity:.38,wind:[.00002,.000014],scale:5.8,detail:4,erosion:.58,banding:.82,verticalWindShear:.06}
    ],
    saturn:[
     {id:'upper-ammonia-clouds',altitudeM:110000,thicknessM:38000,coverage:.68,opacity:.58,wind:[.00003,.000018],scale:7.0,detail:5,erosion:.42,banding:.92},
@@ -555,7 +555,7 @@ export class Solar3DView{
     webgpuDraw.atmosphere={color:profile.rayleigh,intensity:(profile.intensity??1)*this.graphics.atmosphereIntensity,thicknessRatio:profile.atmosphereHeightM/body.meanRadiusM,mie:profile.mie,anisotropy:profile.mieAnisotropy,rayleighScaleHeightRatio:atmosphereScaleHeightRatio(profile.rayleighScaleHeightM,body.meanRadiusM),mieScaleHeightRatio:atmosphereScaleHeightRatio(profile.mieScaleHeightM,body.meanRadiusM),aerosols:(profile.aerosols??[]).slice(0,4).map(layer=>({baseAltitudeRatio:layer.baseAltitudeM/body.meanRadiusM,topAltitudeRatio:layer.topAltitudeM/body.meanRadiusM,scaleHeightRatio:layer.scaleHeightM/body.meanRadiusM,extinctionTimesRadius:layer.referenceExtinctionPerM*body.meanRadiusM,singleScatteringAlbedo:layer.singleScatteringAlbedo,anisotropy:layer.anisotropy,tint:layer.tint,latitudeContrast:layer.latitudeContrast??0,longitudeContrast:layer.longitudeContrast??0,longitudePhase:layer.longitudePhase??0}))};
    }
    if(this.graphics.clouds&&cloudLayers.length){
-    webgpuDraw.clouds=cloudLayers.map(layer=>({altitudeRatio:layer.altitudeM/body.meanRadiusM,thicknessRatio:(layer.thicknessM??Math.max(1000,layer.altitudeM*.22))/body.meanRadiusM,coverage:layer.coverage,opacity:layer.opacity,scale:layer.scale,wind:layer.wind,erosion:layer.erosion??.45,banding:layer.banding??0,detail:layer.detail??3,tint:layer.tint??[.84,.9,.97],singleScatteringAlbedo:layer.singleScatteringAlbedo??.9,anisotropy:layer.anisotropy??.65,verticalProfileExponent:layer.verticalProfileExponent??1,verticalPeakOffset:layer.verticalPeakOffset??0,latitudeContrast:layer.latitudeContrast??0,longitudeContrast:layer.longitudeContrast??0,longitudePhase:layer.longitudePhase??0}));
+    webgpuDraw.clouds=cloudLayers.map(layer=>({altitudeRatio:layer.altitudeM/body.meanRadiusM,thicknessRatio:(layer.thicknessM??Math.max(1000,layer.altitudeM*.22))/body.meanRadiusM,coverage:layer.coverage,opacity:layer.opacity,scale:layer.scale,wind:layer.wind,erosion:layer.erosion??.45,banding:layer.banding??0,detail:layer.detail??3,tint:layer.tint??[.84,.9,.97],singleScatteringAlbedo:layer.singleScatteringAlbedo??.9,anisotropy:layer.anisotropy??.65,verticalProfileExponent:layer.verticalProfileExponent??1,verticalPeakOffset:layer.verticalPeakOffset??0,verticalWindShear:layer.verticalWindShear??0,latitudeContrast:layer.latitudeContrast??0,longitudeContrast:layer.longitudeContrast??0,longitudePhase:layer.longitudePhase??0}));
    }
    const screen=projectedScreen;
    if(screen&&screen.z>=0&&screen.z<=1&&screen.x>=-20&&screen.x<=w/dpr+20&&screen.y>=-20&&screen.y<=h/dpr+20)this.projected.push([body.id,{...screen,world:p,radius,projectedRadius:px,viewDistance,labelOpacity:planetaryLabelOpacity(viewDistance,radius)}]);

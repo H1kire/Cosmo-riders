@@ -265,13 +265,15 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
   const activity=clamp((profile.waterFraction*.48+atmosphericWeathering*.3+profile.erosion*.22)
    *clamp((profile.silicateFraction-.25)/.65));
   const alluvial=sedimentTransportFactor(runoff,wind,source,basin)*activity;
-  if(alluvial>.035&&material!=='water'&&material!=='water-ice'&&material!=='lava'&&material!=='hydrocarbon'){
+  if(alluvial>.035){
    const blend=clamp(alluvial*.34,0,.24);
    const sedimentTone:[number,number,number]=[.46+iron*.1,.34+profile.waterFraction*.035,.23+profile.volatileFraction*.035];
    albedo=albedo.map((v,i)=>v*(1-blend)+sedimentTone[i]*blend) as [number,number,number];
    height+=alluvial*.0022*(.65+lowland*.35);
    roughness=clamp(roughness+alluvial*.09-blend*.025);
-   if(alluvial>.16)material='sand';
+   // Match Rust's protected material IDs when converting a strong deposit to sand.
+   const protectedDeposit=['water','water-ice','lava','sulfur-dioxide-frost','hydrocarbon','magma','obsidian'];
+   if(alluvial>.16&&!protectedDeposit.includes(material))material='sand';
   }
  }
  const mineralContrast=clamp(profile.mineralComposition.length/8,.15,1);
@@ -290,7 +292,7 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
  height=clamp(height,-.45,.45);
  return {height,albedo,roughness,material};
 }
-export const SURFACE_GENERATION_VERSION='4.2.0';
+export const SURFACE_GENERATION_VERSION='4.2.1';
 export function surfaceProfileKey(profile:SurfaceGenerationProfile):string{const {id: _bodyId,...generationProfile}=profile;const fingerprint=JSON.stringify(generationProfile);return SURFACE_GENERATION_VERSION+':'+stableSeed(fingerprint).toString(16)+':'+fingerprint;}
 export function surfaceResolutionForProjectedRadius(projectedRadius:number,surfaceClass:SurfaceClass='rocky'):number {
  if(!Number.isFinite(projectedRadius)||projectedRadius<0)throw new RangeError('Projected radius must be finite and non-negative.');

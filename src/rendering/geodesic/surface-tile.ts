@@ -321,6 +321,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=color.map(value=>value*(1-fractureShade*.3)+.035*fractureShade) as [number,number,number];
   color=color.map(value=>value*(1-crackNetwork*.58)+.035*crackNetwork) as [number,number,number];
   color=color.map((value,index)=>value+((index===0?.72:index===1?.82:.94)-value)*clamp(cryovolcanic*.16)) as [number,number,number];
+  rough=clamp(.24+(1-ice)*.58+generatorParams.impactRetention*.08+generatorParams.windActivity*.04+crackNetwork*.18);
   // Cryovolcanic domes and frozen flow lobes are limited to ice-rich solid worlds.
   if(p.kind==='icy'&&p.iceFraction>.25){
    const cryoActivity=clamp(generatorParams.cryovolcanicActivity*(.35+.65*ice)*(.45+.55*p.volatileFraction+.35*p.tectonicActivity));
@@ -339,7 +340,7 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    color=[0,1,2].map(i=>color[i]*(1-flowBlend)+flowTone[i]*flowBlend) as [number,number,number];
    rough=clamp(rough+cryoActivity*(cryoDome*.055+cryoFlow*.075+cryoToe*.045));
   }
-  rough=clamp(.24+(1-ice)*.58+generatorParams.impactRetention*.08+generatorParams.windActivity*.04+crackNetwork*.18);material=4;
+  material=4;
  }else if(p.kind==='volcanic'){
   const lavaFrequency=ioLikeVolcanism?7:13;
   const lava=smooth(.62,.86,fbm([d[0]*lavaFrequency,d[1]*lavaFrequency,d[2]*lavaFrequency],seed+181,5)+volcanic*.4);

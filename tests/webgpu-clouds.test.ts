@@ -54,6 +54,10 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /let selfShadow = exp\(-sunDensity \* 1\.65\)/);
   assert.match(backend, /let planetShadow = surfaceShadowVisibility\(samplePosition\)/);
   assert.match(backend, /let cloudOptics = body\.effectParams\[0\]/);
+  const atmosphere = await readFile(new URL('../src/rendering/webgpu/atmosphere-scattering.ts', import.meta.url), 'utf8');
+  assert.match(backend, /effectParams: array<vec4<f32>, 12>/);
+  assert.match(atmosphere, /body\.effectParams\[aerosolIndex \* 3u/);
+  assert.doesNotMatch(atmosphere, /body\.aerosolLayers/);
   assert.match(backend, /let verticalEnvelope = pow/);
   assert.match(backend, /cloudRadiance \+= cloudTint \* cloudAlbedo/);
   assert.match(backend, /cloud\.thicknessRatio/);

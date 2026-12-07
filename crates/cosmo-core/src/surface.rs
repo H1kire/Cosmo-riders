@@ -398,6 +398,28 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     rough=clamp(rough+frost_shatter*0.055+talus_deposit*0.045,0.0,1.0);
    }
   }
+  // Aeolian dunes: asymmetric stoss slopes and narrow lee slip-faces reuse global fields.
+  // Atmospheric transport is bounded by the existing wind proxy; no extra noise or flow solver is added.
+  if (p.kind=="rocky"||p.kind=="oceanic"||p.kind=="desert") && p.body_id!="moon" {
+   let dune_source=clamp(p.silicate_fraction*0.72+p.iron_fraction*0.18+p.volatile_fraction*0.10,0.0,1.0);
+   let dune_activity=wind_activity*dune_source*(1.0-p.water_fraction*0.65)*(1.0-p.ice_fraction*0.65);
+   let dune_phase=regional*7.0+macro_n*1.35;
+   let dune_fraction=dune_phase-dune_phase.floor();
+   let dune_stoss=smooth(0.06,0.72,dune_fraction);
+   let dune_lee=smooth(0.72,0.79,dune_fraction)*(1.0-smooth(0.88,0.97,dune_fraction));
+   let dune_swale=smooth(0.08,0.22,dune_fraction)*(1.0-smooth(0.34,0.48,dune_fraction));
+   let dune_crest=dune_lee*(0.35+0.65*dune_stoss);
+   let dune_deposit=dune_activity*(dune_crest*0.85+dune_stoss*0.15);
+   let dune_deflation=dune_activity*dune_swale;
+   if dune_activity>0.025 {
+    height+=dune_deposit*0.0032-dune_deflation*0.0011;
+    let dune_blend=clamp(dune_deposit*0.24,0.0,0.18);
+    let dune_tone=[0.56+p.iron_fraction*0.08,0.43+p.volatile_fraction*0.06,0.29+p.silicate_fraction*0.035];
+    color=[0,1,2].map(|i|color[i]*(1.0-dune_blend)+dune_tone[i]*dune_blend);
+    rough=clamp(rough+dune_activity*0.055-dune_crest*dune_activity*0.025,0.0,1.0);
+    if dune_deposit>0.16&&material!=3&&material!=4&&material!=5&&material!=11&&material!=12&&material!=13&&material!=17&&material!=18&&material!=19 { material=6; }
+   }
+  }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }
   else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && material_province*0.72+fbm(d.scale(9.0),seed.wrapping_add(1913),3)*0.28>0.58 { material=12; }

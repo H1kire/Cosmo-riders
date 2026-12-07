@@ -488,6 +488,26 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    rough=clamp(rough+frostShatter*.055+talusDeposit*.045);
   }
  }
+ // Еоловые дюны: пологий наветренный склон и узкая подветренная грань используют общие поля планеты.
+ // Перенос ограничен существующим windActivity; дополнительные шумовые выборки не нужны.
+ if((p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert')&&p.bodyId!=='moon'){
+  const duneSource=clamp(p.silicateFraction*.72+p.ironFraction*.18+p.volatileFraction*.10);
+  const duneActivity=generatorParams.windActivity*duneSource*(1-p.waterFraction*.65)*(1-p.iceFraction*.65);
+  const dunePhase=regional*7+macro*1.35,duneFraction=dunePhase-Math.floor(dunePhase);
+  const duneStoss=smooth(.06,.72,duneFraction);
+  const duneLee=smooth(.72,.79,duneFraction)*(1-smooth(.88,.97,duneFraction));
+  const duneSwale=smooth(.08,.22,duneFraction)*(1-smooth(.34,.48,duneFraction));
+  const duneCrest=duneLee*(.35+.65*duneStoss);
+  const duneDeposit=duneActivity*(duneCrest*.85+duneStoss*.15),duneDeflation=duneActivity*duneSwale;
+  if(duneActivity>.025){
+   height+=duneDeposit*.0032-duneDeflation*.0011;
+   const duneBlend=clamp(duneDeposit*.24,0,.18);
+   const duneTone:Vec3=[.56+p.ironFraction*.08,.43+p.volatileFraction*.06,.29+p.silicateFraction*.035];
+   color=[0,1,2].map(i=>color[i]*(1-duneBlend)+duneTone[i]*duneBlend) as [number,number,number];
+   rough=clamp(rough+duneActivity*.055-duneCrest*duneActivity*.025);
+   if(duneDeposit>.16&&material!==3&&material!==4&&material!==5&&material!==11&&material!==12&&material!==13&&material!==17&&material!==18&&material!==19)material=6;
+  }
+ }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;
  else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&materialProvince*.72+fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)*.28>.58)material=12;

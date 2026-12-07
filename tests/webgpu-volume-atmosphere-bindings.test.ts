@@ -70,9 +70,9 @@ test('active atmosphere shader samples sparse density and cloud fields with proc
     '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);'
   ].join('\n');
   const shader = createVolumeAtmosphereEffectShader(source);
-  assert.match(shader, /@group\\(1\\) @binding\\(3\\) var volumeCloudDensity/);
-  assert.match(shader, /volumeBrickAvailable\\(volumeAtmosphere\\.transforms\\[0\\]\\)/);
-  assert.match(shader, /volumeBrickAvailable\\(volumeAtmosphere\\.transforms\\[3\\]\\)/);
-  assert.match(shader, /cloudField\\(radialDirection/);
-  assert.match(shader, /149597870700\\.0/);
+  assert.ok(shader.includes('@group(1) @binding(3) var volumeCloudDensity'));
+  assert.ok(shader.includes('volumeBrickAvailable(volumeAtmosphere.transforms[0])'));
+  assert.ok(shader.includes('volumeBrickAvailable(volumeAtmosphere.transforms[3])'));
+  assert.ok(shader.includes('cloudField(radialDirection'));
+  assert.ok(shader.includes('149597870700.0'));
 });

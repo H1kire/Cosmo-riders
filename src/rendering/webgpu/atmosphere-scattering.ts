@@ -108,12 +108,14 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
     viewDepthM += densityM * stepLength / planetRadius;
     var aerosolExtinction = vec3<f32>(0.0);
     var aerosolScattering = vec3<f32>(0.0);
+    var aerosolIsotropicScattering = vec3<f32>(0.0);
     for (var aerosolIndex = 0u; aerosolIndex < 4u; aerosolIndex = aerosolIndex + 1u) {
       let density = aerosolLayerDensity(aerosolIndex, altitude / planetRadius);
       let optical = body.effectParams[aerosolIndex * 3u + 1u];
       let tint = body.effectParams[aerosolIndex * 3u + 2u].rgb;
       aerosolExtinction += tint * optical.x * density;
       aerosolScattering += tint * optical.x * clamp(optical.y, 0.0, 1.0) * density * miePhase(cosineAngle, optical.z);
+      aerosolIsotropicScattering += tint * optical.x * clamp(optical.y, 0.0, 1.0) * density / (4.0 * 3.14159265);
     }
     aerosolViewDepth += aerosolExtinction * (stepLength / planetRadius);
 
@@ -148,7 +150,13 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
     }
 
     let transmittance = exp(-betaR * (viewDepthR + sunDepthR) - betaM * (viewDepthM + sunDepthM) - aerosolViewDepth - aerosolSunDepth);
-    let source = betaR * densityR * phaseR + betaM * densityM * phaseM + aerosolScattering;
+    let directSource = betaR * densityR * phaseR + betaM * densityM * phaseM + aerosolScattering;
+    // A bounded second-order scattering fill approximates light redirected by
+    // neighbouring atmospheric particles without another raymarch.
+    let accumulatedOpticalDepth = max(0.0, viewDepthR + viewDepthM + dot(aerosolViewDepth, vec3<f32>(0.3333333)));
+    let multipleScatterWeight = (1.0 - exp(-min(accumulatedOpticalDepth, 4.0))) * 0.16;
+    let isotropicScattering = (betaR * densityR + betaM * densityM) / (4.0 * 3.14159265) + aerosolIsotropicScattering;
+    let source = directSource + isotropicScattering * multipleScatterWeight;
     radiance += source * transmittance * sunlightVisibility * (stepLength / planetRadius);
   }
 

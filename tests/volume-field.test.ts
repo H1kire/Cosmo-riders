@@ -46,9 +46,10 @@ test('volume field gradients are central differences in SI metres', () => {
 
 test('volume bricks reject invalid dimensions, spacing, coordinates, units and sample data', () => {
   const brick = linearBrick();
-  assert.throws(() => createVolumeFieldBrick({ ...brick, key: undefined as never, dimensions: [19, 2, 2], values: new Float32Array(76) }), /dimensions/);
-  assert.throws(() => createVolumeFieldBrick({ ...brick, key: undefined as never, spacingM: [1, 0, 1] }), /spacing/);
-  assert.throws(() => createVolumeFieldBrick({ ...brick, key: undefined as never, values: new Float32Array(2) }), /buffer/);
+  const { key: _key, ...input } = brick;
+  assert.throws(() => createVolumeFieldBrick({ ...input, dimensions: [19, 2, 2], values: new Float32Array(76) }), /dimensions/);
+  assert.throws(() => createVolumeFieldBrick({ ...input, spacingM: [1, 0, 1] }), /spacing/);
+  assert.throws(() => createVolumeFieldBrick({ ...input, values: new Float32Array(2) }), /buffer/);
   const invalid = new Float32Array(125); invalid[17] = Number.NaN;
   assert.throws(() => createVolumeFieldBrick({
     bodyId: 'earth', fieldId: 'bad', domain: 'solid', quantity: 'scalar', unit: '1',

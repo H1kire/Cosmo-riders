@@ -453,9 +453,10 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   const iceSheetSuppression=1-smooth(.58,.90,p.iceFraction)*.55;
   const frostWeatheringActivity=freezeThawWindow*availableMoisture*clamp(p.erosion)*clamp(p.silicateFraction)*iceSheetSuppression;
   const frostFractureBand=smooth(.36,.68,1-Math.abs(regional-.5)*2);
-  const talusFoot=smooth(.22,.44,drainage)*(1-smooth(.58,.76,drainage));
+  const frostDrainage=1-Math.abs(regional-.5)*2,frostLowland=1-smooth(.035,.24,Math.abs(height));
+  const talusFoot=smooth(.22,.44,frostDrainage)*(1-smooth(.58,.76,frostDrainage));
   const frostShatter=frostFractureBand*frostWeatheringActivity*(.35+.65*varied.mask);
-  const talusDeposit=talusFoot*frostWeatheringActivity*(.25+.75*lowland);
+  const talusDeposit=talusFoot*frostWeatheringActivity*(.25+.75*frostLowland);
   if(frostWeatheringActivity>.018){
    height-=frostShatter*.0012;
    height+=talusDeposit*.00085;

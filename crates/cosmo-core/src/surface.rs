@@ -359,9 +359,11 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
    let frost_weathering_activity=freeze_thaw_window*available_moisture*clamp(p.erosion,0.0,1.0)
     *clamp(p.silicate_fraction,0.0,1.0)*ice_sheet_suppression;
    let frost_fracture_band=smooth(0.36,0.68,1.0-(regional-0.5).abs()*2.0);
-   let talus_foot=smooth(0.22,0.44,drainage)*(1.0-smooth(0.58,0.76,drainage));
+   let frost_drainage=1.0-(regional-0.5).abs()*2.0;
+   let frost_lowland=1.0-smooth(0.035,0.24,height.abs());
+   let talus_foot=smooth(0.22,0.44,frost_drainage)*(1.0-smooth(0.58,0.76,frost_drainage));
    let frost_shatter=frost_fracture_band*frost_weathering_activity*(0.35+0.65*terrain_mask);
-   let talus_deposit=talus_foot*frost_weathering_activity*(0.25+0.75*lowland);
+   let talus_deposit=talus_foot*frost_weathering_activity*(0.25+0.75*frost_lowland);
    if frost_weathering_activity>0.018 {
     height-=frost_shatter*0.0012;
     height+=talus_deposit*0.00085;

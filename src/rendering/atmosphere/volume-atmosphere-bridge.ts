@@ -23,7 +23,7 @@ export interface AtmosphereVolumeColumnRequest {
 
 export interface AtmosphereVolumeSample {
   readonly altitudeM: number;
-  readonly densityKgM3: number;
+  readonly densityKgM3: number | null;
   readonly temperatureK: number | null;
   readonly composition: number | null;
   readonly cloudDensityKgM3: number | null;
@@ -96,7 +96,7 @@ export function sampleAtmosphereVolumeColumn(
     ];
     return {
       altitudeM,
-      densityKgM3: sampleRole(catalog, density, brickByField, position, 'density', 'atmosphere') ?? NaN,
+      densityKgM3: sampleRole(catalog, density, brickByField, position, 'density', 'atmosphere'),
       temperatureK: sampleRole(catalog, temperature, brickByField, position, 'temperature', 'atmosphere'),
       composition: sampleRole(catalog, composition, brickByField, position, 'composition', 'atmosphere'),
       cloudDensityKgM3: sampleRole(catalog, cloudDensity, brickByField, position, 'density', 'cloud')

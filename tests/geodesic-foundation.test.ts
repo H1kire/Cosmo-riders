@@ -683,7 +683,7 @@ test('WebGPU geodesic tiles smoothly reveal height displacement and mapped norma
  const system=await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts',import.meta.url),'utf8');
  assert.ok(renderer.includes('readonly morph?: number'));
  assert.ok(renderer.includes('heightM * u.params.z * u.params.w'));
- assert.ok(renderer.includes('0.96 * clamp(u.params.w, 0.0, 1.0)'));
+ assert.ok(renderer.includes('0.72 * clamp(u.params.w, 0.0, 1.0)'));
  // Every tile on a body must share one displacement clock: asynchronous mesh uploads
  // must not start neighbouring patches at different relief-morph phases.
  assert.ok(system.includes('bodyMorphStartedAt = new Map<string, number>()'));

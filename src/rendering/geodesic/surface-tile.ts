@@ -426,6 +426,25 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    rough=clamp(rough+deltaFan*.045-deltaBlend*.02);
   }
  }
+ // Glacial geomorphology proxy: broad ice-scoured troughs and marginal moraine ridges.
+ // It reuses the global drainage contour and climate/composition fields; no flow solver is implied.
+ if((p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert')&&p.iceFraction>.08){
+  const glacialDrainage=1-Math.abs(regional-.5)*2,glacialLowland=1-smooth(.035,.24,Math.abs(height));
+  const glacialActivity=clamp(p.iceFraction*coldRetention*(.25+p.erosion*.75)*(.35+.65*clamp(p.silicateFraction)));
+  const glacialTrough=smooth(.38,.66,glacialDrainage)*(1-smooth(.90,.98,glacialDrainage));
+  const moraineRidge=smooth(.25,.43,glacialDrainage)*(1-smooth(.52,.66,glacialDrainage));
+  const glacialScour=glacialTrough*glacialActivity*(.35+.65*glacialLowland);
+  const moraine=moraineRidge*glacialActivity*(.3+.7*glacialLowland);
+  if(glacialActivity>.035){
+   height-=glacialScour*.0038;
+   height+=moraine*.0015;
+   const scourBlend=clamp(glacialScour*.18,0,.14),moraineBlend=clamp(moraine*.20,0,.16);
+   const glacialTone:Vec3=[.47,.52,.56],moraineTone:Vec3=[.40+p.ironFraction*.035,.38+p.silicateFraction*.025,.34+p.volatileFraction*.02];
+   color=[0,1,2].map(i=>color[i]*(1-scourBlend)+glacialTone[i]*scourBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-moraineBlend)+moraineTone[i]*moraineBlend) as [number,number,number];
+   rough=clamp(rough+glacialScour*.045+moraine*.065);
+  }
+ }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;
  else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&materialProvince*.72+fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)*.28>.58)material=12;

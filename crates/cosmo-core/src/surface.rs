@@ -327,6 +327,29 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     rough=clamp(rough+delta_fan*0.045-delta_blend*0.02,0.0,1.0);
    }
   }
+  // Glacial geomorphology proxy: broad ice-scoured troughs and marginal moraine ridges.
+  // It reuses the global drainage contour and climate/composition fields; no flow solver is implied.
+  if (p.kind=="rocky"||p.kind=="oceanic"||p.kind=="desert") && p.ice_fraction>0.08 {
+   let glacial_drainage=1.0-(regional-0.5).abs()*2.0;
+   let glacial_lowland=1.0-smooth(0.035,0.24,height.abs());
+   let glacial_activity=clamp(p.ice_fraction*cold_retention*(0.25+p.erosion*0.75)
+    *(0.35+0.65*clamp(p.silicate_fraction,0.0,1.0)),0.0,1.0);
+   let glacial_trough=smooth(0.38,0.66,glacial_drainage)*(1.0-smooth(0.90,0.98,glacial_drainage));
+   let moraine_ridge=smooth(0.25,0.43,glacial_drainage)*(1.0-smooth(0.52,0.66,glacial_drainage));
+   let glacial_scour=glacial_trough*glacial_activity*(0.35+0.65*glacial_lowland);
+   let moraine=moraine_ridge*glacial_activity*(0.3+0.7*glacial_lowland);
+   if glacial_activity>0.035 {
+    height-=glacial_scour*0.0038;
+    height+=moraine*0.0015;
+    let scour_blend=clamp(glacial_scour*0.18,0.0,0.14);
+    let moraine_blend=clamp(moraine*0.20,0.0,0.16);
+    let glacial_tone=[0.47,0.52,0.56];
+    let moraine_tone=[0.40+p.iron_fraction*0.035,0.38+p.silicate_fraction*0.025,0.34+p.volatile_fraction*0.02];
+    color=[0,1,2].map(|i|color[i]*(1.0-scour_blend)+glacial_tone[i]*scour_blend);
+    color=[0,1,2].map(|i|color[i]*(1.0-moraine_blend)+moraine_tone[i]*moraine_blend);
+    rough=clamp(rough+glacial_scour*0.045+moraine*0.065,0.0,1.0);
+   }
+  }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }
   else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && material_province*0.72+fbm(d.scale(9.0),seed.wrapping_add(1913),3)*0.28>0.58 { material=12; }

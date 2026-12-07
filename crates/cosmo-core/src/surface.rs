@@ -326,6 +326,28 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     height+=delta_fan*0.0015;
     rough=clamp(rough+delta_fan*0.045-delta_blend*0.02,0.0,1.0);
    }
+   // Coastal abrasion and sorted beach sediment share the global continental contour.
+   // This is a bounded shoreline proxy, not a wave or tide simulation.
+   let shoreline_signal=macro_n-0.48+plate.elevation+tectonic*0.09;
+   let shoreline_band=smooth(-0.025,0.035,shoreline_signal)*(1.0-smooth(0.13,0.24,shoreline_signal));
+   let liquid_water_window=clamp(p.water_fraction*(1.0-p.ice_fraction)*smooth(245.0,278.0,p.temperature_k)
+    *(1.0-smooth(360.0,390.0,p.temperature_k))*smooth(611.0,8000.0,p.pressure_pa),0.0,1.0);
+   let wave_exposure=clamp(0.25+0.75*wind_activity,0.0,1.0);
+   let coastal_source=clamp(p.silicate_fraction*0.58+p.iron_fraction*0.18+p.volatile_fraction*0.08,0.0,1.0);
+   let coastal_abrasion=shoreline_band*liquid_water_window*clamp(p.erosion,0.0,1.0)*(0.3+0.7*wave_exposure);
+   let beach_sorting=shoreline_band*liquid_water_window*sediment_activity*coastal_source
+    *(0.3+0.7*smooth(0.42,0.78,drainage))*(1.0-wave_exposure*0.35);
+   if coastal_abrasion>0.008||beach_sorting>0.008 {
+    height-=coastal_abrasion*0.0016;
+    height+=beach_sorting*0.0018;
+    let abrasion_blend=clamp(coastal_abrasion*0.12,0.0,0.09);
+    let beach_blend=clamp(beach_sorting*0.22,0.0,0.16);
+    let beach_tone=[0.49+p.iron_fraction*0.07,0.38+p.water_fraction*0.035,0.27+p.volatile_fraction*0.03];
+    color=[0,1,2].map(|i|color[i]*(1.0-abrasion_blend)+[0.34,0.36,0.37][i]*abrasion_blend);
+    color=[0,1,2].map(|i|color[i]*(1.0-beach_blend)+beach_tone[i]*beach_blend);
+    rough=clamp(rough+coastal_abrasion*0.045-beach_sorting*0.055,0.0,1.0);
+    if beach_sorting>0.12&&material!=3&&material!=4&&material!=5&&material!=11&&material!=12&&material!=13&&material!=17&&material!=18&&material!=19 { material=6; }
+   }
   }
   // Glacial geomorphology proxy: broad ice-scoured troughs and marginal moraine ridges.
   // It reuses the global drainage contour and climate/composition fields; no flow solver is implied.

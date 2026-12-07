@@ -425,6 +425,27 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    height+=deltaFan*.0015;
    rough=clamp(rough+deltaFan*.045-deltaBlend*.02);
   }
+  // Coastal abrasion and sorted beach sediment use the same global continental contour.
+  // This is a bounded shoreline proxy, not a wave or tide simulation.
+  const shorelineSignal=macro-.48+plate.elevation+tectonic*.09;
+  const shorelineBand=smooth(-.025,.035,shorelineSignal)*(1-smooth(.13,.24,shorelineSignal));
+  const liquidWaterWindow=clamp(p.waterFraction*(1-p.iceFraction)*smooth(245,278,p.temperatureK)
+   *(1-smooth(360,390,p.temperatureK))*smooth(611,8000,p.pressurePa));
+  const waveExposure=clamp(.25+.75*generatorParams.windActivity);
+  const coastalSource=clamp(p.silicateFraction*.58+p.ironFraction*.18+p.volatileFraction*.08);
+  const coastalAbrasion=shorelineBand*liquidWaterWindow*clamp(p.erosion)*(.3+.7*waveExposure);
+  const beachSorting=shorelineBand*liquidWaterWindow*sedimentActivity*coastalSource
+   *(.3+.7*smooth(.42,.78,drainage))*(1-waveExposure*.35);
+  if(coastalAbrasion>.008||beachSorting>.008){
+   height-=coastalAbrasion*.0016;
+   height+=beachSorting*.0018;
+   const abrasionBlend=clamp(coastalAbrasion*.12,0,.09),beachBlend=clamp(beachSorting*.22,0,.16);
+   const beachTone:Vec3=[.49+p.ironFraction*.07,.38+p.waterFraction*.035,.27+p.volatileFraction*.03];
+   color=[0,1,2].map(i=>color[i]*(1-abrasionBlend)+[.34,.36,.37][i]*abrasionBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-beachBlend)+beachTone[i]*beachBlend) as [number,number,number];
+   rough=clamp(rough+coastalAbrasion*.045-beachSorting*.055);
+   if(beachSorting>.12&&material!==3&&material!==4&&material!==5&&material!==11&&material!==12&&material!==13&&material!==17&&material!==18&&material!==19)material=6;
+  }
  }
  // Glacial geomorphology proxy: broad ice-scoured troughs and marginal moraine ridges.
  // It reuses the global drainage contour and climate/composition fields; no flow solver is implied.

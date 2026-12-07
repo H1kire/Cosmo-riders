@@ -21,7 +21,9 @@ test('material catalogue stores typed channels without allocating per-material v
   const catalog = createVolumeMaterialCatalog('terra', 2, [channel]);
   assert.equal(catalog.channels.length, 1);
   assert.equal(MAX_VOLUME_MATERIAL_CHANNELS, 16);
-  assert.equal(sampleVolumeMaterialChannel(catalog, channel.id, materialBrick(), [0, 0, 0]), 0.35);
+  const sampled = sampleVolumeMaterialChannel(catalog, channel.id, materialBrick(), [0, 0, 0]);
+  assert.notEqual(sampled, null);
+  assert.ok(Math.abs(sampled! - 0.35) < 1e-6, 'Float32 samples should be compared with a precision tolerance');
 });
 
 test('material sampling rejects mismatched body, field, domain, unit and out-of-range values', () => {

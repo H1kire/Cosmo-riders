@@ -62,6 +62,16 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '    let densityR = select(baseDensityR, volumeDensity, hasVolumeDensity);',
     '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, volumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity);'
   ].join('\n');
+  const atmosphereSamplesAnchor = '  const samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));';
+  const atmosphereSamplesReplacement = [
+    '  let volumeSampleStride = max(volumeAtmosphere.transforms[0].spacingM.w, 1.0);',
+    '  const samples = u32(clamp(body.surfaceParams.w / sqrt(volumeSampleStride), 2.0, 16.0));'
+  ].join('\n');
+  const cloudSamplesAnchor = '  let sampleCount = u32(clamp(3.0 + detailLevel * 1.5, 4.0, 12.0));';
+  const cloudSamplesReplacement = [
+    '  let cloudSampleStride = max(volumeAtmosphere.transforms[3].spacingM.w, 1.0);',
+    '  let sampleCount = u32(clamp((3.0 + detailLevel * 1.5) / sqrt(cloudSampleStride), 4.0, 12.0));'
+  ].join('\n');
   const cloudAnchor = '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);';
   const cloudReplacement = [
     '    let volumeLocalPositionM = transpose(mat3x3<f32>(normalize(body.model[0].xyz), normalize(body.model[1].xyz), normalize(body.model[2].xyz))) * (samplePosition - center) * 149597870700.0;',
@@ -69,8 +79,8 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);',
     '    if (volumeBrickAvailable(volumeAtmosphere.transforms[3])) { density = clamp(volumeSample.w / max(volumeAtmosphere.transforms[3].originM.w, 0.000001), 0.0, 1.0); }'
   ].join('\n');
-  if (!shader.includes(atmosphereAnchor) || !shader.includes(cloudAnchor)) throw new Error('Active atmosphere shader anchors were not found.');
-  return shader.replace(atmosphereAnchor, atmosphereReplacement).replace(cloudAnchor, cloudReplacement) + '\n' + VOLUME_ATMOSPHERE_WGSL;
+  if (!shader.includes(atmosphereAnchor) || !shader.includes(cloudAnchor) || !shader.includes(atmosphereSamplesAnchor) || !shader.includes(cloudSamplesAnchor)) throw new Error('Active atmosphere shader anchors were not found.');
+  return shader.replace(atmosphereAnchor, atmosphereReplacement).replace(cloudAnchor, cloudReplacement).replace(atmosphereSamplesAnchor, atmosphereSamplesReplacement).replace(cloudSamplesAnchor, cloudSamplesReplacement) + '\n' + VOLUME_ATMOSPHERE_WGSL;
 }
 
 export interface VolumeAtmosphereGpuBindings {
@@ -115,7 +125,7 @@ export function createVolumeAtmosphereBindGroup(
     entries.push({ binding: index, resource: view });
     if (item) {
       transforms.set([...item.originM, catalog.channels.find(channel => channel.fieldId === item.fieldId)?.maximum ?? 0], index * 12);
-      transforms.set([...item.spacingM, 0], index * 12 + 4);
+      transforms.set([...item.spacingM, lease.lod.sampleStride], index * 12 + 4);
       dimensions.set([...item.dimensions, 0], index * 12 + 8);
     }
   });

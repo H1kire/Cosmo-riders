@@ -386,6 +386,22 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
   color=color.map(value=>value*(1-strataScarp*.12*strataStrength)) as [number,number,number];
   rough=clamp(rough+strataExposure*(strataBand*.15-.02)
    +(1-layerHardness)*strataBand*strataExposure*.08+strataErosion*strataExposure*.035+strataScarp*.14*strataStrength+weatheringBlend*.12);
+  // Alluvial and aeolian sediment gathers in broad lowlands and convergent drainage bands.
+  const runoff=clamp(p.waterFraction*(1-p.iceFraction*.8)*smooth(245,330,p.temperatureK)
+   *smooth(611,12000,p.pressurePa));
+  const lowland=1-smooth(.035,.24,Math.abs(height));
+  const drainage=1-Math.abs(regional-.5)*2;
+  const basinLens=smooth(.38,.7,macro)*(.3+.7*lowland)*(.28+.72*smooth(.48,.82,drainage));
+  const sedimentSource=clamp(p.silicateFraction*.72+p.ironFraction*.18+p.volatileFraction*.10);
+  const alluvial=clamp((runoff*.65+generatorParams.windActivity*.35)*sedimentSource*basinLens)*sedimentActivity;
+  if(alluvial>.035){
+   const depositBlend=clamp(alluvial*.34,0,.24);
+   const sedimentTone:Vec3=[.46+p.ironFraction*.10,.34+p.waterFraction*.035,.23+p.volatileFraction*.035];
+   color=[0,1,2].map(i=>color[i]*(1-depositBlend)+sedimentTone[i]*depositBlend) as [number,number,number];
+   height+=alluvial*.0022*(.65+lowland*.35);
+   rough=clamp(rough+alluvial*.09-depositBlend*.025);
+   if(alluvial>.16&&material!==3&&material!==4&&material!==5&&material!==11&&material!==12&&material!==13&&material!==17&&material!==18&&material!==19)material=6;
+  }
  }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;

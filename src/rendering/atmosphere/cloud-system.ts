@@ -44,6 +44,8 @@ export interface CloudLayer {
   singleScatteringAlbedo?: number;
   anisotropy?: number;
   verticalProfileExponent?: number;
+  /** Shifts the vertical density maximum toward the cloud top (positive) or base (negative). */
+  verticalPeakOffset?: number;
   /** Positive values favor equatorial belts; negative values favor polar regions. */
   latitudeContrast?: number;
   /** Broad longitudinal cloud clusters and clearings. */
@@ -77,6 +79,7 @@ export function normalizeCloudLayer(layer: CloudLayer): CloudLayer {
     singleScatteringAlbedo: clamp(layer.singleScatteringAlbedo ?? profile.singleScatteringAlbedo, 0, 1),
     anisotropy: clamp(layer.anisotropy ?? profile.anisotropy, -0.95, 0.95),
     verticalProfileExponent: clamp(layer.verticalProfileExponent ?? profile.verticalProfileExponent, 0.25, 4),
+    verticalPeakOffset: clamp(layer.verticalPeakOffset ?? 0, -0.8, 0.8),
     latitudeContrast: clamp(layer.latitudeContrast ?? 0, -0.75, 0.75),
     longitudeContrast: clamp(layer.longitudeContrast ?? 0, -0.75, 0.75),
     longitudePhase: clamp(layer.longitudePhase ?? 0, -Math.PI, Math.PI)

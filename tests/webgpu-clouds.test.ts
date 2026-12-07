@@ -11,13 +11,14 @@ test('cloud material presets provide distinct physically bounded optical profile
   assert.ok(water.singleScatteringAlbedo! > haze.singleScatteringAlbedo!);
   assert.ok(water.anisotropy! > haze.anisotropy!);
   assert.ok(water.verticalProfileExponent! > 0);
+  assert.equal(water.verticalPeakOffset, 0);
 });
 
 test('cloud layer controls clamp optical values and preserve custom tint', () => {
   const layer = normalizeCloudLayer({
     id: 'test', altitudeM: 12000, coverage: 2, opacity: -1, wind: [1, -1], scale: 4,
     material: 'mineral-dust', tint: [1.4, -0.2, .3], singleScatteringAlbedo: 2,
-    anisotropy: -2, verticalProfileExponent: 9
+    anisotropy: -2, verticalProfileExponent: 9, verticalPeakOffset: 2
   });
   assert.equal(layer.coverage, .98);
   assert.equal(layer.opacity, 0);
@@ -27,6 +28,7 @@ test('cloud layer controls clamp optical values and preserve custom tint', () =>
   assert.equal(layer.singleScatteringAlbedo, 1);
   assert.equal(layer.anisotropy, -.95);
   assert.equal(layer.verticalProfileExponent, 4);
+  assert.equal(layer.verticalPeakOffset, 0.8);
   assert.throws(() => normalizeCloudLayer({ id: 'bad', altitudeM: -1, coverage: .5, opacity: .5, wind: [0,0], scale: 1 }), RangeError);
 });
 
@@ -85,9 +87,12 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /effectParams: array<vec4<f32>, 12>/);
   assert.match(atmosphere, /body\.effectParams\[aerosolIndex \* 3u/);
   assert.doesNotMatch(atmosphere, /body\.aerosolLayers/);
-  assert.match(backend, /let verticalEnvelope = pow/);
+  assert.match(backend, /let verticalPeak = clamp\(0\.5 \+ cloudOptics\.w \* 0\.45, 0\.08, 0\.92\)/);
+  assert.match(backend, /let shapedVerticalCoordinate = select\(/);
+  assert.match(backend, /let verticalEnvelope = pow\(max\(sin\(shapedVerticalCoordinate/);
   assert.match(backend, /cloudRadiance \+= cloudTint \* cloudAlbedo/);
   assert.match(backend, /cloud\.thicknessRatio/);
+  assert.match(backend, /cloud\.verticalPeakOffset \?\? 0/);
   assert.match(backend, /frame\.cloudDetail/);
 });
 
@@ -99,6 +104,7 @@ test('Solar3DView assigns condensate materials to the planetary cloud decks', as
   assert.match(solar, /material:'ammonium-hydrosulfide'/);
   assert.match(solar, /singleScatteringAlbedo:layer\.singleScatteringAlbedo/);
   assert.match(solar, /verticalProfileExponent:layer\.verticalProfileExponent/);
+  assert.match(solar, /verticalPeakOffset:layer\.verticalPeakOffset\?\?0/);
   assert.match(solar, /latitudeContrast:layer\.latitudeContrast\?\?0/);
   assert.match(solar, /longitudeContrast:layer\.longitudeContrast\?\?0/);
   assert.match(solar, /cloudDetail:this\.graphics\.cloudDetail/);

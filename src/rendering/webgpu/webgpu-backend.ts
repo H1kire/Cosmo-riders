@@ -69,7 +69,7 @@ export interface WebGPUBodyDraw {
   ringShadow?: { innerRadiusAU: number; outerRadiusAU: number; opacity: number; };
   surfaceProfile?: SurfaceProfile;
   atmosphere?: { color: readonly [number, number, number]; intensity: number; thicknessRatio: number; mie: number; anisotropy: number; rayleighScaleHeightRatio: number; mieScaleHeightRatio: number; aerosols?: readonly { baseAltitudeRatio: number; topAltitudeRatio: number; scaleHeightRatio: number; extinctionTimesRadius: number; singleScatteringAlbedo: number; anisotropy: number; tint: readonly [number, number, number]; latitudeContrast?: number; longitudeContrast?: number; longitudePhase?: number; }[]; };
-  clouds?: readonly { altitudeRatio: number; thicknessRatio: number; coverage: number; opacity: number; scale: number; wind: readonly [number, number]; erosion: number; banding: number; detail: number; tint: readonly [number, number, number]; singleScatteringAlbedo: number; anisotropy: number; verticalProfileExponent: number; latitudeContrast?: number; longitudeContrast?: number; longitudePhase?: number; }[];
+  clouds?: readonly { altitudeRatio: number; thicknessRatio: number; coverage: number; opacity: number; scale: number; wind: readonly [number, number]; erosion: number; banding: number; detail: number; tint: readonly [number, number, number]; singleScatteringAlbedo: number; anisotropy: number; verticalProfileExponent: number; verticalPeakOffset?: number; latitudeContrast?: number; longitudeContrast?: number; longitudePhase?: number; }[];
 }
 
 export interface WebGPUOrbitDraw { id: string; model: ArrayLike<number>; points: Float32Array; color: readonly [number, number, number]; opacity: number; }
@@ -577,6 +577,7 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
   let cloudAlbedo = clamp(cloudOptics.x, 0.0, 1.0);
   let cloudAnisotropy = clamp(cloudOptics.y, -0.95, 0.95);
   let verticalExponent = clamp(cloudOptics.z, 0.25, 4.0);
+  let verticalPeak = clamp(0.5 + cloudOptics.w * 0.45, 0.08, 0.92);
   let forwardPhase = miePhase(cosine, cloudAnisotropy);
   var opticalDepth = 0.0;
   var cloudRadiance = vec3<f32>(0.0);
@@ -588,7 +589,12 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding, cloudDistribution);
     let radialAltitude = length(samplePosition - center);
     let verticalCoordinate = clamp((radialAltitude - innerRadius) / max(thickness, 0.000001), 0.0, 1.0);
-    let verticalEnvelope = pow(max(sin(verticalCoordinate * 3.14159265), 0.0), verticalExponent);
+    let shapedVerticalCoordinate = select(
+      0.5 * verticalCoordinate / verticalPeak,
+      0.5 + 0.5 * (verticalCoordinate - verticalPeak) / max(1.0 - verticalPeak, 0.0001),
+      verticalCoordinate >= verticalPeak
+    );
+    let verticalEnvelope = pow(max(sin(shapedVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
     density *= verticalEnvelope;
     let gasType = body.lightAndEmission.x;
     let stormActivity = gasStormField(radialDirection, gasType, body.lightAndEmission.z);
@@ -1479,7 +1485,7 @@ export class WebGPUBackend {
           [cloud.wind[0], cloud.wind[1], cloud.altitudeRatio, cloud.thicknessRatio],
           [solarIrradiance, 1, frame.sunRadius ?? 0, Math.max(1, Math.min(6, Math.min(frame.cloudDetail ?? 3, cloud.detail)))],
           cloud.erosion, cloud.banding,
-          [cloud.singleScatteringAlbedo, cloud.anisotropy, cloud.verticalProfileExponent, 0],
+          [cloud.singleScatteringAlbedo, cloud.anisotropy, cloud.verticalProfileExponent, cloud.verticalPeakOffset ?? 0],
           [cloud.latitudeContrast ?? 0, cloud.longitudeContrast ?? 0, cloud.longitudePhase ?? 0, 0]);
       }
     }

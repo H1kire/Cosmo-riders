@@ -1,4 +1,5 @@
 import { barycentricDirection, resolveGeoTile, type GeoTile, type GeoTileId, type Vec3 } from './icosphere.ts';
+import { createSurfaceGeometryModel, surfaceHeightToMeters } from './surface-geometry.ts';
 
 export type SurfaceKind='rocky'|'oceanic'|'desert'|'icy'|'volcanic'|'gas-giant'|'ice-giant'|'unknown';
 export interface SurfaceProfile {
@@ -1022,23 +1023,38 @@ function atmosphereSample(d:Vec3,p:SurfaceProfile):{color:[number,number,number]
  const cloudTop=(bands-.5)*.01+(storm-.35)*.02+(flow-.5)*.004,stormRoughness=clamp(rough+storm*.18-cloud*.12),material=storm>.42?12:bands>.5?11:10;
  return{color:enrichPalette(color,d,p,material),height:cloudTop,rough:stormRoughness,material};
 }
-function heightLimitM(p:SurfaceProfile):{negative:number;positive:number}{
- const known:Record<string,readonly [number,number]>={
-  earth:[11000,9000],mars:[22000,22000],moon:[11000,11000],mercury:[10000,10000],venus:[12000,12000],
-  io:[17000,17000],europa:[3000,3000],ganymede:[10000,10000],callisto:[10000,10000],titan:[5000,5000],
-  triton:[2000,2000],phobos:[5000,5000],deimos:[3000,3000],pan:[1800,1800]
- };
- const limits=known[p.bodyId.toLowerCase()];
- if(limits)return{negative:limits[0],positive:limits[1]};
- const generic=Math.max(10,Math.min(50000,p.meanRadiusM*.003));
- return{negative:generic,positive:generic};
+function atmosphericAltitudeLimitM(p:SurfaceProfile):number{
+ return Math.max(10,Math.min(50000,p.meanRadiusM*.003));
 }
 
-
-/** Conservative physical displacement envelope shared by generation and fallback coverage. */
+/** Conservative solid-surface relief envelope shared by global sampling and tile generation. */
 export function surfaceHeightEnvelope(profile:SurfaceProfile):{readonly minHeightM:number;readonly maxHeightM:number}{
- const limits=heightLimitM(profile);
- return Object.freeze({minHeightM:-limits.negative,maxHeightM:limits.positive});
+ const model=createSurfaceGeometryModel(profile);
+ return Object.freeze({minHeightM:-model.negativeReliefLimitM,maxHeightM:model.positiveReliefLimitM});
+}
+
+export interface GlobalSurfaceSample {
+ readonly albedo:readonly [number,number,number];
+ readonly heightM:number;
+ readonly roughness:number;
+ readonly materialId:number;
+}
+
+function sampleGlobalSurfaceWithContext(direction:Vec3,profile:SurfaceProfile,plateSet:readonly Plate[],geometry:ReturnType<typeof createSurfaceGeometryModel>):GlobalSurfaceSample{
+ const d=normalize3(direction);
+ const sample=geometry.hasSolidSurface?geologicalSample(d,profile,plateSet):atmosphereSample(d,profile);
+ const heightM=geometry.hasSolidSurface
+  ?surfaceHeightToMeters(sample.height,geometry)
+  :clamp(sample.height*atmosphericAltitudeLimitM(profile),-atmosphericAltitudeLimitM(profile),atmosphericAltitudeLimitM(profile));
+ return{albedo:sample.color,heightM,roughness:clamp(sample.rough),materialId:sample.material};
+}
+
+/** Canonical body-space height/material sampler shared with the geodesic tile generator. */
+export function sampleGlobalSurfaceDirection(direction:Vec3,profile:SurfaceProfile):GlobalSurfaceSample{
+ if(!direction.every(Number.isFinite)||Math.hypot(...direction)<1e-12)throw new RangeError('Global surface direction must be finite and non-zero.');
+ const geometry=createSurfaceGeometryModel(profile);
+ const plateSet=geometry.hasSolidSurface?plates(profile.seed,profile):[];
+ return sampleGlobalSurfaceWithContext(direction,profile,plateSet,geometry);
 }
 
 export function surfaceTileKey(request:SurfaceTileRequest):string{
@@ -1067,12 +1083,10 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
  if(!Number.isInteger(gutter)||gutter<0||gutter>16)throw new RangeError('Surface tile gutter must be in [0, 16].');
  const width=resolution+2*gutter,count=width*width;
  const albedo=new Uint8Array(count*4),normal=new Uint8Array(count*3),height=new Float32Array(count),roughness=new Uint8Array(count),materialId=new Uint8Array(count);
- const resolved=resolveGeoTile(tile),plateSet=profile.kind==='gas-giant'||profile.kind==='ice-giant'?[]:plates(request.seed,profile);
- const sampleDirection=(direction:Vec3)=>profile.kind==='gas-giant'||profile.kind==='ice-giant'?atmosphereSample(direction,profile):geologicalSample(direction,profile,plateSet);
- // Кожен texel семплюється лише один раз; нормалі будуються з готового поля displacement.
- // Це усуває чотири повторні повні геологічні обчислення на кожен texel.
- const limits=heightLimitM(profile);
- const heightFraction=(value:number)=>clamp(value*(value<0?limits.negative:limits.positive)/profile.meanRadiusM,-limits.negative/profile.meanRadiusM,limits.positive/profile.meanRadiusM);
+ const resolved=resolveGeoTile(tile),geometry=createSurfaceGeometryModel(profile);
+ const plateSet=geometry.hasSolidSurface?plates(request.seed,profile):[];
+ // Each texel resolves through the same canonical global sampler used by direct queries.
+ // Normals are then derived from the completed physical height field without resampling geology.
  const directions=new Float64Array(count*3);
  const displacedPositions=new Float64Array(count*3);
  let index=0;
@@ -1080,17 +1094,17 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
   for(let col=-gutter;col<resolution+gutter;col++){
    // Gutter продовжує глобальне сферичне поле за межі сторінки.
    const direction=surfacePageSampleDirection(resolved,col,row,resolution);
-   const sample=sampleDirection(direction);
-   const physicalHeight=heightFraction(sample.height)*profile.meanRadiusM;
+   const sample=sampleGlobalSurfaceWithContext(direction,profile,plateSet,geometry);
+   const physicalHeight=sample.heightM;
    directions.set(direction,index*3);
    const radiusScale=1+physicalHeight/profile.meanRadiusM;
    displacedPositions[index*3]=direction[0]*radiusScale;
    displacedPositions[index*3+1]=direction[1]*radiusScale;
    displacedPositions[index*3+2]=direction[2]*radiusScale;
-   albedo.set([Math.round(clamp(sample.color[0])*255),Math.round(clamp(sample.color[1])*255),Math.round(clamp(sample.color[2])*255),255],index*4);
+   albedo.set([Math.round(clamp(sample.albedo[0])*255),Math.round(clamp(sample.albedo[1])*255),Math.round(clamp(sample.albedo[2])*255),255],index*4);
    height[index]=physicalHeight;
-   roughness[index]=Math.round(clamp(sample.rough)*255);
-   materialId[index]=sample.material;
+   roughness[index]=Math.round(clamp(sample.roughness)*255);
+   materialId[index]=sample.materialId;
    index++;
   }
  }

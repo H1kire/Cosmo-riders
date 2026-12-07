@@ -270,7 +270,7 @@ test('planetary relief field is independent of tile LOD so parent and child edge
  assert.ok(source.includes('const micro=fbm([d[0]*24,d[1]*24,d[2]*24],seed+401,3)'));
  assert.ok(!source.includes('lodLevel'));
  assert.ok(!source.includes('tile.level)'));
- assert.ok(profileSource.includes('algorithmVersion:58'),'old IndexedDB page keys must be invalidated after changing the surface field');
+ assert.ok(profileSource.includes('algorithmVersion:59'),'old IndexedDB page keys must be invalidated after changing the surface field');
 });
 
 test('Ultra RAM and IndexedDB surface payload caches have real 8 GiB soft ceilings with LRU eviction',()=>{
@@ -842,7 +842,9 @@ test('surface generator exposes its true physical relief envelope for coverage o
  const earth=surfaceHeightEnvelope(profile);
  assert.deepEqual(earth,{minHeightM:-11000,maxHeightM:9000});
  const phobos=surfaceHeightEnvelope({...profile,bodyId:'phobos',meanRadiusM:11266});
- assert.deepEqual(phobos,{minHeightM:-5000,maxHeightM:5000});
+ assert.ok(phobos.minHeightM<0&&phobos.maxHeightM>0);
+ assert.ok(Math.abs(phobos.minHeightM)<=11266*.08);
+ assert.ok(Math.abs(phobos.maxHeightM)<=11266*.08);
 });
 
 

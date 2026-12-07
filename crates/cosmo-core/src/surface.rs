@@ -1061,13 +1061,29 @@ fn terrain_variation(d:Vec3,p:&SurfaceProfile,seed:u32,base_height:f64)->(f64,f6
 }
 
 fn height_limits(p:&SurfaceProfile)->(f64,f64){
- match p.body_id.to_lowercase().as_str(){
-  "earth"=>(11000.0,9000.0),"mars"=>(22000.0,22000.0),"moon"=>(11000.0,11000.0),
-  "mercury"=>(10000.0,10000.0),"venus"=>(12000.0,12000.0),"io"=>(17000.0,17000.0),
-  "europa"=>(3000.0,3000.0),"ganymede"=>(10000.0,10000.0),"callisto"=>(10000.0,10000.0),
-  "titan"=>(5000.0,5000.0),"triton"=>(2000.0,2000.0),"phobos"=>(5000.0,5000.0),"deimos"=>(3000.0,3000.0),"pan"=>(1800.0,1800.0),
-  _=>{let generic=(p.mean_radius_m*0.003).max(10.0).min(50000.0);(generic,generic)}
+ // Gas/ice-giant values are temporary atmospheric altitude accents, not solid terrain relief.
+ if p.kind=="gas-giant"||p.kind=="ice-giant"{
+  let atmospheric=(p.mean_radius_m*0.003).max(10.0).min(50000.0);
+  return(atmospheric,atmospheric);
  }
+ let known=match p.body_id.to_lowercase().as_str(){
+  "earth"=>Some((11000.0,9000.0)),"mars"=>Some((22000.0,22000.0)),"moon"=>Some((11000.0,11000.0)),
+  "mercury"=>Some((10000.0,10000.0)),"venus"=>Some((12000.0,12000.0)),"io"=>Some((17000.0,17000.0)),
+  "europa"=>Some((3000.0,3000.0)),"ganymede"=>Some((10000.0,10000.0)),"callisto"=>Some((10000.0,10000.0)),
+  "titan"=>Some((5000.0,5000.0)),"triton"=>Some((2000.0,2000.0)),"phobos"=>Some((5000.0,5000.0)),
+  "deimos"=>Some((3000.0,3000.0)),"pan"=>Some((1800.0,1800.0)),_=>None
+ };
+ let kind_scale=match p.kind.as_str(){
+  "rocky"|"oceanic"=>(1.0,1.0),"desert"=>(0.82,0.62),"icy"=>(0.58,0.78),
+  "volcanic"=>(1.28,0.82),_=>(0.85,0.85)
+ };
+ let gravity_scale=(9.81/p.gravity_m_s2).sqrt().max(0.35).min(4.0);
+ let radius_scale=(p.mean_radius_m/6_371_000.0).sqrt().max(0.2).min(3.0);
+ let body_scale=gravity_scale*radius_scale;
+ let positive_base=known.map(|v|v.1).unwrap_or(9000.0*kind_scale.0*body_scale);
+ let negative_base=known.map(|v|v.0).unwrap_or(11000.0*kind_scale.1*body_scale);
+ let cap=p.mean_radius_m*0.08;
+ (negative_base.min(cap),positive_base.min(cap))
 }
 fn atmosphere(d:Vec3,p:&SurfaceProfile)->Sample{
  let latitude=d.y;let seed=p.seed as u32;

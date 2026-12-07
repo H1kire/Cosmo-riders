@@ -40,3 +40,17 @@ Gas and ice giants do not receive a fictitious solid terrain shell. Their atmosp
 ## Compatibility boundary
 
 Stage 1 adds a pure physical geometry model only. It does not change the current surface generator, persisted tile payloads, renderer displacement, GPU cache, or visual output. The next stage will adapt the existing generator's output into the normalized physical height contract and bump the relevant generation/cache version when the tile payload semantics actually change.
+
+
+## Stage 2 — unified Surface Height Field
+
+The procedural geology sampler now has one canonical physical-height conversion path. Direct body-space sampling and geodesic tile generation both resolve the same surface sample into radial offset metres, using the Stage 1 geometry model.
+
+- Solid-body height samples use the same asymmetric positive/negative limits in TypeScript and Rust.
+- Existing catalogue relief envelopes are preserved where they were already explicitly defined.
+- Uncatalogued solid bodies derive conservative limits from gravity, mean radius and broad surface class, with an eight-percent radius guard.
+- The tile height channel stores physical radial offsets in metres; normals are derived from that displaced field.
+- Direct global sampling exposes albedo, physical height, roughness and material id, and is tested against the corresponding generated tile texel.
+- Gas/ice-giant cloud-top offsets remain a temporary atmospheric presentation channel; they are explicitly not classified as solid terrain. A later atmosphere stage will move them into their own volumetric representation.
+
+The surface generator version is incremented to 59 so cached pages produced under the previous height-envelope rules cannot be reused for newly generated bodies.

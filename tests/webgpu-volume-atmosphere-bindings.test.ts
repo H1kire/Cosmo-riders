@@ -38,8 +38,9 @@ test('volume atmosphere bind group maps channel fields to leased 3D views and ow
   assert.equal(bindings.bindGroup.entries.length, 5);
   assert.deepEqual(bindings.bindGroup.entries.slice(0, 4).map(entry => entry.resource.fieldId), ['air', 'temperature', 'mix', 'cloud']);
   assert.equal(writes.length, 1);
-  assert.equal(writes[0][2][0], 0);
-  assert.equal(writes[0][2][12], 1);
+  assert.equal(new Float32Array(writes[0][2])[0], 0);
+  assert.equal(new Uint32Array(writes[0][2])[8], 4);
+  assert.equal(new Uint32Array(writes[0][2])[20], 4);
   bindings.dispose();
   bindings.dispose();
   assert.equal(bindings.transformBuffer.destroyed, true);

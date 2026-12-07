@@ -79,7 +79,9 @@ export function createVolumeAtmosphereBindGroup(
     if (!channel) throw new TypeError('Unknown volume atmosphere channel: ' + id);
     return lease.views.find(item => item.fieldId === channel.fieldId) ?? null;
   });
-  const transforms = new Float32Array(48);
+  const transformBufferData = new ArrayBuffer(192);
+  const transforms = new Float32Array(transformBufferData);
+  const dimensions = new Uint32Array(transformBufferData);
   const entries: any[] = [];
   selected.forEach((item, index) => {
     const view = item?.view ?? zeroTextureView;
@@ -87,11 +89,11 @@ export function createVolumeAtmosphereBindGroup(
     if (item) {
       transforms.set([...item.originM, 0], index * 12);
       transforms.set([...item.spacingM, 0], index * 12 + 4);
-      transforms.set([...item.dimensions, 0], index * 12 + 8);
+      dimensions.set([...item.dimensions, 0], index * 12 + 8);
     }
   });
-  const transformBuffer = device.createBuffer({ size: transforms.byteLength, usage: 0x0040 | 0x0008 });
-  device.queue.writeBuffer(transformBuffer, 0, transforms);
+  const transformBuffer = device.createBuffer({ size: transformBufferData.byteLength, usage: 0x0040 | 0x0008 });
+  device.queue.writeBuffer(transformBuffer, 0, transformBufferData);
   entries.push({ binding: 4, resource: { buffer: transformBuffer, offset: 0, size: transforms.byteLength } });
   try {
     const bindGroup = device.createBindGroup({ layout, entries });

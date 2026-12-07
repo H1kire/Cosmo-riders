@@ -530,6 +530,33 @@ function geologicalSample(d:Vec3,p:SurfaceProfile,plateSet:Plate[]):{color:[numb
    if(duneDeposit>.16&&material!==3&&material!==4&&material!==5&&material!==11&&material!==12&&material!==13&&material!==17&&material!==18&&material!==19)material=6;
   }
  }
+ // Mass wasting: slope-failure scarps, downslope slide tracks and rockfall aprons.
+ // This bounded geomorphic proxy reuses terrain, tectonic, climate and gravity fields.
+ if((p.kind==='rocky'||p.kind==='oceanic'||p.kind==='desert')&&p.bodyId!=='moon'){
+  const gravityFactor=clamp(Math.sqrt(Math.max(.15,p.gravityMS2)/9.81),.45,1.7);
+  const slopeDriver=clamp(varied.mask*.52+tectonic*.28+p.erosion*.20);
+  const waterWeakening=clamp(p.waterFraction*.55+p.iceFraction*.18);
+  const massWastingActivity=clamp(slopeDriver*(.25+.75*p.erosion)*gravityFactor
+   *(.72+waterWeakening*.55)*(.55+.45*p.silicateFraction));
+  const failurePhase=regional*6+macro*1.1,failureFraction=failurePhase-Math.floor(failurePhase);
+  const headScarp=smooth(.08,.18,failureFraction)*(1-smooth(.24,.34,failureFraction));
+  const slideTrack=smooth(.30,.40,failureFraction)*(1-smooth(.62,.72,failureFraction));
+  const toeLobe=smooth(.74,.83,failureFraction)*(1-smooth(.92,.98,failureFraction));
+  const slopeExposure=smooth(.34,.68,slopeDriver+tectonic*.12);
+  const failure=massWastingActivity*slopeExposure;
+  const scarpCut=failure*headScarp,debrisTransport=failure*slideTrack*(.35+.65*waterWeakening);
+  const rockfallApron=failure*toeLobe*(.35+.65*clamp(p.erosion+p.iceFraction*.25));
+  if(failure>.018){
+   height-=scarpCut*.00165+debrisTransport*.00042;
+   height+=rockfallApron*.00175;
+   const scarpBlend=clamp(scarpCut*.16,0,.12),debrisBlend=clamp((debrisTransport+rockfallApron)*.15,0,.14);
+   const scarpTone:Vec3=[.30+p.ironFraction*.06,.29+p.silicateFraction*.05,.27+p.volatileFraction*.035];
+   const debrisTone:Vec3=[.39+p.ironFraction*.045,.35+p.silicateFraction*.045,.31+p.volatileFraction*.03];
+   color=[0,1,2].map(i=>color[i]*(1-scarpBlend)+scarpTone[i]*scarpBlend) as [number,number,number];
+   color=[0,1,2].map(i=>color[i]*(1-debrisBlend)+debrisTone[i]*debrisBlend) as [number,number,number];
+   rough=clamp(rough+scarpCut*.07+debrisTransport*.045+rockfallApron*.085);
+  }
+ }
  const sulfurDepositFrequency=ioLikeVolcanism?7:17;
  if(p.sulfurFraction>.12&&materialProvince*.72+fbm([d[0]*sulfurDepositFrequency,d[1]*sulfurDepositFrequency,d[2]*sulfurDepositFrequency],seed+1901,3)*.28>.62)material=11;
  else if(p.volatileFraction>.12&&p.temperatureK>=88&&p.temperatureK<=100&&materialProvince*.72+fbm([d[0]*9,d[1]*9,d[2]*9],seed+1913,3)*.28>.58)material=12;

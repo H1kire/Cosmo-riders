@@ -444,6 +444,36 @@ fn geology(d:Vec3,p:&SurfaceProfile,plate_set:&[Plate])->Sample{
     if dune_deposit>0.16&&material!=3&&material!=4&&material!=5&&material!=11&&material!=12&&material!=13&&material!=17&&material!=18&&material!=19 { material=6; }
    }
   }
+  // Mass wasting: slope failure scarps, downslope slide tracks and rockfall aprons.
+  // A bounded geomorphic proxy reuses terrain, tectonic, climate and gravity fields.
+  if (p.kind=="rocky"||p.kind=="oceanic"||p.kind=="desert") && p.body_id!="moon" {
+   let gravity_factor=clamp((p.gravity_m_s2.max(0.15)/9.81).sqrt(),0.45,1.7);
+   let slope_driver=clamp(terrain_mask*0.52+tectonic*0.28+p.erosion*0.20,0.0,1.0);
+   let water_weakening=clamp(p.water_fraction*0.55+p.ice_fraction*0.18,0.0,1.0);
+   let mass_wasting_activity=clamp(slope_driver*(0.25+0.75*p.erosion)*gravity_factor
+    *(0.72+water_weakening*0.55)*(0.55+0.45*p.silicate_fraction),0.0,1.0);
+   let failure_phase=regional*6.0+macro_n*1.1;
+   let failure_fraction=failure_phase-failure_phase.floor();
+   let head_scarp=smooth(0.08,0.18,failure_fraction)*(1.0-smooth(0.24,0.34,failure_fraction));
+   let slide_track=smooth(0.30,0.40,failure_fraction)*(1.0-smooth(0.62,0.72,failure_fraction));
+   let toe_lobe=smooth(0.74,0.83,failure_fraction)*(1.0-smooth(0.92,0.98,failure_fraction));
+   let slope_exposure=smooth(0.34,0.68,slope_driver+tectonic*0.12);
+   let failure=mass_wasting_activity*slope_exposure;
+   let scarp_cut=failure*head_scarp;
+   let debris_transport=failure*slide_track*(0.35+0.65*water_weakening);
+   let rockfall_apron=failure*toe_lobe*(0.35+0.65*clamp(p.erosion+p.ice_fraction*0.25,0.0,1.0));
+   if failure>0.018 {
+    height-=scarp_cut*0.00165+debris_transport*0.00042;
+    height+=rockfall_apron*0.00175;
+    let scarp_blend=clamp(scarp_cut*0.16,0.0,0.12);
+    let debris_blend=clamp((debris_transport+rockfall_apron)*0.15,0.0,0.14);
+    let scarp_tone=[0.30+p.iron_fraction*0.06,0.29+p.silicate_fraction*0.05,0.27+p.volatile_fraction*0.035];
+    let debris_tone=[0.39+p.iron_fraction*0.045,0.35+p.silicate_fraction*0.045,0.31+p.volatile_fraction*0.03];
+    color=[0,1,2].map(|i|color[i]*(1.0-scarp_blend)+scarp_tone[i]*scarp_blend);
+    color=[0,1,2].map(|i|color[i]*(1.0-debris_blend)+debris_tone[i]*debris_blend);
+    rough=clamp(rough+scarp_cut*0.07+debris_transport*0.045+rockfall_apron*0.085,0.0,1.0);
+   }
+  }
   let sulfur_deposit_frequency=if io_like_volcanism{7.0}else{17.0};
   if p.sulfur_fraction>0.12 && material_province*0.72+fbm(d.scale(sulfur_deposit_frequency),seed.wrapping_add(1901),3)*0.28>0.62 { material=11; }
   else if p.volatile_fraction>0.12 && p.temperature_k>=88.0 && p.temperature_k<=100.0 && material_province*0.72+fbm(d.scale(9.0),seed.wrapping_add(1913),3)*0.28>0.58 { material=12; }

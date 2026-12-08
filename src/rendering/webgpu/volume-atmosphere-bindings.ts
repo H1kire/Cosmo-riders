@@ -2,13 +2,15 @@ import type { VolumeMaterialCatalog } from '../../planetary-simulation/volume-ma
 import type { GpuAtmosphereColumnLease } from '../atmosphere/volume-atmosphere-bridge.ts';
 
 export const VOLUME_ATMOSPHERE_WGSL = `
+const MAX_VOLUME_BRICKS_PER_CHANNEL: u32 = 8u;
 struct VolumeBrickTransform {
   originM: vec4<f32>,
   spacingM: vec4<f32>,
+  // dimensions.w stores the brick's X offset inside the channel atlas.
   dimensions: vec4<u32>,
 };
 struct VolumeAtmosphereParams {
-  transforms: array<VolumeBrickTransform, 4>,
+  transforms: array<VolumeBrickTransform, 32>,
 };
 @group(1) @binding(0) var volumeDensity: texture_3d<f32>;
 @group(1) @binding(1) var volumeTemperature: texture_3d<f32>;
@@ -27,25 +29,61 @@ fn volumeBrickContains(coordinate: vec3<i32>, transform: VolumeBrickTransform) -
 fn volumeBrickAvailable(transform: VolumeBrickTransform) -> bool {
   return any(transform.dimensions.xyz > vec3<u32>(0u));
 }
+fn sampleVolumeDensity(positionM: vec3<f32>) -> f32 {
+  for (var i = 0u; i < MAX_VOLUME_BRICKS_PER_CHANNEL; i++) {
+    let transform = volumeAtmosphere.transforms[i];
+    if (volumeBrickAvailable(transform)) {
+      let coordinate = volumeBrickCoordinate(positionM, transform);
+      if (volumeBrickContains(coordinate, transform)) {
+        return textureLoad(volumeDensity, coordinate + vec3<i32>(i32(transform.dimensions.w), 0, 0), 0).r;
+      }
+    }
+  }
+  return 0.0;
+}
+fn sampleVolumeTemperature(positionM: vec3<f32>) -> f32 {
+  for (var i = 0u; i < MAX_VOLUME_BRICKS_PER_CHANNEL; i++) {
+    let transform = volumeAtmosphere.transforms[8u + i];
+    if (volumeBrickAvailable(transform)) {
+      let coordinate = volumeBrickCoordinate(positionM, transform);
+      if (volumeBrickContains(coordinate, transform)) {
+        return textureLoad(volumeTemperature, coordinate + vec3<i32>(i32(transform.dimensions.w), 0, 0), 0).r;
+      }
+    }
+  }
+  return 0.0;
+}
+fn sampleVolumeComposition(positionM: vec3<f32>) -> f32 {
+  for (var i = 0u; i < MAX_VOLUME_BRICKS_PER_CHANNEL; i++) {
+    let transform = volumeAtmosphere.transforms[16u + i];
+    if (volumeBrickAvailable(transform)) {
+      let coordinate = volumeBrickCoordinate(positionM, transform);
+      if (volumeBrickContains(coordinate, transform)) {
+        return textureLoad(volumeComposition, coordinate + vec3<i32>(i32(transform.dimensions.w), 0, 0), 0).r;
+      }
+    }
+  }
+  return 0.0;
+}
+fn sampleVolumeCloudDensity(positionM: vec3<f32>) -> f32 {
+  for (var i = 0u; i < MAX_VOLUME_BRICKS_PER_CHANNEL; i++) {
+    let transform = volumeAtmosphere.transforms[24u + i];
+    if (volumeBrickAvailable(transform)) {
+      let coordinate = volumeBrickCoordinate(positionM, transform);
+      if (volumeBrickContains(coordinate, transform)) {
+        return textureLoad(volumeCloudDensity, coordinate + vec3<i32>(i32(transform.dimensions.w), 0, 0), 0).r;
+      }
+    }
+  }
+  return 0.0;
+}
 fn sampleVolumeAtmosphere(positionM: vec3<f32>) -> vec4<f32> {
-  let densityCoordinate = volumeBrickCoordinate(positionM, volumeAtmosphere.transforms[0]);
-  let temperatureCoordinate = volumeBrickCoordinate(positionM, volumeAtmosphere.transforms[1]);
-  let compositionCoordinate = volumeBrickCoordinate(positionM, volumeAtmosphere.transforms[2]);
-  let cloudCoordinate = volumeBrickCoordinate(positionM, volumeAtmosphere.transforms[3]);
-  var result = vec4<f32>(0.0);
-  if (volumeBrickContains(densityCoordinate, volumeAtmosphere.transforms[0])) {
-    result.x = textureLoad(volumeDensity, densityCoordinate, 0).r;
-  }
-  if (volumeBrickContains(temperatureCoordinate, volumeAtmosphere.transforms[1])) {
-    result.y = textureLoad(volumeTemperature, temperatureCoordinate, 0).r;
-  }
-  if (volumeBrickContains(compositionCoordinate, volumeAtmosphere.transforms[2])) {
-    result.z = textureLoad(volumeComposition, compositionCoordinate, 0).r;
-  }
-  if (volumeBrickContains(cloudCoordinate, volumeAtmosphere.transforms[3])) {
-    result.w = textureLoad(volumeCloudDensity, cloudCoordinate, 0).r;
-  }
-  return result;
+  return vec4<f32>(
+    sampleVolumeDensity(positionM),
+    sampleVolumeTemperature(positionM),
+    sampleVolumeComposition(positionM),
+    sampleVolumeCloudDensity(positionM)
+  );
 }
 `;
 
@@ -85,6 +123,17 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
   return shader.replace(atmosphereAnchor, atmosphereReplacement).replace(cloudAnchor, cloudReplacement).replace(atmosphereSamplesAnchor, atmosphereSamplesReplacement).replace(cloudSamplesAnchor, cloudSamplesReplacement) + '\n' + VOLUME_ATMOSPHERE_WGSL;
 }
 
+export interface VolumeAtmosphereAtlasBinding {
+  readonly fieldId: string;
+  readonly view: any;
+  readonly entries: readonly {
+    readonly atlasOffsetX: number;
+    readonly originM: readonly [number, number, number];
+    readonly spacingM: readonly [number, number, number];
+    readonly dimensions: readonly [number, number, number];
+  }[];
+}
+
 export interface VolumeAtmosphereGpuBindings {
   readonly bindGroupLayout: any;
   readonly bindGroup: any;
@@ -98,7 +147,7 @@ export function createVolumeAtmosphereBindGroupLayout(device: any): any {
     { binding: 1, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d', multisampled: false } },
     { binding: 2, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d', multisampled: false } },
     { binding: 3, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d', multisampled: false } },
-    { binding: 4, visibility: 2, buffer: { type: 'uniform', minBindingSize: 192 } }
+    { binding: 4, visibility: 2, buffer: { type: 'uniform', minBindingSize: 1536 } }
   ] });
 }
 
@@ -112,35 +161,48 @@ export function createVolumeAtmosphereBindGroup(
   zeroTextureView: any
 ): VolumeAtmosphereGpuBindings {
   const ids = [channelIds.density, channelIds.temperature, channelIds.composition, channelIds.cloudDensity];
-  const selected = ids.map(id => {
-    if (!id) return null;
-    const channel = catalog.channels.find(item => item.id === id);
-    if (!channel) throw new TypeError('Unknown volume atmosphere channel: ' + id);
-    const fieldViews = lease.views.filter(item => item.fieldId === channel.fieldId);
-    if (fieldViews.length > 1) {
-      throw new RangeError(
-        'WebGPU atmosphere currently supports one resident brick per channel per draw; ' +
-        'field "' + channel.fieldId + '" supplied ' + fieldViews.length + ' bricks.'
-      );
-    }
-    return fieldViews[0] ?? null;
-  });
-  const transformBufferData = new ArrayBuffer(192);
+  const extendedLease = lease as GpuAtmosphereColumnLease & { readonly atlases?: readonly VolumeAtmosphereAtlasBinding[] };
+  const transformBufferData = new ArrayBuffer(1536);
   const transforms = new Float32Array(transformBufferData);
   const dimensions = new Uint32Array(transformBufferData);
   const entries: any[] = [];
-  selected.forEach((item, index) => {
-    const view = item?.view ?? zeroTextureView;
-    entries.push({ binding: index, resource: view });
+
+  ids.forEach((id, channelIndex) => {
+    const channel = id ? catalog.channels.find(item => item.id === id) : null;
+    if (id && !channel) throw new TypeError('Unknown volume atmosphere channel: ' + id);
+    const fieldId = channel?.fieldId;
+    const atlas = fieldId ? extendedLease.atlases?.find(item => item.fieldId === fieldId) : null;
+    const fieldViews = fieldId ? lease.views.filter(item => item.fieldId === fieldId) : [];
+    if (atlas && fieldViews.length) {
+      throw new TypeError('Atmosphere field "' + fieldId + '" cannot bind both individual bricks and an atlas.');
+    }
+    if (atlas) {
+      if (atlas.entries.length > 8) throw new RangeError('Atmosphere atlas exceeds eight resident bricks per channel.');
+      entries.push({ binding: channelIndex, resource: atlas.view });
+      atlas.entries.forEach((item, brickIndex) => {
+        const offset = (channelIndex * 8 + brickIndex) * 12;
+        transforms.set([...item.originM, channel?.maximum ?? 0], offset);
+        transforms.set([...item.spacingM, lease.lod.sampleStride], offset + 4);
+        dimensions.set([...item.dimensions, item.atlasOffsetX], offset + 8);
+      });
+      return;
+    }
+    if (fieldViews.length > 1) {
+      throw new RangeError('Atmosphere field "' + fieldId + '" has multiple bricks but no packed GPU atlas.');
+    }
+    const item = fieldViews[0] ?? null;
+    entries.push({ binding: channelIndex, resource: item?.view ?? zeroTextureView });
     if (item) {
-      transforms.set([...item.originM, catalog.channels.find(channel => channel.fieldId === item.fieldId)?.maximum ?? 0], index * 12);
-      transforms.set([...item.spacingM, lease.lod.sampleStride], index * 12 + 4);
-      dimensions.set([...item.dimensions, 0], index * 12 + 8);
+      const offset = channelIndex * 8 * 12;
+      transforms.set([...item.originM, channel?.maximum ?? 0], offset);
+      transforms.set([...item.spacingM, lease.lod.sampleStride], offset + 4);
+      dimensions.set([...item.dimensions, 0], offset + 8);
     }
   });
+
   const transformBuffer = device.createBuffer({ size: transformBufferData.byteLength, usage: 0x0040 | 0x0008 });
   device.queue.writeBuffer(transformBuffer, 0, transformBufferData);
-  entries.push({ binding: 4, resource: { buffer: transformBuffer, offset: 0, size: transforms.byteLength } });
+  entries.push({ binding: 4, resource: { buffer: transformBuffer, offset: 0, size: transformBufferData.byteLength } });
   try {
     const bindGroup = device.createBindGroup({ layout, entries });
     let disposed = false;
@@ -158,4 +220,3 @@ export function createVolumeAtmosphereBindGroup(
     transformBuffer.destroy?.();
     throw error;
   }
-}

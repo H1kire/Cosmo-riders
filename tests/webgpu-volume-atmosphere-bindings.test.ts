@@ -84,10 +84,10 @@ test('active atmosphere shader samples sparse density and cloud fields with proc
 
 test('active WebGPU shader keeps every volume-injection anchor in sync', async () => {
   const backend = await (await import('node:fs/promises')).readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  assert.ok(backend.includes('let densityR = atmosphereDensity(altitude, rayleighScale);'));
-  assert.ok(backend.includes('let densityM = atmosphereDensity(altitude, mieScale);'));
-  assert.ok(backend.includes('let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));'));
-  assert.ok(backend.includes('let sampleCount = u32(clamp(3.0 + detailLevel * 1.5, 4.0, 12.0));'));
+  assert.ok(backend.includes('const densityR = atmosphereDensity(altitude, rayleighScale);'));
+  assert.ok(backend.includes('const densityM = atmosphereDensity(altitude, mieScale);'));
+  assert.ok(backend.includes('const samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));'));
+  assert.ok(backend.includes('const sampleCount = u32(clamp(3.0 + detailLevel * 1.5, 4.0, 12.0));'));
   assert.ok(backend.includes('var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);'));
   assert.match(failureMessage(), /cloud/i);
 });

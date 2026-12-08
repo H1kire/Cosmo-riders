@@ -129,11 +129,11 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /effectParams: array<vec4<f32>, 12>/);
   assert.match(atmosphere, /body\.effectParams\[aerosolIndex \* 3u/);
   assert.doesNotMatch(atmosphere, /body\.aerosolLayers/);
-  assert.match(backend, /fn cloudVerticalEnvelope\\(verticalCoordinate: f32, peakOffset: f32, profileExponent: f32\\)/);
+  assert.ok(backend.includes('fn cloudVerticalEnvelope(verticalCoordinate: f32, peakOffset: f32, profileExponent: f32)'));
   assert.ok(backend.includes('let verticalPeak = clamp(0.5 + peakOffset * 0.45, 0.08, 0.92)'));
   assert.match(backend, /let shapedVerticalCoordinate = select\(/);
   assert.ok(backend.includes('return pow(max(sin(shapedVerticalCoordinate'));
-  assert.match(backend, /cloudVerticalEnvelope\\(verticalCoordinate, cloudOptics\\.w, verticalExponent\\)/);
+  assert.ok(backend.includes('cloudVerticalEnvelope(verticalCoordinate, cloudOptics.w, verticalExponent)'));
   assert.match(backend, /cloudRadiance \+= cloudTint \* cloudAlbedo/);
   assert.match(backend, /cloud\.thicknessRatio/);
   assert.match(backend, /cloud\.verticalPeakOffset \?\? 0/);

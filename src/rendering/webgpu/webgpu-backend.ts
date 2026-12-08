@@ -440,6 +440,16 @@ fn cloudVortexWarp(direction: vec3<f32>) -> vec3<f32> {
   return swirlA * 0.72 + swirlB * 0.58;
 }
 
+fn cloudVerticalEnvelope(verticalCoordinate: f32, peakOffset: f32, profileExponent: f32) -> f32 {
+  let verticalPeak = clamp(0.5 + peakOffset * 0.45, 0.08, 0.92);
+  let shapedVerticalCoordinate = select(
+    0.5 * verticalCoordinate / verticalPeak,
+    0.5 + 0.5 * (verticalCoordinate - verticalPeak) / max(1.0 - verticalPeak, 0.0001),
+    verticalCoordinate >= verticalPeak
+  );
+  return pow(max(sin(shapedVerticalCoordinate * 3.14159265), 0.0), profileExponent);
+}
+
 fn cloudField(direction: vec3<f32>, drift: vec3<f32>, verticalCoordinate: f32, scale: f32, coverage: f32, erosion: f32, banding: f32, distribution: vec4<f32>, transition: vec4<f32>) -> f32 {
   let shearOffset = (clamp(verticalCoordinate, 0.0, 1.0) - 0.5) * distribution.w;
   let p = direction * scale + drift + vec3<f32>(shearOffset, 0.0, -shearOffset * 0.62);
@@ -585,7 +595,6 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
   let cloudAlbedo = clamp(cloudOptics.x, 0.0, 1.0);
   let cloudAnisotropy = clamp(cloudOptics.y, -0.95, 0.95);
   let verticalExponent = clamp(cloudOptics.z, 0.25, 4.0);
-  let verticalPeak = clamp(0.5 + cloudOptics.w * 0.45, 0.08, 0.92);
   let forwardPhase = miePhase(cosine, cloudAnisotropy);
   var opticalDepth = 0.0;
   var cloudRadiance = vec3<f32>(0.0);
@@ -597,13 +606,7 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let radialAltitude = length(samplePosition - center);
     let verticalCoordinate = clamp((radialAltitude - innerRadius) / max(thickness, 0.000001), 0.0, 1.0);
     var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);
-    let shapedVerticalCoordinate = select(
-      0.5 * verticalCoordinate / verticalPeak,
-      0.5 + 0.5 * (verticalCoordinate - verticalPeak) / max(1.0 - verticalPeak, 0.0001),
-      verticalCoordinate >= verticalPeak
-    );
-    let verticalEnvelope = pow(max(sin(shapedVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
-    density *= verticalEnvelope;
+    density *= cloudVerticalEnvelope(verticalCoordinate, cloudOptics.w, verticalExponent);
     let gasType = body.lightAndEmission.x;
     let stormActivity = gasStormField(radialDirection, gasType, body.lightAndEmission.z);
     density = clamp(density * (1.0 + stormActivity * 0.48), 0.0, 1.0);
@@ -612,8 +615,6 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let sunSamplePosition = samplePosition + sunDirection * thickness * 1.4;
     let sunDensityPosition = normalize(sunSamplePosition - center);
     let sunVerticalCoordinate = clamp((length(sunSamplePosition - center) - innerRadius) / max(thickness, 0.000001), 0.0, 1.0);
-    let sunDensity = cloudField(sunDensityPosition, drift, sunVerticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);
-    let selfShadow = exp(-sunDensity * 1.65);
     let upperCloud = body.effectParams[2];
     let secondUpperCloud = body.effectParams[3];
     let thirdUpperCloud = body.effectParams[4];
@@ -624,6 +625,8 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let upperCloudTransition = body.effectParams[9];
     let secondUpperCloudTransition = body.effectParams[10];
     let thirdUpperCloudTransition = body.effectParams[11];
+    let sunDensity = cloudField(sunDensityPosition, drift, sunVerticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);
+    let selfShadow = exp(-sunDensity * 1.65);
     var interLayerShadow = 1.0;
     let sunwardCosine = max(dot(radialDirection, sunDirection), 0.25);
     if (upperCloud.w > 0.001) {
@@ -634,7 +637,7 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
       let upperRadialDirection = normalize(upperSamplePosition - center);
       let upperAltitude = length(upperSamplePosition - center);
       let upperVerticalCoordinate = clamp((upperAltitude - upperBaseRadius) / upperThickness, 0.0, 1.0);
-      let upperVerticalEnvelope = pow(max(sin(upperVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
+      let upperVerticalEnvelope = cloudVerticalEnvelope(upperVerticalCoordinate, upperCloudTransition.w, upperCloudTransition.z);
       let upperDensity = cloudField(upperRadialDirection, drift, upperVerticalCoordinate, scale, upperCloud.z, erosion, banding, upperCloudDistribution, upperCloudTransition) * upperVerticalEnvelope;
       let upperOpticalDepth = upperDensity * upperCloud.w * 1.85 / sunwardCosine;
       interLayerShadow *= exp(-upperOpticalDepth);
@@ -647,7 +650,7 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
       let secondRadialDirection = normalize(secondSamplePosition - center);
       let secondAltitude = length(secondSamplePosition - center);
       let secondVerticalCoordinate = clamp((secondAltitude - secondBaseRadius) / secondThickness, 0.0, 1.0);
-      let secondVerticalEnvelope = pow(max(sin(secondVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
+      let secondVerticalEnvelope = cloudVerticalEnvelope(secondVerticalCoordinate, secondUpperCloudTransition.w, secondUpperCloudTransition.z);
       let secondDensity = cloudField(secondRadialDirection, drift, secondVerticalCoordinate, scale, secondUpperCloud.z, erosion, banding, secondUpperCloudDistribution, secondUpperCloudTransition) * secondVerticalEnvelope;
       let secondOpticalDepth = secondDensity * secondUpperCloud.w * 1.85 / sunwardCosine;
       interLayerShadow *= exp(-secondOpticalDepth);
@@ -660,7 +663,7 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
       let thirdRadialDirection = normalize(thirdSamplePosition - center);
       let thirdAltitude = length(thirdSamplePosition - center);
       let thirdVerticalCoordinate = clamp((thirdAltitude - thirdBaseRadius) / thirdThickness, 0.0, 1.0);
-      let thirdVerticalEnvelope = pow(max(sin(thirdVerticalCoordinate * 3.14159265), 0.0), verticalExponent);
+      let thirdVerticalEnvelope = cloudVerticalEnvelope(thirdVerticalCoordinate, thirdUpperCloudTransition.w, thirdUpperCloudTransition.z);
       let thirdDensity = cloudField(thirdRadialDirection, drift, thirdVerticalCoordinate, scale, thirdUpperCloud.z, erosion, banding, thirdUpperCloudDistribution, thirdUpperCloudTransition) * thirdVerticalEnvelope;
       let thirdOpticalDepth = thirdDensity * thirdUpperCloud.w * 1.85 / sunwardCosine;
       interLayerShadow *= exp(-thirdOpticalDepth);
@@ -1572,9 +1575,9 @@ export class WebGPUBackend {
           secondUpperCloud ? [secondUpperCloud.latitudeContrast ?? 0, secondUpperCloud.longitudeContrast ?? 0, secondUpperCloud.longitudePhase ?? 0, secondUpperCloud.verticalWindShear ?? 0] : [0, 0, 0, 0],
           thirdUpperCloud ? [thirdUpperCloud.latitudeContrast ?? 0, thirdUpperCloud.longitudeContrast ?? 0, thirdUpperCloud.longitudePhase ?? 0, thirdUpperCloud.verticalWindShear ?? 0] : [0, 0, 0, 0],
           [cloud.edgeSoftness ?? 0.13, cloud.clearingStrength ?? 0.32, 0, 0],
-          upperCloud ? [upperCloud.edgeSoftness ?? 0.13, upperCloud.clearingStrength ?? 0.32, 0, 0] : [0.13, 0.32, 0, 0],
-          secondUpperCloud ? [secondUpperCloud.edgeSoftness ?? 0.13, secondUpperCloud.clearingStrength ?? 0.32, 0, 0] : [0.13, 0.32, 0, 0],
-          thirdUpperCloud ? [thirdUpperCloud.edgeSoftness ?? 0.13, thirdUpperCloud.clearingStrength ?? 0.32, 0, 0] : [0.13, 0.32, 0, 0]);
+          upperCloud ? [upperCloud.edgeSoftness ?? 0.13, upperCloud.clearingStrength ?? 0.32, upperCloud.verticalProfileExponent ?? 1, upperCloud.verticalPeakOffset ?? 0] : [0.13, 0.32, 1, 0],
+          secondUpperCloud ? [secondUpperCloud.edgeSoftness ?? 0.13, secondUpperCloud.clearingStrength ?? 0.32, secondUpperCloud.verticalProfileExponent ?? 1, secondUpperCloud.verticalPeakOffset ?? 0] : [0.13, 0.32, 1, 0],
+          thirdUpperCloud ? [thirdUpperCloud.edgeSoftness ?? 0.13, thirdUpperCloud.clearingStrength ?? 0.32, thirdUpperCloud.verticalProfileExponent ?? 1, thirdUpperCloud.verticalPeakOffset ?? 0] : [0.13, 0.32, 1, 0]);
       }
     }
     const ringConfigs: Record<string, { inner: number; outer: number; color: readonly [number, number, number]; opacity: number }> = {

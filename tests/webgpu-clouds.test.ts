@@ -75,6 +75,16 @@ test('CloudSystem preserves independent ordered layers and clones mutable materi
 
 test('active WebGPU cloud shader uses vertical density, material scattering and self-shadowing', async () => {
   const backend = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
+  assert.match(backend, /fn cloudVerticalEnvelope\(verticalCoordinate: f32, peakOffset: f32, profileExponent: f32\)/);
+  assert.match(backend, /cloudVerticalEnvelope\(verticalCoordinate, cloudOptics\.w, verticalExponent\)/);
+  assert.match(backend, /cloudVerticalEnvelope\(upperVerticalCoordinate, upperCloudTransition\.w, upperCloudTransition\.z\)/);
+  assert.match(backend, /cloudVerticalEnvelope\(secondVerticalCoordinate, secondUpperCloudTransition\.w, secondUpperCloudTransition\.z\)/);
+  assert.match(backend, /cloudVerticalEnvelope\(thirdVerticalCoordinate, thirdUpperCloudTransition\.w, thirdUpperCloudTransition\.z\)/);
+  assert.match(backend, /upperCloud\.verticalProfileExponent \?\? 1/);
+  assert.match(backend, /upperCloud\.verticalPeakOffset \?\? 0/);
+  assert.match(backend, /secondUpperCloud\.verticalProfileExponent \?\? 1/);
+  assert.match(backend, /thirdUpperCloud\.verticalProfileExponent \?\? 1/);
+  assert.ok(backend.indexOf('let cloudTransition = body.effectParams[8]') < backend.indexOf('let sunDensity = cloudField('), 'cloud transition uniforms must be declared before their first use');
   assert.match(backend, /fn cloudField\(/);
   assert.match(backend, /fn cloudVortexWarp\(/);
   assert.match(backend, /let vortexWarp = cloudVortexWarp\(direction\)/);

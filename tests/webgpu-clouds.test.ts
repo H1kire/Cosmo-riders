@@ -84,7 +84,9 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /upperCloud\.verticalPeakOffset \?\? 0/);
   assert.match(backend, /secondUpperCloud\.verticalProfileExponent \?\? 1/);
   assert.match(backend, /thirdUpperCloud\.verticalProfileExponent \?\? 1/);
-  assert.ok(backend.indexOf('let cloudTransition = body.effectParams[8]') < backend.indexOf('let sunDensity = cloudField('), 'cloud transition uniforms must be declared before their first use');
+  assert.ok(backend.indexOf('let cloudTransition = body.effectParams[8]') < backend.indexOf('var density = cloudField('), 'cloud transition uniforms must be declared before the first view-ray cloud sample');
+  assert.ok(backend.indexOf('let upperCloud = body.effectParams[2]') < backend.indexOf('var density = cloudField('), 'upper cloud uniforms must be declared before the cloud sampling loop');
+  assert.ok(backend.indexOf('let thirdUpperCloudTransition = body.effectParams[11]') < backend.indexOf('var density = cloudField('), 'all cloud transition uniforms must be in scope before cloud sampling');
   assert.match(backend, /fn cloudField\(/);
   assert.match(backend, /fn cloudVortexWarp\(/);
   assert.match(backend, /let vortexWarp = cloudVortexWarp\(direction\)/);

@@ -261,3 +261,18 @@ test('a planet with no eligible uploads leaves its unused share available to lat
   assert.equal(firstShare, 2);
   assert.equal(secondShare, 2);
 });
+
+
+test('geodesic WGSL compilation failures include shader line and column', async () => {
+  const device = {
+    createShaderModule: () => ({
+      getCompilationInfo: async () => ({
+        messages: [{ type: 'error', lineNum: 12, linePos: 4, message: 'unexpected token' }]
+      })
+    })
+  };
+  await assert.rejects(
+    WebGPUGeodesicSurfaceRenderer.create(device, { ready: true }),
+    /WGSL compilation failed: geodesic shader:12:4: unexpected token/
+  );
+});

@@ -5,8 +5,8 @@ import { createVolumeAtmosphereBindGroup, createVolumeAtmosphereBindGroupLayout,
 
 test('volume atmosphere WGSL binds four 3D scalar channels and samples only inside brick bounds', () => {
   assert.match(VOLUME_ATMOSPHERE_WGSL, /@group\(1\) @binding\(0\) var volumeDensity: texture_3d<f32>/);
-  assert.match(VOLUME_ATMOSPHERE_WGSL, /textureLoad\(volumeCloudDensity, cloudCoordinate, 0\)/);
-  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeBrickContains/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /textureLoad\(volumeCloudDensity, coordinate \+ vec3<i32>\(i32\(transform.dimensions.w\), 0, 0\), 0\)/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /MAX_VOLUME_BRICKS_PER_CHANNEL: u32 = 8u/);\n  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeAtmosphere.transforms\[24u \+ i\]/);\n  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeBrickContains/);
   assert.match(VOLUME_ATMOSPHERE_WGSL, /return result/);
 });
 
@@ -45,6 +45,45 @@ test('volume atmosphere bind group maps channel fields to leased 3D views and ow
   bindings.dispose();
   bindings.dispose();
   assert.equal(bindings.transformBuffer.destroyed, true);
+});
+
+test('volume atmosphere binding maps packed atlas entries to bounded per-channel WGSL transforms', () => {
+  const catalog = createVolumeMaterialCatalog('earth', 4, [
+    { id: 'rho', fieldId: 'air', domain: 'atmosphere', quantity: 'density', unit: 'kg/m3', role: 'density', minimum: 0, maximum: 2 }
+  ]);
+  const lease = {
+    views: [],
+    atlases: [{
+      fieldId: 'air',
+      view: { atlas: 'air' },
+      entries: [
+        { atlasOffsetX: 0, originM: [0, 0, 0], spacingM: [10, 10, 10], dimensions: [2, 2, 2] },
+        { atlasOffsetX: 2, originM: [20, 0, 0], spacingM: [10, 10, 10], dimensions: [2, 2, 2] }
+      ]
+    }],
+    lod: { visible: true, level: 1, sampleStride: 2 },
+    residency: { uploadedBricks: 0, reusedBricks: 0, bypassedBricks: 0 },
+    release() {}
+  } as any;
+  const writes: any[] = [];
+  const device = {
+    createBuffer: (descriptor: any) => ({ descriptor, destroy() {} }),
+    queue: { writeBuffer: (...args: any[]) => writes.push(args) },
+    createBindGroup: (descriptor: any) => descriptor
+  };
+  const result = createVolumeAtmosphereBindGroup(device, {}, lease, catalog, { density: 'rho' }, { zero: true });
+  assert.equal(result.bindGroup.entries[0].resource.atlas, 'air');
+  assert.equal(result.bindGroup.entries[0].resource.atlas, 'air');
+  const data = writes[0][2] as ArrayBuffer;
+  const floats = new Float32Array(data);
+  const uints = new Uint32Array(data);
+  assert.deepEqual(Array.from(floats.slice(0, 4)), [0, 0, 0, 2]);
+  assert.deepEqual(Array.from(floats.slice(4, 8)), [10, 10, 10, 2]);
+  assert.deepEqual(Array.from(uints.slice(8, 12)), [2, 2, 2, 0]);
+  assert.deepEqual(Array.from(floats.slice(12, 16)), [20, 0, 0, 2]);
+  assert.deepEqual(Array.from(uints.slice(20, 24)), [2, 2, 2, 2]);
+  assert.equal(data.byteLength, 1536);
+  result.dispose();
 });
 
 test('volume atmosphere binding rejects multiple bricks for one channel instead of silently dropping coverage', () => {

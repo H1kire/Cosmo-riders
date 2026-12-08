@@ -1,3 +1,14 @@
+test('WGSL compilation diagnostics preserve shader identity and source locations', async () => {
+  const source = await import('node:fs/promises');
+  const backend = await source.readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
+  assert.match(backend, /async function assertWgslCompiled/);
+  for (const shader of ['main shader', 'volume atmosphere shader', 'orbit shader', 'ring shader', 'post-processing shader']) {
+    assert.ok(backend.includes(`assertWgslCompiled(`) && backend.includes(shader));
+  }
+  assert.match(backend, /message\.lineNum/);
+  assert.match(backend, /message\.linePos/);
+});
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSphereGeometry, summarizeFrameTimes } from '../src/rendering/webgpu/webgpu-backend.ts';

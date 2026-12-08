@@ -90,7 +90,7 @@ fn sampleVolumeAtmosphere(positionM: vec3<f32>) -> vec4<f32> {
 
 /** Builds the active atmosphere shader variant without changing the solid-body pipeline. */
 export function createVolumeAtmosphereEffectShader(shader: string): string {
-  const atmosphereAnchor = '    const densityR = atmosphereDensity(altitude, rayleighScale);\n    const densityM = atmosphereDensity(altitude, mieScale);';
+  const atmosphereAnchor = '    let densityR = atmosphereDensity(altitude, rayleighScale);\n    let densityM = atmosphereDensity(altitude, mieScale);';
   const atmosphereReplacement = [
     '    let volumeLocalPositionM = transpose(mat3x3<f32>(normalize(body.model[0].xyz), normalize(body.model[1].xyz), normalize(body.model[2].xyz))) * (samplePosition - center) * 149597870700.0;',
     '    let volumeSample = sampleVolumeAtmosphere(volumeLocalPositionM);',

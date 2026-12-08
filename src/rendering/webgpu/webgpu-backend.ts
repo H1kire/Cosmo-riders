@@ -680,7 +680,8 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
     let planetShadow = surfaceShadowVisibility(samplePosition);
     // Clouds use the same finite stellar disc and planetary horizon as the atmospheric shell.
     let horizonVisibility = planetaryHorizonVisibility(samplePosition, sunDirection, length(body.sunPosition.xyz - samplePosition), center, groundRadius);
-    let directLight = max(dot(radialDirection, sunDirection), 0.0) * horizonVisibility;
+    // A volume cloud has no Lambertian surface normal: its direct beam follows visible solar-disc fraction.
+    let directLight = horizonVisibility;
     let solarIrradiance = max(body.lighting.x, 0.0);
     let illumination = solarIrradiance * (0.24 + 0.76 * directLight * selfShadow * interLayerShadow * planetShadow);
     let stepOptical = density * opacity * stepLength / max(thickness, 0.000001) * 1.85;

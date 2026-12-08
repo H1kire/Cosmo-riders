@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#050a13">
+  <title>Cosmo-riders — Planet Preview</title>
+  <link rel="stylesheet" href="./lab/planet-preview.css">
+</head>
+<body>
+  <header class="preview-topbar">
+    <a class="preview-brand" href="./index.html"><span class="preview-mark">C</span><span><strong>COSMO-RIDERS</strong><small>PLANET PREVIEW LAB</small></span></a>
+    <a id="preview-back" class="preview-back" href="./index.html">← На главный экран</a>
+  </header>
+  <main class="preview-layout">
+    <section class="preview-heading">
+      <span class="eyebrow">PROCEDURAL PLANET LABORATORY</span>
+      <h1>Лаборатория планет</h1>
+      <p>Изучайте реальные процедурные поверхности, геологические профили, облачные слои и атмосферное рассеивание отдельно от основной симуляции.</p>
+    </section>
+    <section class="preview-stage" aria-label="3D предпросмотр планеты">
+      <canvas id="planet-preview-canvas" aria-label="Вращаемая 3D-планета"></canvas>
+      <div class="preview-overlay preview-overlay-top"><span>WEBGPU · PROCEDURAL SURFACE</span><span>J2000.0</span></div>
+      <div class="preview-overlay preview-overlay-bottom"><span>ПКМ + движение — вращение</span><span>Колесо — масштаб</span><span>Home — сброс</span></div>
+      <div class="preview-status" id="preview-status" data-state="loading" role="status" aria-live="polite">Подготовка предпросмотра…</div>
+    </section>
+    <aside class="preview-controls">
+      <label for="planet-preset">ПРЕСЕТ ПЛАНЕТЫ</label>
+      <select id="planet-preset">
+        <option value="mercury">Меркурий · без атмосферы</option>
+        <option value="venus">Венера · плотная облачная атмосфера</option>
+        <option value="earth" selected>Земля · океаны и облака</option>
+        <option value="moon">Луна · без атмосферы</option>
+        <option value="mars">Марс · пыльная атмосфера</option>
+        <option value="titan">Титан · углеводородная дымка</option>
+        <option value="jupiter">Юпитер · газовый гигант</option>
+        <option value="saturn">Сатурн · газовый гигант</option>
+        <option value="uranus">Уран · ледяной гигант</option>
+        <option value="neptune">Нептун · ледяной гигант</option>
+      </select>
+      <button id="preview-reset" type="button">⌖ Сбросить положение камеры</button>
+      <p>Используется тот же WebGPU-рендерер и тот же каталог физических профилей, что и в основной симуляции. Выбор пресета не создаёт отдельную упрощённую текстуру.</p>
+    </aside>
+  </main>
+  <script type="module" src="./lab/planet-preview.ts"></script>
+</body>
+</html>

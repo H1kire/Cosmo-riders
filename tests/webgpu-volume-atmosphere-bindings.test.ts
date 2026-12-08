@@ -43,7 +43,11 @@ test('volume atmosphere bind group maps channel fields to leased 3D views and ow
   assert.equal(new Float32Array(writes[0][2])[0], 0);
   assert.equal(new Float32Array(writes[0][2])[7], 4);
   assert.equal(new Uint32Array(writes[0][2])[8], 4);
-  assert.equal(new Uint32Array(writes[0][2])[20], 4);
+  const dimensions = new Uint32Array(writes[0][2]);
+  assert.equal(dimensions[8], 4);
+  assert.equal(dimensions[104], 4);
+  assert.equal(dimensions[200], 4);
+  assert.equal(dimensions[296], 4);
   bindings.dispose();
   bindings.dispose();
   assert.equal(bindings.transformBuffer.destroyed, true);

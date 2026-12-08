@@ -72,12 +72,14 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '  let cloudSampleStride = max(volumeAtmosphere.transforms[3].spacingM.w, 1.0);',
     '  let sampleCount = u32(clamp((3.0 + detailLevel * 1.5) / sqrt(cloudSampleStride), 4.0, 12.0));'
   ].join('\n');
-  const cloudAnchor = '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);';
+  // Keep this anchor synchronized with the active cloud-volume shader. The cloud
+  // field now receives vertical profile, distribution and transition parameters.
+  const cloudAnchor = '    var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);';
   const cloudReplacement = [
     '    let volumeLocalPositionM = transpose(mat3x3<f32>(normalize(body.model[0].xyz), normalize(body.model[1].xyz), normalize(body.model[2].xyz))) * (samplePosition - center) * 149597870700.0;',
     '    let volumeSample = sampleVolumeAtmosphere(volumeLocalPositionM);',
-    '    var density = cloudField(radialDirection, drift, scale, coverage, erosion, banding);',
-    '    if (volumeBrickAvailable(volumeAtmosphere.transforms[3])) { density = clamp(volumeSample.w / max(volumeAtmosphere.transforms[3].originM.w, 0.000001), 0.0, 1.0); }'
+    '    var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);',
+    '    if (volumeBrickAvailable(volumeAtmosphere.transforms[3])) { density *= clamp(volumeSample.w / max(volumeAtmosphere.transforms[3].originM.w, 0.000001), 0.0, 1.0); }'
   ].join('\n');
   if (!shader.includes(atmosphereAnchor) || !shader.includes(cloudAnchor) || !shader.includes(atmosphereSamplesAnchor) || !shader.includes(cloudSamplesAnchor)) throw new Error('Active atmosphere shader anchors were not found.');
   return shader.replace(atmosphereAnchor, atmosphereReplacement).replace(cloudAnchor, cloudReplacement).replace(atmosphereSamplesAnchor, atmosphereSamplesReplacement).replace(cloudSamplesAnchor, cloudSamplesReplacement) + '\n' + VOLUME_ATMOSPHERE_WGSL;

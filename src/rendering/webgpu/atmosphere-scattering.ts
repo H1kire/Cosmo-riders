@@ -14,6 +14,27 @@ export function miePhase(cosine: number, anisotropy: number): number {
   return (1 - g * g) / (4 * Math.PI * Math.pow(denominator, 1.5));
 }
 
+/** Visible fraction of a finite solar disc after occultation by a circular body. */
+export function angularDiskVisibility(
+  sourceAngularRadius: number,
+  occluderAngularRadius: number,
+  separation: number
+): number {
+  if (![sourceAngularRadius, occluderAngularRadius, separation].every(Number.isFinite)) return 0;
+  const source = Math.max(1e-7, Math.min(Math.PI * 0.5, sourceAngularRadius));
+  const occluder = Math.max(0, Math.min(Math.PI * 0.5, occluderAngularRadius));
+  const distance = Math.max(0, Math.min(Math.PI, separation));
+  if (distance >= source + occluder) return 1;
+  if (distance <= Math.abs(occluder - source)) {
+    return occluder >= source ? 0 : Math.max(0, 1 - (occluder * occluder) / (source * source));
+  }
+  const x = Math.max(-1, Math.min(1, (distance * distance + source * source - occluder * occluder) / (2 * distance * source)));
+  const y = Math.max(-1, Math.min(1, (distance * distance + occluder * occluder - source * source) / (2 * distance * occluder)));
+  const radicand = Math.max(0, (-distance + source + occluder) * (distance + source - occluder) * (distance - source + occluder) * (distance + source + occluder));
+  const overlap = source * source * Math.acos(x) + occluder * occluder * Math.acos(y) - 0.5 * Math.sqrt(radicand);
+  return Math.max(0, Math.min(1, 1 - overlap / (Math.PI * source * source)));
+}
+
 export function exponentialDensity(altitudeM: number, scaleHeightM: number): number {
   if (!Number.isFinite(altitudeM) || !Number.isFinite(scaleHeightM) || scaleHeightM <= 0) return 0;
   return Math.exp(-Math.max(0, altitudeM) / scaleHeightM);
@@ -129,9 +150,14 @@ fn atmosphereScattering(worldPosition: vec3<f32>, worldNormal: vec3<f32>) -> vec
     let toSun = body.sunPosition.xyz - samplePosition;
     let sunDistance = length(toSun);
     let sunDirection = toSun / max(sunDistance, 0.0000001);
-    let groundShadow = raySphereInterval(samplePosition - center, sunDirection, planetRadius);
-    var sunlightVisibility = 1.0;
-    if (groundShadow.x > 0.00001) { sunlightVisibility = 0.0; }
+    // Treat the planet as an extended occulting disc rather than a binary point-ray blocker.
+    // This preserves partial sunlight while the stellar disc crosses the atmospheric horizon.
+    let sampleRadius = length(samplePosition - center);
+    let toPlanetDirection = normalize(center - samplePosition);
+    let planetAngularRadius = asin(clamp(planetRadius / max(sampleRadius, planetRadius + 0.000001), 0.0, 0.999999));
+    let sunAngularRadius = asin(clamp(body.lighting.z / max(sunDistance, 0.000001), 0.0, 0.999999));
+    let planetSeparation = acos(clamp(dot(sunDirection, toPlanetDirection), -1.0, 1.0));
+    var sunlightVisibility = 1.0 - angularDiskOverlap(sunAngularRadius, planetAngularRadius, planetSeparation);
     sunlightVisibility *= surfaceShadowVisibility(samplePosition);
 
     // Чотири кроки оцінюють оптичну товщу на шляху сонячного променя.

@@ -131,7 +131,7 @@ test('missing volume channels use the explicit zero 3D view rather than inventin
 
 test('active atmosphere shader samples sparse density and cloud fields with procedural fallback', () => {
   const source = [
-    '    const densityR = atmosphereDensity(altitude, rayleighScale);',
+    '    let densityR = atmosphereDensity(altitude, rayleighScale);',
     '    const densityM = atmosphereDensity(altitude, mieScale);',
     '    var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);',
     '  let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));',

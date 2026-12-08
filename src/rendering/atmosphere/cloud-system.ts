@@ -53,6 +53,10 @@ export interface CloudLayer {
   /** Broad longitudinal cloud clusters and clearings. */
   longitudeContrast?: number;
   longitudePhase?: number;
+  /** Width of the density transition at cloud-region boundaries. */
+  edgeSoftness?: number;
+  /** Strength of mesoscale clearings carved into the cloud field. */
+  clearingStrength?: number;
 }
 
 export function normalizeCloudLayer(layer: CloudLayer): CloudLayer {
@@ -85,7 +89,9 @@ export function normalizeCloudLayer(layer: CloudLayer): CloudLayer {
     verticalWindShear: clamp(layer.verticalWindShear ?? 0, -0.75, 0.75),
     latitudeContrast: clamp(layer.latitudeContrast ?? 0, -0.75, 0.75),
     longitudeContrast: clamp(layer.longitudeContrast ?? 0, -0.75, 0.75),
-    longitudePhase: clamp(layer.longitudePhase ?? 0, -Math.PI, Math.PI)
+    longitudePhase: clamp(layer.longitudePhase ?? 0, -Math.PI, Math.PI),
+    edgeSoftness: clamp(layer.edgeSoftness ?? 0.13, 0.025, 0.35),
+    clearingStrength: clamp(layer.clearingStrength ?? 0.32, 0, 0.8)
   };
 }
 

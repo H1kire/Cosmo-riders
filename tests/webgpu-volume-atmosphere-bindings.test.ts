@@ -47,6 +47,27 @@ test('volume atmosphere bind group maps channel fields to leased 3D views and ow
   assert.equal(bindings.transformBuffer.destroyed, true);
 });
 
+test('volume atmosphere binding rejects multiple bricks for one channel instead of silently dropping coverage', () => {
+  const catalog = createVolumeMaterialCatalog('earth', 1, [
+    { id: 'rho', fieldId: 'air', domain: 'atmosphere', quantity: 'density', unit: 'kg/m3', role: 'density', minimum: 0, maximum: 2 }
+  ]);
+  const view = { key: 'air-0', fieldId: 'air', view: { fieldId: 'air-0' }, originM: [0,0,0], spacingM: [1,1,1], dimensions: [2,2,2] };
+  const lease = {
+    lod: { visible: true, level: 0, sampleStride: 1 },
+    views: [view, { ...view, key: 'air-1', view: { fieldId: 'air-1' }, originM: [2,0,0] }],
+    release() {}
+  } as any;
+  let allocated = false;
+  const device = {
+    createBuffer() { allocated = true; throw new Error('must reject before GPU allocation'); }
+  };
+  assert.throws(
+    () => createVolumeAtmosphereBindGroup(device, {}, lease, catalog, { density: 'rho' }, {}),
+    /one resident brick per channel per draw/
+  );
+  assert.equal(allocated, false);
+});
+
 test('missing volume channels use the explicit zero 3D view rather than inventing data', () => {
   const catalog = createVolumeMaterialCatalog('earth', 1, [
     { id: 'rho', fieldId: 'air', domain: 'atmosphere', quantity: 'density', unit: 'kg/m3', role: 'density', minimum: 0, maximum: 2 }

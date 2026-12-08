@@ -1,47 +1,23 @@
 <!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#050a13">
-  <title>Cosmo-riders — Planet Preview</title>
-  <link rel="stylesheet" href="./lab/planet-preview.css">
-</head>
-<body>
-  <header class="preview-topbar">
-    <a class="preview-brand" href="./index.html"><span class="preview-mark">C</span><span><strong>COSMO-RIDERS</strong><small>PLANET PREVIEW LAB</small></span></a>
-    <a id="preview-back" class="preview-back" href="./index.html">← На главный экран</a>
-  </header>
-  <main class="preview-layout">
-    <section class="preview-heading">
-      <span class="eyebrow">PROCEDURAL PLANET LABORATORY</span>
-      <h1>Лаборатория планет</h1>
-      <p>Изучайте реальные процедурные поверхности, геологические профили, облачные слои и атмосферное рассеивание отдельно от основной симуляции.</p>
-    </section>
-    <section class="preview-stage" aria-label="3D предпросмотр планеты">
-      <canvas id="planet-preview-canvas" aria-label="Вращаемая 3D-планета"></canvas>
-      <div class="preview-overlay preview-overlay-top"><span>WEBGPU · PROCEDURAL SURFACE</span><span>J2000.0</span></div>
-      <div class="preview-overlay preview-overlay-bottom"><span>ПКМ + движение — вращение</span><span>Колесо — масштаб</span><span>Home — сброс</span></div>
-      <div class="preview-status" id="preview-status" data-state="loading" role="status" aria-live="polite">Подготовка предпросмотра…</div>
-    </section>
-    <aside class="preview-controls">
-      <label for="planet-preset">ПРЕСЕТ ПЛАНЕТЫ</label>
-      <select id="planet-preset">
-        <option value="mercury">Меркурий · без атмосферы</option>
-        <option value="venus">Венера · плотная облачная атмосфера</option>
-        <option value="earth" selected>Земля · океаны и облака</option>
-        <option value="moon">Луна · без атмосферы</option>
-        <option value="mars">Марс · пыльная атмосфера</option>
-        <option value="titan">Титан · углеводородная дымка</option>
-        <option value="jupiter">Юпитер · газовый гигант</option>
-        <option value="saturn">Сатурн · газовый гигант</option>
-        <option value="uranus">Уран · ледяной гигант</option>
-        <option value="neptune">Нептун · ледяной гигант</option>
-      </select>
-      <button id="preview-reset" type="button">⌖ Сбросить положение камеры</button>
-      <p>Используется тот же WebGPU-рендерер и тот же каталог физических профилей, что и в основной симуляции. Выбор пресета не создаёт отдельную упрощённую текстуру.</p>
-    </aside>
-  </main>
-  <script type="module" src="./lab/planet-preview.ts"></script>
-</body>
-</html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#050a13"><title>Cosmo-riders — Лаборатория планет</title><link rel="stylesheet" href="./lab/planet-preview.css"></head>
+<body class="planet-lab">
+<canvas id="planet-preview-canvas" aria-label="Вращаемая 3D-планета"></canvas>
+<header class="lab-topbar">
+<a class="lab-brand" href="./index.html"><span class="lab-mark">C</span><span><strong>COSMO-RIDERS</strong><small>PLANETARY LABORATORY</small></span></a>
+<div class="lab-top-meta"><span class="lab-live-dot"></span>WEBGPU <i></i> J2000.0</div><a id="preview-back" class="lab-back" href="./index.html">← В меню</a>
+</header>
+<aside class="lab-panel lab-panel-left">
+<span class="lab-section-label">ОБЪЕКТ ИССЛЕДОВАНИЯ</span>
+<details class="preset-picker" id="preset-picker"><summary id="preset-current">Земля <span>⌄</span></summary><div class="preset-menu">
+<span class="preset-group-label">КАМЕНИСТЫЕ МИРЫ</span>
+<button data-preset="mercury">Меркурий <small>Без атмосферы</small></button><button data-preset="venus">Венера <small>Плотная атмосфера</small></button><button data-preset="earth" class="is-active">Земля <small>Океаны и облака</small></button><button data-preset="mars">Марс <small>Пыльная атмосфера</small></button>
+<span class="preset-group-label">ЕСТЕСТВЕННЫЕ СПУТНИКИ</span>
+<button data-preset="moon">Луна <small>Без атмосферы</small></button><button data-preset="europa">Европа <small>Ледяной океанический мир</small></button><button data-preset="io">Ио <small>Вулканический мир</small></button><button data-preset="titan">Титан <small>Азот и метановая дымка</small></button><button data-preset="triton">Тритон <small>Ледяной мир</small></button>
+<span class="preset-group-label">ГИГАНТЫ</span>
+<button data-preset="jupiter">Юпитер <small>Газовый гигант</small></button><button data-preset="saturn">Сатурн <small>Газовый гигант с кольцами</small></button><button data-preset="uranus">Уран <small>Ледяной гигант</small></button><button data-preset="neptune">Нептун <small>Ледяной гигант</small></button>
+</div></details>
+<div class="lab-panel-divider"></div><div class="lab-object-readout"><span class="lab-section-label">АКТИВНЫЙ ОБЪЕКТ</span><strong id="object-name">Земля</strong><span id="object-kind">Планета · землеподобный мир</span></div>
+</aside>
+<aside class="lab-panel lab-panel-right"><span class="lab-section-label">ЗВЕЗДА</span><div class="star-readout"><span class="star-icon">☼</span><div><strong>Солнце</strong><small>G2V · солнечная светимость</small></div></div><div class="lab-panel-divider"></div><span class="lab-section-label">СЦЕНА</span><div class="scene-readout"><span>Объекты</span><strong>1 планета + звезда</strong></div><div class="scene-readout"><span>Рендерер</span><strong>WebGPU</strong></div><div class="scene-readout"><span>Графика</span><strong>High · фиксированная</strong></div><button id="preview-reset" class="lab-reset" type="button">⌖ Сбросить камеру</button></aside>
+<footer class="lab-footer"><div class="lab-controls-hint"><span>ПКМ + движение</span> вращение <i></i><span>Колесо</span> масштаб <i></i><span>Home</span> сброс</div><div class="lab-status" id="preview-status" data-state="loading" role="status" aria-live="polite">Подготовка планетарной сцены…</div><div class="lab-footer-note">ПРОЦЕДУРНАЯ ПОВЕРХНОСТЬ · ФИЗИЧЕСКИЕ ПРОФИЛИ</div></footer>
+<script type="module" src="./lab/planet-preview.ts"></script></body></html>

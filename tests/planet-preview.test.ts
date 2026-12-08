@@ -30,7 +30,7 @@ test('Planet laboratory passes only the selected body and the Sun to the rendere
  const script=await readFile(new URL('../lab/planet-preview.ts',import.meta.url),'utf8');
  assert.match(script,/bodies:new Map\(\[\['sun',sun\],\[id,isolatedBody\]\]\)/);
  assert.match(script,/renderStates=new Map\(\[\.\.\.world\.bodyStates\]\.filter\(\(\[bodyId\]\)=>bodyId==='sun'\|\|bodyId===id\)\)/);
- assert.match(script,/view\.focusOn\(id,world\)/);
+ assert.match(script,/view\.focusOn\(id,renderWorld,\{immediate:true\}\)/);
  assert.match(script,/adaptiveQuality:false/);
  assert.match(script,/view\?\.dispose\(\)/);
  assert.match(script,/world\.dispose\(\)/);
@@ -44,5 +44,9 @@ test('Planet laboratory preset picker and camera reset are connected',async()=>{
  assert.match(page,/id="preview-reset"/);
  assert.match(script,/button\.addEventListener\('click'/);
  assert.match(script,/view\.home\(\)/);
+ const renderer=await readFile(new URL('../src/presentation/solar-3d.ts',import.meta.url),'utf8');
+ assert.match(renderer,/this\.drag\.button===0\|\|this\.drag\.button===2/);
+ assert.match(renderer,/focusOn\(id,world,options:\{immediate\?:boolean\}=\{\}\)/);
+ assert.match(renderer,/if\(options\.immediate\)\{this\.distance=nextDistance;this\.focusTransition=null;\}/);
  assert.match(script,/event\.key==='Escape'/);
 });

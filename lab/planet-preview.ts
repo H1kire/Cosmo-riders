@@ -42,6 +42,7 @@ function selectPlanet(id:string):void {
  const selected=world.bodies.get(id)!;
  const sun=world.bodies.get('sun');
  if(!sun){setStatus('В физическом каталоге отсутствует Солнце.','error');return;}
+ if(!world.bodyStates.has(id)||!world.bodyStates.has('sun')){setStatus('Физический мир не предоставил координаты выбранного объекта или Солнца.','error');return;}
  activePreset=id;
  const isolatedBody={...selected,orbitalElements:null};
  renderWorld={
@@ -52,7 +53,7 @@ function selectPlanet(id:string):void {
   orbitPaths:world.orbitPaths
  };
  renderStates=new Map([...world.bodyStates].filter(([bodyId])=>bodyId==='sun'||bodyId===id));
- view.focusOn(id,world);
+ if(!view.focusOn(id,renderWorld,{immediate:true})){setStatus('Не удалось сфокусировать камеру на выбранном объекте.','error');return;}
  const preset=PRESETS[id];
  if(presetCurrent)presetCurrent.innerHTML=preset.name+' <span aria-hidden="true">⌄</span>';
  if(objectName)objectName.textContent=preset.name;

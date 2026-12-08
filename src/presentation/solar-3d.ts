@@ -368,7 +368,8 @@ export class Solar3DView{
     const dx=e.clientX-this.drag.x,dy=e.clientY-this.drag.y;
     this.drag.moved ||= Math.hypot(dx,dy)>3;
     // KSP-style map controls: RMB orbits the camera around the current target.
-    if(this.drag.button===2){
+    if(this.drag.button===0||this.drag.button===2){
+      // Left drag is the primary orbit gesture; right drag remains supported.
       this.yaw-=dx*.006;
       this.pitch=Math.max(-1.48,Math.min(1.48,this.pitch+dy*.006));
     // MMB pans in the camera's screen plane, with speed scaled to zoom level.
@@ -409,14 +410,15 @@ export class Solar3DView{
   this.stellarSourceDefinitions.set(id,{positionSI:[...positionSI],intensity:options.intensity??22,color:options.color?[...options.color] as [number,number,number]:[1,1,1]});
  }
  removeStellarSource(id:string){if(id==='sun')throw new TypeError('The primary Sun source cannot be removed.');this.stellarSourceDefinitions.delete(id);this.lighting.removeSource(id);}
- focusOn(id,world){
+ focusOn(id,world,options:{immediate?:boolean}={}){
   const item=world?.bodies?.get(id);
-  if(!item)return false;
+  if(!item||!Number.isFinite(item.meanRadiusM)||item.meanRadiusM<=0)return false;
   const radius=item.meanRadiusM/AU;
   const nextDistance=Math.max(radius*18,1e-9);
   this.focusId=id;
   this.focusOffset=[0,0,0];
-  this.focusTransition={from:this.distance,to:nextDistance,started:performance.now(),duration:720};
+  if(options.immediate){this.distance=nextDistance;this.focusTransition=null;}
+  else this.focusTransition={from:this.distance,to:nextDistance,started:performance.now(),duration:720};
   return true;
  }
  home(){this.yaw=.72;this.pitch=1.28;this.distance=38;this.target=[0,0,0];this.focusOffset=[0,0,0];this.cameraOrigin=[0,0,0];this.focusId=null;this.focusTransition=null;}

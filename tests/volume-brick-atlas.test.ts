@@ -13,11 +13,14 @@ function brick(key: string, coord: number, dimensions: readonly [number, number,
 }
 
 test('volume atlas packs bricks deterministically along X and preserves per-brick transforms', () => {
-  const right = brick('b', 1, [2, 1, 1], [3, 4]);
-  const left = brick('a', 0, [2, 2, 1], [1, 2, 5, 6]);
+  const right = brick('b', 1, [2, 2, 2], [3, 4, 7, 8, 11, 12, 15, 16]);
+  const left = brick('a', 0, [2, 2, 2], [1, 2, 5, 6, 9, 10, 13, 14]);
   const atlas = packVolumeBrickAtlas([right, left], 8);
-  assert.deepEqual(atlas.dimensions, [4, 2, 1]);
-  assert.deepEqual([...atlas.values], [1, 2, 3, 4, 5, 6, 0, 0]);
+  assert.deepEqual(atlas.dimensions, [4, 2, 2]);
+  assert.deepEqual([...atlas.values], [
+    1, 2, 3, 4, 5, 6, 7, 8,
+    9, 10, 11, 12, 13, 14, 15, 16
+  ]);
   assert.deepEqual(atlas.entries.map(entry => [entry.key, entry.atlasOffsetX]), [['a', 0], ['b', 2]]);
   assert.deepEqual(atlas.entries[1].originM, right.originM);
   assert.deepEqual(atlas.entries[1].dimensions, right.dimensions);
@@ -25,12 +28,12 @@ test('volume atlas packs bricks deterministically along X and preserves per-bric
 });
 
 test('volume atlas rejects mixed field identity, duplicate keys and malformed samples', () => {
-  const a = brick('a', 0, [2, 1, 1], [1, 2]);
+  const a = brick('a', 0, [2, 2, 2], [1, 2, 3, 4, 5, 6, 7, 8]);
   const otherField = createVolumeFieldBrick({
     bodyId: 'earth', fieldId: 'temperature', domain: 'atmosphere',
     quantity: 'temperature', unit: 'K', revision: 4,
     brickCoord: [1, 0, 0], originM: [10, 0, 0], spacingM: [1, 1, 1],
-    dimensions: [2, 1, 1], values: new Float32Array([200, 210])
+    dimensions: [2, 2, 2], values: new Float32Array([200, 210, 220, 230, 240, 250, 260, 270])
   });
   assert.throws(() => packVolumeBrickAtlas([a, otherField]), /one body, field and revision/);
   assert.throws(() => packVolumeBrickAtlas([a, { ...a }]), /keys must be unique/);
@@ -38,7 +41,7 @@ test('volume atlas rejects mixed field identity, duplicate keys and malformed sa
 });
 
 test('volume atlas enforces the WebGPU 3D texture dimension limit', () => {
-  const a = brick('a', 0, [3, 1, 1], [1, 2, 3]);
+  const a = brick('a', 0, [3, 2, 2], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   assert.throws(() => packVolumeBrickAtlas([a], 2), /dimension limit/);
   assert.throws(() => packVolumeBrickAtlas([], 8), /At least one/);
 });

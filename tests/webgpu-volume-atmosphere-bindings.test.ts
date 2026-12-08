@@ -4,10 +4,12 @@ import { createVolumeMaterialCatalog } from '../src/planetary-simulation/volume-
 import { createVolumeAtmosphereBindGroup, createVolumeAtmosphereBindGroupLayout, createVolumeAtmosphereEffectShader, VOLUME_ATMOSPHERE_WGSL } from '../src/rendering/webgpu/volume-atmosphere-bindings.ts';
 
 test('volume atmosphere WGSL binds four 3D scalar channels and samples only inside brick bounds', () => {
-  assert.match(VOLUME_ATMOSPHERE_WGSL, /@group\(1\) @binding\(0\) var volumeDensity: texture_3d<f32>/);
-  assert.match(VOLUME_ATMOSPHERE_WGSL, /textureLoad\(volumeCloudDensity, coordinate \+ vec3<i32>\(i32\(transform.dimensions.w\), 0, 0\), 0\)/);
-  assert.match(VOLUME_ATMOSPHERE_WGSL, /MAX_VOLUME_BRICKS_PER_CHANNEL: u32 = 8u/);\n  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeAtmosphere.transforms\[24u \+ i\]/);\n  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeBrickContains/);
-  assert.match(VOLUME_ATMOSPHERE_WGSL, /return result/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /@group\\(1\\) @binding\\(0\\) var volumeDensity: texture_3d<f32>/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /textureLoad\\(volumeCloudDensity, coordinate \\+ vec3<i32>\\(i32\\(transform.dimensions.w\\), 0, 0\\), 0\\)/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /MAX_VOLUME_BRICKS_PER_CHANNEL: u32 = 8u/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeAtmosphere.transforms\\[24u \\+ i\\]/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /volumeBrickContains/);
+  assert.match(VOLUME_ATMOSPHERE_WGSL, /sampleVolumeAtmosphere/);
 });
 
 test('volume atmosphere bind group maps channel fields to leased 3D views and owns its transform buffer', () => {
@@ -73,7 +75,6 @@ test('volume atmosphere binding maps packed atlas entries to bounded per-channel
   };
   const result = createVolumeAtmosphereBindGroup(device, {}, lease, catalog, { density: 'rho' }, { zero: true });
   assert.equal(result.bindGroup.entries[0].resource.atlas, 'air');
-  assert.equal(result.bindGroup.entries[0].resource.atlas, 'air');
   const data = writes[0][2] as ArrayBuffer;
   const floats = new Float32Array(data);
   const uints = new Uint32Array(data);
@@ -102,7 +103,7 @@ test('volume atmosphere binding rejects multiple bricks for one channel instead 
   };
   assert.throws(
     () => createVolumeAtmosphereBindGroup(device, {}, lease, catalog, { density: 'rho' }, {}),
-    /one resident brick per channel per draw/
+    /multiple bricks but no packed GPU atlas/
   );
   assert.equal(allocated, false);
 });
@@ -131,7 +132,7 @@ test('active atmosphere shader samples sparse density and cloud fields with proc
     '    var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);',
     '  let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));',
     '  let sampleCount = u32(clamp(3.0 + detailLevel * 1.5, 4.0, 12.0));'
-  ].join('\n');
+  ].join('\\n');
   const shader = createVolumeAtmosphereEffectShader(source);
   assert.ok(shader.includes('@group(1) @binding(3) var volumeCloudDensity'));
   assert.ok(shader.includes('volumeBrickAvailable(volumeAtmosphere.transforms[0])'));

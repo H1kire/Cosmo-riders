@@ -272,7 +272,7 @@ test('geodesic WGSL compilation failures include shader line and column', async 
     })
   };
   await assert.rejects(
-    WebGPUGeodesicSurfaceRenderer.create(device, { ready: true }),
+    WebGPUGeodesicSurfaceRenderer.create(device, { ready: true } as any),
     /WGSL compilation failed: geodesic shader:12:4: unexpected token/
   );
 });

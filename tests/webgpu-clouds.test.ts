@@ -90,7 +90,7 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(backend, /let shearOffset = \(clamp\(verticalCoordinate, 0\.0, 1\.0\) - 0\.5\) \* distribution\.w/);
   assert.match(backend, /let sunVerticalCoordinate = clamp/);
   assert.match(backend, /let upperCloudDistribution = body\.effectParams\[5\]/);
-  assert.match(backend, /cloudField\(upperRadialDirection, drift, upperVerticalCoordinate, scale, upperCloud\.z, erosion, banding, upperCloudDistribution\)/);
+  assert.match(backend, /cloudField\(upperRadialDirection, drift, upperVerticalCoordinate, scale, upperCloud\.z, erosion, banding, upperCloudDistribution, upperCloudTransition\)/);
   assert.match(backend, /if \(upperCloudDistribution\) shell\.set\(upperCloudDistribution, 116\)/);
   assert.match(backend, /let spatialBias = clamp\(latitudeBias \* longitudeBias, 0\.2, 1\.8\)/);
   assert.match(backend, /cloudField\(sunDensityPosition, drift, sunVerticalCoordinate, scale, coverage, erosion, banding, cloudDistribution\)/);

@@ -58,9 +58,9 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '    let volumeSample = sampleVolumeAtmosphere(volumeLocalPositionM);',
     '    let hasVolumeDensity = volumeBrickAvailable(volumeAtmosphere.transforms[0]);',
     '    let baseDensityR = atmosphereDensity(altitude, rayleighScale);',
-    '    let volumeDensity = clamp(volumeSample.x / max(volumeAtmosphere.transforms[0].originM.w, 0.000001), 0.0, 1.0);',
-    '    let densityR = select(baseDensityR, volumeDensity, hasVolumeDensity);',
-    '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, volumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity);'
+    '    let normalizedVolumeDensity = clamp(volumeSample.x / max(volumeAtmosphere.transforms[0].originM.w, 0.000001), 0.0, 1.0);',
+    '    let densityR = select(baseDensityR, normalizedVolumeDensity, hasVolumeDensity);',
+    '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, normalizedVolumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity);'
   ].join('\n');
   const atmosphereSamplesAnchor = '  let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));';
   const atmosphereSamplesReplacement = [
@@ -116,7 +116,14 @@ export function createVolumeAtmosphereBindGroup(
     if (!id) return null;
     const channel = catalog.channels.find(item => item.id === id);
     if (!channel) throw new TypeError('Unknown volume atmosphere channel: ' + id);
-    return lease.views.find(item => item.fieldId === channel.fieldId) ?? null;
+    const fieldViews = lease.views.filter(item => item.fieldId === channel.fieldId);
+    if (fieldViews.length > 1) {
+      throw new RangeError(
+        'WebGPU atmosphere currently supports one resident brick per channel per draw; ' +
+        'field "' + channel.fieldId + '" supplied ' + fieldViews.length + ' bricks.'
+      );
+    }
+    return fieldViews[0] ?? null;
   });
   const transformBufferData = new ArrayBuffer(192);
   const transforms = new Float32Array(transformBufferData);

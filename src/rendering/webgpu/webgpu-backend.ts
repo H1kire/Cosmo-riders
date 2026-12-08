@@ -39,6 +39,19 @@ export function summarizeFrameTimes(samples: readonly number[]) {
   return{sampleCount:valid.length,averageMs,medianMs,p95Ms:percentile(.95),peakMs:valid[valid.length-1],fps:averageMs>0?1000/averageMs:0};
 }
 
+async function assertWgslCompiled(module: any, label: string): Promise<void> {
+  const compilation = await module.getCompilationInfo();
+  const errors = compilation.messages.filter((message: any) => message.type === 'error');
+  if (!errors.length) return;
+  const details = errors.map((message: any) => {
+    const location = Number.isInteger(message.lineNum)
+      ? `:${message.lineNum}:${message.linePos ?? 1}`
+      : '';
+    return label + location + ': ' + message.message;
+  });
+  throw new Error('WGSL compilation failed: ' + details.join('; '));
+}
+
 export interface SphereGeometryData {
   positions: Float32Array;
   normals: Float32Array;
@@ -1018,9 +1031,7 @@ export class WebGPUBackend {
 
   private async createPipeline(): Promise<void> {
     const module = this.device.createShaderModule({ code: SHADER });
-    const compilation = await module.getCompilationInfo();
-    const errors = compilation.messages.filter((message: any) => message.type === 'error');
-    if (errors.length) throw new Error('WGSL compilation failed: ' + errors.map((item: any) => item.message).join('; '));
+    await assertWgslCompiled(module, 'main shader');
     const bindGroupLayout = this.device.createBindGroupLayout({
       entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 576 } }]
     });
@@ -1046,9 +1057,7 @@ export class WebGPUBackend {
     });
     this.volumeAtmosphereBindGroupLayout = createVolumeAtmosphereBindGroupLayout(this.device);
     const effectModule = this.device.createShaderModule({ code: createVolumeAtmosphereEffectShader(SHADER) });
-    const effectCompilation = await effectModule.getCompilationInfo();
-    const effectErrors = effectCompilation.messages.filter((message: any) => message.type === 'error');
-    if (effectErrors.length) throw new Error('Volume atmosphere WGSL compilation failed: ' + effectErrors.map((item: any) => item.message).join('; '));
+    await assertWgslCompiled(effectModule, 'volume atmosphere shader');
     this.emptyVolumeAtmosphereTexture = this.device.createTexture({
       size: { width: 1, height: 1, depthOrArrayLayers: 1 }, dimension: '3d', format: 'r32float', usage: TEXTURE_USAGE.TEXTURE_BINDING
     });
@@ -1085,9 +1094,7 @@ export class WebGPUBackend {
     });
     this.bindGroupLayout = bindGroupLayout;
     const orbitModule = this.device.createShaderModule({ code: ORBIT_SHADER });
-    const orbitCompilation = await orbitModule.getCompilationInfo();
-    const orbitErrors = orbitCompilation.messages.filter((message: any) => message.type === 'error');
-    if (orbitErrors.length) throw new Error('WGSL orbit compilation failed: ' + orbitErrors.map((item: any) => item.message).join('; '));
+    await assertWgslCompiled(orbitModule, 'orbit shader');
     this.orbitBindGroupLayout = this.device.createBindGroupLayout({ entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 144 } }] });
     this.orbitPipeline = await this.device.createRenderPipelineAsync({
       layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.orbitBindGroupLayout] }),
@@ -1098,9 +1105,7 @@ export class WebGPUBackend {
       depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' }
     });
     const ringModule = this.device.createShaderModule({ code: RING_SHADER });
-    const ringCompilation = await ringModule.getCompilationInfo();
-    const ringErrors = ringCompilation.messages.filter((message: any) => message.type === 'error');
-    if (ringErrors.length) throw new Error('WGSL ring compilation failed: ' + ringErrors.map((item: any) => item.message).join('; '));
+    await assertWgslCompiled(ringModule, 'ring shader');
     this.ringBindGroupLayout = this.device.createBindGroupLayout({ entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 304 } }] });
     this.ringPipeline = await this.device.createRenderPipelineAsync({
       layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.ringBindGroupLayout] }),
@@ -1149,8 +1154,7 @@ export class WebGPUBackend {
 
   private async createPostPipelines():Promise<void>{
     const module=this.device.createShaderModule({code:POST_SHADER});
-    const info=await module.getCompilationInfo();const errors=info.messages.filter((m:any)=>m.type==='error');
-    if(errors.length)throw new Error('WGSL post-processing compilation failed: '+errors.map((m:any)=>m.message).join('; '));
+    await assertWgslCompiled(module, 'post-processing shader');
     this.postLayout=this.device.createBindGroupLayout({entries:[
       {binding:0,visibility:2,texture:{sampleType:'float'}},{binding:1,visibility:2,sampler:{type:'filtering'}},
       {binding:2,visibility:2,buffer:{type:'uniform',minBindingSize:48}},{binding:3,visibility:2,texture:{sampleType:'float'}}

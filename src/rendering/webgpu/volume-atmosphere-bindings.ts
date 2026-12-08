@@ -90,7 +90,7 @@ fn sampleVolumeAtmosphere(positionM: vec3<f32>) -> vec4<f32> {
 
 /** Builds the active atmosphere shader variant without changing the solid-body pipeline. */
 export function createVolumeAtmosphereEffectShader(shader: string): string {
-  const atmosphereAnchor = '    const densityR = atmosphereDensity(altitude, rayleighScale);\\n    const densityM = atmosphereDensity(altitude, mieScale);';
+  const atmosphereAnchor = '    const densityR = atmosphereDensity(altitude, rayleighScale);\n    const densityM = atmosphereDensity(altitude, mieScale);';
   const atmosphereReplacement = [
     '    let volumeLocalPositionM = transpose(mat3x3<f32>(normalize(body.model[0].xyz), normalize(body.model[1].xyz), normalize(body.model[2].xyz))) * (samplePosition - center) * 149597870700.0;',
     '    let volumeSample = sampleVolumeAtmosphere(volumeLocalPositionM);',
@@ -99,17 +99,17 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '    let normalizedVolumeDensity = clamp(volumeSample.x / max(volumeAtmosphere.transforms[0].originM.w, 0.000001), 0.0, 1.0);',
     '    let densityR = select(baseDensityR, normalizedVolumeDensity, hasVolumeDensity);',
     '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, normalizedVolumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity)'
-  ].join('\\n');
+  ].join('\n');
   const atmosphereSamplesAnchor = '  let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));';
   const atmosphereSamplesReplacement = [
     '  let volumeSampleStride = max(volumeAtmosphere.transforms[0].spacingM.w, 1.0);',
     '  let samples = u32(clamp(body.surfaceParams.w / sqrt(volumeSampleStride), 2.0, 16.0));'
-  ].join('\\n');
+  ].join('\n');
   const cloudSamplesAnchor = '  let sampleCount = u32(clamp(3.0 + detailLevel * 1.5, 4.0, 12.0));';
   const cloudSamplesReplacement = [
     '  let cloudSampleStride = max(volumeAtmosphere.transforms[3].spacingM.w, 1.0);',
     '  let sampleCount = u32(clamp((3.0 + detailLevel * 1.5) / sqrt(cloudSampleStride), 4.0, 12.0));'
-  ].join('\\n');
+  ].join('\n');
   // Keep this anchor synchronized with the active cloud-volume shader. The cloud
   // field now receives vertical profile, distribution and transition parameters.
   const cloudAnchor = '    var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);';
@@ -118,9 +118,9 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '    let volumeSample = sampleVolumeAtmosphere(volumeLocalPositionM);',
     '    var density = cloudField(radialDirection, drift, verticalCoordinate, scale, coverage, erosion, banding, cloudDistribution, cloudTransition);',
     '    if (volumeBrickAvailable(volumeAtmosphere.transforms[3])) { density *= clamp(volumeSample.w / max(volumeAtmosphere.transforms[3].originM.w, 0.000001), 0.0, 1.0); }'
-  ].join('\\n');
+  ].join('\n');
   if (!shader.includes(atmosphereAnchor) || !shader.includes(cloudAnchor) || !shader.includes(atmosphereSamplesAnchor) || !shader.includes(cloudSamplesAnchor)) throw new Error('Active atmosphere shader anchors were not found.');
-  return shader.replace(atmosphereAnchor, atmosphereReplacement).replace(cloudAnchor, cloudReplacement).replace(atmosphereSamplesAnchor, atmosphereSamplesReplacement).replace(cloudSamplesAnchor, cloudSamplesReplacement) + '\\n' + VOLUME_ATMOSPHERE_WGSL;
+  return shader.replace(atmosphereAnchor, atmosphereReplacement).replace(cloudAnchor, cloudReplacement).replace(atmosphereSamplesAnchor, atmosphereSamplesReplacement).replace(cloudSamplesAnchor, cloudSamplesReplacement) + '\n' + VOLUME_ATMOSPHERE_WGSL;
 }
 
 export interface VolumeAtmosphereAtlasBinding {

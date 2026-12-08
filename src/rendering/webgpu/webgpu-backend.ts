@@ -385,6 +385,15 @@ fn angularDiskOverlap(sourceRadius: f32, occluderRadius: f32, separation: f32) -
   let area = r * r * acos(x) + q * q * acos(y) - 0.5 * sqrt(max(0.0, (-d + r + q) * (d + r - q) * (d - r + q) * (d + r + q)));
   return clamp(area / (3.14159265 * r * r), 0.0, 1.0);
 }
+fn planetaryHorizonVisibility(samplePosition: vec3<f32>, sunDirection: vec3<f32>, sunDistance: f32, planetCenter: vec3<f32>, planetRadius: f32) -> f32 {
+  let sampleOffset = samplePosition - planetCenter;
+  let sampleRadius = max(length(sampleOffset), planetRadius + 0.000001);
+  let toPlanetDirection = -sampleOffset / sampleRadius;
+  let planetAngularRadius = asin(clamp(planetRadius / sampleRadius, 0.0, 0.999999));
+  let sunAngularRadius = asin(clamp(body.lighting.z / max(sunDistance, 0.000001), 0.0, 0.999999));
+  let separation = acos(clamp(dot(normalize(sunDirection), toPlanetDirection), -1.0, 1.0));
+  return 1.0 - angularDiskOverlap(sunAngularRadius, planetAngularRadius, separation);
+}
 fn surfaceShadowVisibility(worldPosition: vec3<f32>) -> f32 {
   if (body.sunPosition.w < 0.5) { return 1.0; }
   let toSun = body.sunPosition.xyz - worldPosition;
@@ -669,7 +678,9 @@ fn cloudVolume(worldPosition: vec3<f32>) -> vec4<f32> {
       interLayerShadow *= exp(-thirdOpticalDepth);
     }
     let planetShadow = surfaceShadowVisibility(samplePosition);
-    let directLight = max(dot(radialDirection, sunDirection), 0.0);
+    // Clouds use the same finite stellar disc and planetary horizon as the atmospheric shell.
+    let horizonVisibility = planetaryHorizonVisibility(samplePosition, sunDirection, length(body.sunPosition.xyz - samplePosition), center, groundRadius);
+    let directLight = max(dot(radialDirection, sunDirection), 0.0) * horizonVisibility;
     let solarIrradiance = max(body.lighting.x, 0.0);
     let illumination = solarIrradiance * (0.24 + 0.76 * directLight * selfShadow * interLayerShadow * planetShadow);
     let stepOptical = density * opacity * stepLength / max(thickness, 0.000001) * 1.85;

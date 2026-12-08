@@ -135,6 +135,9 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.ok(backend.includes('return pow(max(sin(shapedVerticalCoordinate'));
   assert.ok(backend.includes('cloudVerticalEnvelope(verticalCoordinate, cloudOptics.w, verticalExponent)'));
   assert.match(backend, /cloudRadiance \+= cloudTint \* cloudAlbedo/);
+  assert.match(backend, /fn planetaryHorizonVisibility\\(/);
+  assert.match(backend, /let horizonVisibility = planetaryHorizonVisibility\\(samplePosition, sunDirection/);
+  assert.match(backend, /max\\(dot\\(radialDirection, sunDirection\\), 0\\.0\\) \\* horizonVisibility/);
   assert.match(backend, /cloud\.thicknessRatio/);
   assert.match(backend, /cloud\.verticalPeakOffset \?\? 0/);
   assert.match(backend, /frame\.cloudDetail/);

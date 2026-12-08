@@ -54,7 +54,15 @@ export class WebGPUGeodesicSurfaceRenderer {
     const shader = device.createShaderModule({ code: WGSL });
     const info = await shader.getCompilationInfo();
     const errors = info.messages.filter((item: any) => item.type === 'error');
-    if (errors.length) throw new Error('Geodesic WGSL compilation failed: ' + errors.map((item: any) => item.message).join('; '));
+    if (errors.length) {
+      const details = errors.map((item: any) => {
+        const location = Number.isInteger(item.lineNum)
+          ? ':' + item.lineNum + ':' + (item.linePos ?? 1)
+          : '';
+        return 'geodesic shader' + location + ': ' + item.message;
+      });
+      throw new Error('WGSL compilation failed: ' + details.join('; '));
+    }
     const layout = device.createBindGroupLayout({ entries: [
       { binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 352 } },
       { binding: 1, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },

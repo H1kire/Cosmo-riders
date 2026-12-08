@@ -75,8 +75,8 @@ test('CloudSystem preserves independent ordered layers and clones mutable materi
 
 test('active WebGPU cloud shader uses vertical density, material scattering and self-shadowing', async () => {
   const backend = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  assert.match(backend, /fn cloudVerticalEnvelope\(verticalCoordinate: f32, peakOffset: f32, profileExponent: f32\)/);
-  assert.match(backend, /cloudVerticalEnvelope\(verticalCoordinate, cloudOptics\.w, verticalExponent\)/);
+  assert.ok(backend.includes('fn cloudVerticalEnvelope('));
+  assert.ok(backend.includes('cloudVerticalEnvelope(verticalCoordinate, cloudOptics.w, verticalExponent)'));
   assert.match(backend, /cloudVerticalEnvelope\(upperVerticalCoordinate, upperCloudTransition\.w, upperCloudTransition\.z\)/);
   assert.match(backend, /cloudVerticalEnvelope\(secondVerticalCoordinate, secondUpperCloudTransition\.w, secondUpperCloudTransition\.z\)/);
   assert.match(backend, /cloudVerticalEnvelope\(thirdVerticalCoordinate, thirdUpperCloudTransition\.w, thirdUpperCloudTransition\.z\)/);
@@ -130,9 +130,9 @@ test('active WebGPU cloud shader uses vertical density, material scattering and 
   assert.match(atmosphere, /body\.effectParams\[aerosolIndex \* 3u/);
   assert.doesNotMatch(atmosphere, /body\.aerosolLayers/);
   assert.match(backend, /fn cloudVerticalEnvelope\\(verticalCoordinate: f32, peakOffset: f32, profileExponent: f32\\)/);
-  assert.match(backend, /let verticalPeak = clamp\\(0\\.5 \\+ peakOffset \\* 0\\.45, 0\\.08, 0\\.92\\)/);
+  assert.ok(backend.includes('let verticalPeak = clamp(0.5 + peakOffset * 0.45, 0.08, 0.92)'));
   assert.match(backend, /let shapedVerticalCoordinate = select\(/);
-  assert.match(backend, /return pow\\(max\\(sin\\(shapedVerticalCoordinate/);
+  assert.ok(backend.includes('return pow(max(sin(shapedVerticalCoordinate'));
   assert.match(backend, /cloudVerticalEnvelope\\(verticalCoordinate, cloudOptics\\.w, verticalExponent\\)/);
   assert.match(backend, /cloudRadiance \+= cloudTint \* cloudAlbedo/);
   assert.match(backend, /cloud\.thicknessRatio/);

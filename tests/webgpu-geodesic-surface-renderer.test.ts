@@ -23,6 +23,7 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
   const entries = bindGroupLayout.entries as Array<{ binding: number; visibility: number }>;
   assert.equal(entries.find(entry => entry.binding === 0)?.visibility, 3, 'uniform is used by vertex and fragment stages');
   assert.equal(entries.find(entry => entry.binding === 3)?.visibility, 1, 'height texture is vertex-only');
+  assert.equal(entries.find(entry => entry.binding === 12)?.visibility, 1, 'geological relief is vertex-only');
   for (const binding of [7, 8, 9, 10, 11]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 3, `solid volume binding ${binding} is available to vertex and fragment stages`);
   for (const binding of [1, 2, 4, 5, 6]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 2, `binding ${binding} is fragment-only`);
   renderer.uploadMesh({
@@ -308,7 +309,11 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('textureLoad(solidPorosityTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidCompositionTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidFractionTex, samplePoint, 0).r'));
+  assert.ok(source.includes('solidCoordinate >= vec3<f32>(0.0)'));
+  assert.ok(source.includes('textureLoad(solidReliefTex, vec3<i32>(p0.x, p0.y, p0.z), 0).r'));
+  assert.ok(source.includes('geologicalReliefM = mix(z0, z1, blend.z)'));
   assert.ok(source.includes('let solidSample = solidCoordinate - normalize(input.normal) * 2.0'));
+  assert.ok(source.includes('@group(0) @binding(12) var solidReliefTex: texture_3d<f32>;'));
   assert.ok(source.includes('let solidDensity = textureLoad(solidDensityTex, solidPoint, 0).r'));
   assert.ok(source.includes('let meltSignal = clamp(1.0 - solidFraction, 0.0, 1.0)'));
   assert.ok(source.includes('geologicalReliefM = clamp('));

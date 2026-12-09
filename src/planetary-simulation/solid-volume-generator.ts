@@ -1,0 +1,156 @@
+import type { VolumeFieldBrick } from './contracts/volume-field.ts';
+import type { SurfaceProfile } from '../rendering/geodesic/surface-profile-types.ts';
+import { createVolumeFieldBrick } from './volume-field.ts';
+import { createVolumeMaterialCatalog, type VolumeMaterialCatalog } from './volume-materials.ts';
+
+export interface SolidVolumePatchRequest {
+  readonly profile: SurfaceProfile;
+  /** Body-local Cartesian XYZ centre of this subsurface sample block, in metres. */
+  readonly centerM: readonly [number, number, number];
+  readonly spacingM: number;
+  readonly revision: number;
+  readonly dimensions?: 18;
+}
+
+export interface SolidVolumePatch {
+  readonly catalog: VolumeMaterialCatalog;
+  readonly bricks: readonly VolumeFieldBrick[];
+  readonly centerM: readonly [number, number, number];
+  readonly maximumDepthM: number;
+}
+
+const clamp = (value: number, minimum = 0, maximum = 1): number =>
+  Math.max(minimum, Math.min(maximum, value));
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = clamp((value - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+function hash3(x: number, y: number, z: number, seed: number): number {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) +
+    Math.imul(z | 0, 2147483647) + Math.imul(seed | 0, 1274126177)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967295;
+}
+
+/**
+ * Builds a deterministic Cartesian XYZ sample block inside a solid body.
+ * This first solid-domain field uses a documented parametric crust model;
+ * it is not a claim of a fully simulated mantle, core or fluid solver.
+ */
+export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidVolumePatch {
+  const { profile } = request;
+  const centerM = [...request.centerM] as [number, number, number];
+  const radiusM = profile.meanRadiusM;
+  const centerRadiusM = Math.hypot(...centerM);
+  const dimensions = request.dimensions ?? 18;
+
+  if (!profile.bodyId.trim() || !Number.isFinite(radiusM) || radiusM <= 0 ||
+      !Number.isFinite(profile.gravityMS2) || profile.gravityMS2 <= 0 ||
+      !Number.isFinite(profile.temperatureK) || profile.temperatureK < 0) {
+    throw new RangeError('Solid volume patch requires a valid solid-body profile.');
+  }
+  if (!centerM.every(Number.isFinite) || centerRadiusM <= 0 || centerRadiusM > radiusM) {
+    throw new RangeError('Solid volume patch centre must lie inside the body in local XYZ metres.');
+  }
+  if (!Number.isFinite(request.spacingM) || request.spacingM <= 0) {
+    throw new RangeError('Solid volume patch spacing must be positive metres.');
+  }
+  if (!Number.isInteger(request.revision) || request.revision < 0) {
+    throw new RangeError('Solid volume patch revision must be a non-negative integer.');
+  }
+  if (!Number.isInteger(dimensions) || dimensions < 4 || dimensions > 18) {
+    throw new RangeError('Solid volume patch dimensions must be an integer in [4, 18].');
+  }
+  if (profile.kind === 'gas-giant' || profile.kind === 'ice-giant') {
+    throw new TypeError('Gas and ice giants do not receive a solid geological volume patch.');
+  }
+
+  const halfSpanM = (dimensions - 1) * request.spacingM * 0.5;
+  const originM = centerM.map(value => value - halfSpanM) as [number, number, number];
+  const dimensions3 = [dimensions, dimensions, dimensions] as const;
+  const sampleCount = dimensions ** 3;
+  const roles = ['density', 'temperature', 'porosity', 'composition', 'solid-fraction'] as const;
+  const fieldIds = roles.map(role => profile.bodyId + ':solid:' + role);
+  const channelSpecs = [
+    { id: 'solid-density', fieldId: fieldIds[0], domain: 'solid' as const, quantity: 'density' as const, unit: 'kg/m3' as const, role: 'density' as const, minimum: 0, maximum: 15000 },
+    { id: 'solid-temperature', fieldId: fieldIds[1], domain: 'solid' as const, quantity: 'temperature' as const, unit: 'K' as const, role: 'temperature' as const, minimum: 0, maximum: 10000 },
+    { id: 'solid-porosity', fieldId: fieldIds[2], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'porosity' as const, minimum: 0, maximum: 1 },
+    { id: 'solid-composition', fieldId: fieldIds[3], domain: 'solid' as const, quantity: 'composition' as const, unit: '1' as const, role: 'composition' as const, minimum: 0, maximum: 1 },
+    { id: 'solid-fraction', fieldId: fieldIds[4], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'solid-fraction' as const, minimum: 0, maximum: 1 }
+  ];
+  const catalog = createVolumeMaterialCatalog(profile.bodyId, request.revision, channelSpecs);
+  const buffers = roles.map(() => new Float32Array(sampleCount));
+  const iron = Math.max(0, profile.ironFraction);
+  const silicate = Math.max(0, profile.silicateFraction);
+  const sulfur = Math.max(0, profile.sulfurFraction);
+  const ice = Math.max(0, profile.iceFraction);
+  const compositionTotal = Math.max(1e-9, iron + silicate + sulfur + ice);
+  const ironShare = iron / compositionTotal;
+  const silicateShare = silicate / compositionTotal;
+  const sulfurShare = sulfur / compositionTotal;
+  const iceShare = ice / compositionTotal;
+  const grainDensity = 7870 * ironShare + 2900 * silicateShare + 2200 * sulfurShare + 920 * iceShare;
+  const maximumDepthM = Math.min(radiusM, halfSpanM * Math.sqrt(3) + (radiusM - centerRadiusM));
+
+  for (let z = 0; z < dimensions; z++) {
+    for (let y = 0; y < dimensions; y++) {
+      for (let x = 0; x < dimensions; x++) {
+        const index = (z * dimensions + y) * dimensions + x;
+        const position: [number, number, number] = [
+          originM[0] + x * request.spacingM,
+          originM[1] + y * request.spacingM,
+          originM[2] + z * request.spacingM
+        ];
+        const radialDistanceM = Math.hypot(...position);
+        if (radialDistanceM > radiusM) continue;
+        const depthM = radiusM - radialDistanceM;
+        const macroNoise = hash3(Math.floor(position[0] / (request.spacingM * 4)),
+          Math.floor(position[1] / (request.spacingM * 4)),
+          Math.floor(position[2] / (request.spacingM * 4)), profile.seed);
+        const grainNoise = hash3(x, y, z, profile.seed ^ 0x51f15e);
+        const compaction = clamp(depthM / Math.max(1, radiusM * 0.02));
+        const porosity = clamp((0.34 * Math.exp(-depthM / 8500) +
+          (grainNoise - 0.5) * 0.035) * (1 - profile.tectonicActivity * 0.12), 0.015, 0.48);
+        const pressurePa = Math.max(0, profile.pressurePa) + depthM * grainDensity * profile.gravityMS2;
+        const compression = clamp(pressurePa / 2.5e11, 0, 0.12);
+        const temperatureK = Math.min(10000, profile.temperatureK + depthM * 0.025 +
+          compaction * 18 + (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
+        const densityKgM3 = grainDensity * (1 - porosity) * (1 + compression);
+        const solidFraction = 1 - porosity;
+
+        buffers[0][index] = densityKgM3;
+        buffers[1][index] = temperatureK;
+        buffers[2][index] = porosity;
+        buffers[3][index] = clamp(ironShare + (macroNoise - 0.5) * 0.08);
+        buffers[4][index] = solidFraction;
+      }
+    }
+  }
+
+  const common = {
+    bodyId: profile.bodyId,
+    revision: request.revision,
+    brickCoord: centerM.map(value => Math.floor(value / (dimensions * request.spacingM))) as [number, number, number],
+    originM,
+    spacingM: [request.spacingM, request.spacingM, request.spacingM] as const,
+    dimensions: dimensions3
+  };
+  const bricks = roles.map((role, index) => createVolumeFieldBrick({
+    ...common,
+    fieldId: fieldIds[index],
+    domain: 'solid',
+    quantity: role === 'density' ? 'density' : role === 'temperature' ? 'temperature' : role === 'composition' ? 'composition' : 'scalar',
+    unit: role === 'density' ? 'kg/m3' : role === 'temperature' ? 'K' : '1',
+    values: buffers[index]
+  }));
+
+  return Object.freeze({
+    catalog,
+    bricks: Object.freeze(bricks),
+    centerM: Object.freeze(centerM),
+    maximumDepthM
+  });
+}

@@ -1061,13 +1061,13 @@ export class WebGPUBackend {
     this.emptyVolumeAtmosphereTexture = this.device.createTexture({
       size: { width: 1, height: 1, depthOrArrayLayers: 1 }, dimension: '3d', format: 'r32float', usage: TEXTURE_USAGE.TEXTURE_BINDING
     });
-    this.emptyVolumeAtmosphereBuffer = this.device.createBuffer({ size: 192, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
-    this.device.queue.writeBuffer(this.emptyVolumeAtmosphereBuffer, 0, new ArrayBuffer(192));
+    this.emptyVolumeAtmosphereBuffer = this.device.createBuffer({ size: 1536, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+    this.device.queue.writeBuffer(this.emptyVolumeAtmosphereBuffer, 0, new ArrayBuffer(1536));
     const emptyView = this.emptyVolumeAtmosphereTexture.createView({ dimension: '3d' });
     this.emptyVolumeAtmosphereBindGroup = this.device.createBindGroup({ layout: this.volumeAtmosphereBindGroupLayout, entries: [
       { binding: 0, resource: emptyView }, { binding: 1, resource: emptyView },
       { binding: 2, resource: emptyView }, { binding: 3, resource: emptyView },
-      { binding: 4, resource: { buffer: this.emptyVolumeAtmosphereBuffer, offset: 0, size: 192 } }
+      { binding: 4, resource: { buffer: this.emptyVolumeAtmosphereBuffer, offset: 0, size: 1536 } }
     ] });
     const effectLayout = this.device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout, this.volumeAtmosphereBindGroupLayout] });
     this.effectPipeline = await this.device.createRenderPipelineAsync({

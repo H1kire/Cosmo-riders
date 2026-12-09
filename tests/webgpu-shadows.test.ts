@@ -33,7 +33,7 @@ test('active WebGPU sphere and geodesic pipelines calculate finite-disc shadows 
  assert.match(backend,/minBindingSize: 576/);
  assert.match(geo,/fn shadowVisibility\(/);
  assert.match(geo,/shadowOccluders: array<vec4<f32>, 8>/);
- assert.match(geo,/minBindingSize: 352/);
+ assert.match(geo,/minBindingSize: 416/);
 });
 
 test('live solar scene forwards simulation occluders to rings and avoids whole-body eclipse dimming',async()=>{

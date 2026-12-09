@@ -88,6 +88,15 @@ test('geodesic WGSL bilinearly samples continuous page coordinates for height di
   assert.ok(!source.includes('floor(input.uv * max(resolution - 1.0'));
 });
 
+test('initial geodesic cover draws ready page-backed tiles while remaining tiles upload', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');
+  const readyBlock = source.slice(source.indexOf('const readyItems=targetItems.filter'), source.indexOf('return false;', source.indexOf('const readyItems=targetItems.filter')));
+  assert.ok(source.includes('const readyItems=targetItems.filter(item=>item.layer!==undefined&&renderer.hasMesh(item.key));'));
+  assert.ok(readyBlock.includes('this.drawTileStates(pass,readyItems'));
+  assert.ok(readyBlock.includes('return true;'));
+});
+
 test('geodesic renderer initialization errors are retained and do not trigger a per-frame retry loop', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8');

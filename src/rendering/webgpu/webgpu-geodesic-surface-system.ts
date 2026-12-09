@@ -648,6 +648,14 @@ export class WebGPUGeodesicSurfaceSystem {
       this.frameBodiesWaitingTarget++;
       this.frameMissingPageTiles+=targetItems.filter(item=>item.layer===undefined).length;
       this.frameMissingMeshTiles+=targetItems.filter(item=>!renderer.hasMesh(item.key)).length;
+      // The smooth coverage sphere is already drawn underneath this renderer.
+      // Paint every tile that is ready now instead of hiding the entire generated
+      // surface until the slowest visible page/mesh finishes uploading.
+      const readyItems=targetItems.filter(item=>item.layer!==undefined&&renderer.hasMesh(item.key));
+      if(readyItems.length>0){
+        this.drawTileStates(pass,readyItems,renderer,viewProjection,model,profile.meanRadiusM,lightDirection,cameraPosition,{morph:bodyMorph});
+        return true;
+      }
       return false;
     }
     this.drawTileStates(pass, targetItems, renderer, viewProjection, model, profile.meanRadiusM, lightDirection, cameraPosition, { morph: bodyMorph });

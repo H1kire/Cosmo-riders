@@ -56,8 +56,10 @@ function magmaIntrusionStrength(
   const planeA = Math.abs(Math.sin(x * 0.73 + y * 0.31 + z * 0.17));
   const planeB = Math.abs(Math.sin(x * -0.19 + y * 0.61 + z * 0.47 + 1.7));
   const planeC = Math.abs(Math.sin(x * 0.43 + y * -0.23 + z * 0.67 + 3.1));
-  const corridorA = 1 - smoothstep(0.025, 0.16, Math.max(planeA, planeB));
-  const corridorB = 1 - smoothstep(0.025, 0.16, Math.max(planeB, planeC));
+  // Keep fracture bands wide enough to survive the finite voxel spacing.
+  // Intersections reinforce the conduits, while individual bands remain visible.
+  const corridorA = 1 - smoothstep(0.08, 0.42, Math.max(planeA, planeB));
+  const corridorB = 1 - smoothstep(0.08, 0.42, Math.max(planeB, planeC));
   const corridor = Math.max(corridorA, corridorB);
   const shallowGate = smoothstep(700, 4500, depthM);
   const deepGate = 1 - smoothstep(45_000, 95_000, depthM);

@@ -108,6 +108,8 @@ export interface WebGPUFrame {
   bodies: readonly WebGPUBodyDraw[];
   /** Per-body sparse volume bindings; released after the frame is submitted. */
   volumeAtmosphere?: ReadonlyMap<string, VolumeAtmosphereGpuBindings>;
+  /** Per-body solid XYZ GPU residency leases, held through this frame's submission. */
+  solidVolumes?: ReadonlyMap<string, SolidVolumeGpuLease>;
   focusedBodyId?: string | null;
   orbits: readonly WebGPUOrbitDraw[];
   rings: readonly WebGPURingDraw[];

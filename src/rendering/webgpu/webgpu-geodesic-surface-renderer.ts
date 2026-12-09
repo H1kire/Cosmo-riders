@@ -407,6 +407,8 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   var volumePorosity = 0.0;
   var volumeComposition = 0.0;
   var volumeSolidFraction = 0.0;
+  var peakMeltContent = 0.0;
+  var peakTemperatureK = 0.0;
   var volumeMask = 0.0;
   if (u.solidInfo.x > 0.5) {
     let coordinate = (input.bodyLocalPositionM - u.solidOrigin.xyz) / max(u.solidSpacing.xyz, vec3<f32>(0.000001));
@@ -418,11 +420,18 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       let sampleCoordinate = coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0);
       if (all(sampleCoordinate >= vec3<f32>(0.0)) && all(sampleCoordinate <= dimensions - vec3<f32>(1.0))) {
         let samplePoint = vec3<i32>(round(sampleCoordinate));
-        volumeDensity += textureLoad(solidDensityTex, samplePoint, 0).r;
-        volumeTemperature += textureLoad(solidTemperatureTex, samplePoint, 0).r;
-        volumePorosity += textureLoad(solidPorosityTex, samplePoint, 0).r;
-        volumeComposition += textureLoad(solidCompositionTex, samplePoint, 0).r;
-        volumeSolidFraction += textureLoad(solidFractionTex, samplePoint, 0).r;
+        let sampleDensity = textureLoad(solidDensityTex, samplePoint, 0).r;
+        let sampleTemperature = textureLoad(solidTemperatureTex, samplePoint, 0).r;
+        let samplePorosity = textureLoad(solidPorosityTex, samplePoint, 0).r;
+        let sampleComposition = textureLoad(solidCompositionTex, samplePoint, 0).r;
+        let sampleSolidFraction = textureLoad(solidFractionTex, samplePoint, 0).r;
+        volumeDensity += sampleDensity;
+        volumeTemperature += sampleTemperature;
+        volumePorosity += samplePorosity;
+        volumeComposition += sampleComposition;
+        volumeSolidFraction += sampleSolidFraction;
+        peakTemperatureK = max(peakTemperatureK, sampleTemperature);
+        peakMeltContent = max(peakMeltContent, clamp(1.0 - sampleSolidFraction, 0.0, 1.0));
         sampleCount += 1.0;
       }
     }
@@ -443,10 +452,16 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       let poreShade = 1.0 - poreContent * 0.32;
       let thermalTint = vec3<f32>(0.10, 0.025, 0.008) * thermalContent;
       let crustMaterialColor = baseColor * matrixTint * compactionTint * poreShade + thermalTint;
-      let meltContent = clamp(1.0 - volumeSolidFraction, 0.0, 1.0);
-      let magmaTint = smoothstep(0.08, 0.52, meltContent) * 0.82;
-      let volumeMaterialColor = mix(crustMaterialColor, vec3<f32>(1.35, 0.22, 0.025), magmaTint);
-      baseColor = mix(baseColor, volumeMaterialColor, 0.38 * volumeMask);
+      let meltContent = max(clamp(1.0 - volumeSolidFraction, 0.0, 1.0), peakMeltContent);
+      let magmaTint = smoothstep(0.035, 0.34, meltContent) * 0.96;
+      let volumeMaterialColor = mix(crustMaterialColor, vec3<f32>(1.48, 0.19, 0.018), magmaTint);
+      baseColor = mix(baseColor, volumeMaterialColor, 0.72 * volumeMask);
+      // A body-local fissure pattern reveals only the regions backed by sampled molten XYZ material.
+      let fissureA = abs(sin(dot(normalize(input.bodyLocalNormal), vec3<f32>(19.0, 7.0, 31.0)) * 118.0));
+      let fissureB = abs(sin(dot(normalize(input.bodyLocalNormal), vec3<f32>(5.0, 29.0, 13.0)) * 83.0));
+      let volumeFissure = (1.0 - smoothstep(0.035, 0.12, min(fissureA, fissureB))) *
+        smoothstep(0.16, 0.48, peakMeltContent) * volumeMask;
+      baseColor = mix(baseColor, vec3<f32>(1.55, 0.24, 0.025), volumeFissure * 0.88);
     }
   }
   let encodedNormal = textureSample(normalTex, surfaceSampler, input.uv, layer).xyz * 2.0 - vec3<f32>(1.0);
@@ -540,9 +555,12 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
     emissive = mix(moltenBase, hotFissure, fissure);
   }
   // The XYZ crust field contributes a restrained subsurface heat signal where its brick overlaps the visible surface.
-  let volumeHeat = clamp((volumeTemperature - 700.0) / 4300.0, 0.0, 1.0) * volumeMask;
-  let volumeGlow = vec3<f32>(1.0, 0.24, 0.045) * volumeHeat * (0.08 + clamp(volumeDensity / 15000.0, 0.0, 1.0) * 0.12) * (1.0 - clamp(volumeSolidFraction, 0.0, 1.0) * 0.35);
-  emissive += volumeGlow;
+  let volumeHeat = clamp((max(volumeTemperature, peakTemperatureK) - 700.0) / 2600.0, 0.0, 1.0) * volumeMask;
+  let volumeGlow = vec3<f32>(1.0, 0.19, 0.025) * volumeHeat *
+    (0.12 + clamp(volumeDensity / 15000.0, 0.0, 1.0) * 0.18) *
+    (1.0 - clamp(volumeSolidFraction, 0.0, 1.0) * 0.35);
+  let magmaFissureGlow = vec3<f32>(3.2, 0.58, 0.045) * volumeFissure;
+  emissive += volumeGlow + magmaFissureGlow;
   // Thermal emission is independent of stellar illumination and remains visible on the night side.
   let thermalRadiance = u.thermalEmission.rgb * max(u.thermalEmission.w, 0.0);
   let radiance = direct + ambientDiffuse + ambientSpecular + emissive + thermalRadiance;

@@ -78,7 +78,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 4, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 5, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 6, visibility: 2, sampler: { type: 'filtering' } },
-      ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }))
+      ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 3, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }))
     ] });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     const vertex = { module: shader, entryPoint: 'vs', buffers: [
@@ -315,8 +315,36 @@ struct VOut {
   let h01 = textureLoad(heightTex, vec2<i32>(p0.x, p1.y), layer, 0).r;
   let h11 = textureLoad(heightTex, p1, layer, 0).r;
   let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);
-  // The height channel is a physical radial offset in metres, not a color-only bump.
-  let radialOffsetM = heightM * u.params.z * u.params.w;
+  // Solid XYZ fields contribute a bounded physical relief term at the vertex stage.
+  // One inward sample keeps the cost low while making the volume affect actual geometry.
+  var geologicalReliefM = 0.0;
+  if (u.solidInfo.x > 0.5) {
+    let solidCoordinate = (input.direction * u.params.x - u.solidOrigin.xyz) /
+      max(u.solidSpacing.xyz, vec3<f32>(0.000001));
+    let solidSample = solidCoordinate - normalize(input.normal) * 2.0;
+    let solidDimensions = vec3<f32>(u.solidDimensions.xyz);
+    if (all(solidSample >= vec3<f32>(0.0)) &&
+        all(solidSample <= solidDimensions - vec3<f32>(1.0))) {
+      let solidPoint = vec3<i32>(round(solidSample));
+      let solidDensity = textureLoad(solidDensityTex, solidPoint, 0).r;
+      if (solidDensity > 0.0) {
+        let solidPorosity = textureLoad(solidPorosityTex, solidPoint, 0).r;
+        let solidComposition = textureLoad(solidCompositionTex, solidPoint, 0).r;
+        let solidFraction = textureLoad(solidFractionTex, solidPoint, 0).r;
+        let meltSignal = clamp(1.0 - solidFraction, 0.0, 1.0);
+        let compactionSignal = clamp(solidDensity / 4000.0, 0.0, 1.0);
+        geologicalReliefM = clamp(
+          (solidPorosity - 0.16) * 1800.0 +
+          (solidComposition - 0.32) * 1600.0 +
+          meltSignal * 2400.0 +
+          (compactionSignal - 0.5) * 400.0,
+          -1800.0, 3200.0
+        );
+      }
+    }
+  }
+  // The height channel and XYZ geology both displace the actual radial mesh.
+  let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM;
   let radiusRatio = 1.0 + radialOffsetM / max(u.params.x, 1.0);
   let local = input.direction * radiusRatio;
   let world = u.model * vec4<f32>(local, 1.0);

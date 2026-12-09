@@ -11,6 +11,8 @@ import { WebGPUBackend, summarizeFrameTimes, type WebGPUBodyDraw } from '../rend
 import { atmosphereScaleHeightRatio } from '../rendering/webgpu/atmosphere-scattering.ts';
 import { gasGiantProfileForId } from '../rendering/atmosphere/gas-giant-profile.ts';
 import type { VolumeMaterialCatalog } from '../planetary-simulation/volume-materials.ts';
+import { createAtmosphereVolumePatch } from '../planetary-simulation/atmosphere-volume-generator.ts';
+import type { AtmosphereVolumePatch } from '../planetary-simulation/atmosphere-volume-generator.ts';
 import type { GpuAtmosphereColumnLease } from '../rendering/atmosphere/volume-atmosphere-bridge.ts';
 import type { VolumeAtmosphereAtlasBinding, VolumeAtmosphereGpuBindings } from '../rendering/webgpu/volume-atmosphere-bindings.ts';
 
@@ -141,6 +143,7 @@ export type Solar3DAtmosphereVolumeProvider = (
 export class Solar3DView{
  [key: string]: any;
  private readonly surfaceProfileCache = new Map<string,{source:object;profile:ReturnType<typeof createGeologicalProfile>}>();
+ private readonly atmosphereVolumePatchCache = new Map<string,AtmosphereVolumePatch>();
  private atmosphereVolumeProvider: Solar3DAtmosphereVolumeProvider | null = null;
  private atmosphereVolumeProviderError: string | null = null;
  private requestedGraphics!:GraphicsSettings;
@@ -183,6 +186,37 @@ export class Solar3DView{
   this.atmosphereVolumeProviderError = null;
  }
  get atmosphereVolumeError(): string | null { return this.atmosphereVolumeProviderError; }
+ private createRuntimeAtmosphereVolumeSource(body:any,radialDirection:readonly number[],cameraDistanceM:number,viewportHeightPx:number):Solar3DAtmosphereVolumeSource|null{
+  const profile=this.atmosphereSystem.getProfile(body.id);
+  if(!profile||!this.webgpuBackend)return null;
+  const clouds=this.cloudSystem.getLayers(body.id);
+  const radialLength=Math.hypot(...radialDirection);
+  if(!Number.isFinite(radialLength)||radialLength<=1e-9)return null;
+  const radial=[radialDirection[0]/radialLength,radialDirection[1]/radialLength,radialDirection[2]/radialLength] as const;
+  const brickCoord=radial.map(value=>Math.round((value+1)*10000));
+  const cacheKey=body.id+':'+brickCoord.join(',');
+  let patch=this.atmosphereVolumePatchCache.get(cacheKey);
+  if(!patch){
+   const surfacePositionM=radial.map(value=>value*profile.groundRadiusM) as [number,number,number];
+   patch=createAtmosphereVolumePatch({profile,clouds,surfacePositionM,revision:1});
+   this.atmosphereVolumePatchCache.set(cacheKey,patch);
+   while(this.atmosphereVolumePatchCache.size>24){const oldest=this.atmosphereVolumePatchCache.keys().next().value;if(oldest===undefined)break;this.atmosphereVolumePatchCache.delete(oldest);}
+  }else{
+   this.atmosphereVolumePatchCache.delete(cacheKey);this.atmosphereVolumePatchCache.set(cacheKey,patch);
+  }
+  const spacingM=2*patch.maximumAltitudeM/17;
+  const channels={density:'atmosphere-density',cloudDensity:clouds.length?'cloud-density':undefined};
+  const lease=this.webgpuBackend.prepareAtmosphereVolumeColumn(patch.catalog,patch.bricks,{
+   bodyId:body.id,surfacePositionM:patch.surfacePositionM,radialDirection:patch.radialDirection,
+   altitudesM:[0,patch.maximumAltitudeM],channels
+  },{
+   cameraDistanceM,bodyRadiusM:profile.groundRadiusM,baseVoxelSizeM:spacingM,
+   viewportHeightPx:Math.max(1,viewportHeightPx),verticalFovRadians:Math.PI/3,
+   targetPixelsPerVoxel:1.25,maxLevel:4,minimumBodyPixels:0.25
+  });
+  if(!lease.views.length){lease.release();return null;}
+  return{catalog:patch.catalog,lease,channels};
+ }
  constructor(canvas){
   this.canvas=canvas;this.disposed=false;this.webgpuBackend=null;this.webgpuCanvas=canvas;this.backendPreference='webgpu';this.activeBackend='WebGPU';this.backendFallbackReason=null;this.ready=this.initialize();
  }
@@ -622,7 +656,19 @@ export class Solar3DView{
       if(!state || (!this.atmosphereSystem.getProfile(body.id) && this.cloudSystem.getLayers(body.id).length === 0)) continue;
       let source: Solar3DAtmosphereVolumeSource | null = null;
       try{
-       source = volumeProvider(body, state, { cameraPosition: eye, timeSeconds });
+       if(volumeProvider){
+        source=volumeProvider(body,state,{cameraPosition:eye,timeSeconds});
+       }else{
+        const draw=webgpuBodies.find(item=>item.id===body.id);
+        if(!draw)continue;
+        const worldDirection=[eye[0]-draw.position[0],eye[1]-draw.position[1],eye[2]-draw.position[2]];
+        const model=draw.model;
+        const axis0=norm([Number(model[0]),Number(model[1]),Number(model[2])]);
+        const axis1=norm([Number(model[4]),Number(model[5]),Number(model[6])]);
+        const axis2=norm([Number(model[8]),Number(model[9]),Number(model[10])]);
+        const localDirection=[dot(worldDirection,axis0),dot(worldDirection,axis1),dot(worldDirection,axis2)];
+        source=this.createRuntimeAtmosphereVolumeSource(body,localDirection,Math.hypot(...worldDirection)*AU,h/dpr);
+       }
        if(!source) continue;
        volumeAtmosphere.set(body.id, this.webgpuBackend.createVolumeAtmosphereBindings(source.lease, source.catalog, source.channels));
       }catch(error){
@@ -658,7 +704,7 @@ export class Solar3DView{
  }
  dispose(){
   if(this.disposed)return;
-  this.disposed=true;this.surfaceProfileCache.clear();this.longTaskObserver?.disconnect();
+  this.disposed=true;this.surfaceProfileCache.clear();this.atmosphereVolumePatchCache.clear();this.longTaskObserver?.disconnect();
   window.removeEventListener('graphics-settings-change',this.graphicsChangeHandler);
   if(this.webgpuLossHandler)window.removeEventListener('graphics-backend-lost',this.webgpuLossHandler);
   this.orbitSegmentCounts?.clear();this.orbitVisibilityStates?.clear();this.orbitSourceRefs?.clear();

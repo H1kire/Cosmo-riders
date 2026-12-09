@@ -910,13 +910,21 @@ test('secondary mineral precipitation is mirrored in Rust and TypeScript and adv
 test('geodesic mesh vertices and radial normals coincide along shared icosahedron edges', async () => {
  const { buildGeodesicTileMesh } = await import('../src/rendering/geodesic/tile-mesh.ts');
  const resolution = 32;
- const [leftTile, rightTile] = baseGeoTiles();
- const left = buildGeodesicTileMesh(leftTile, resolution, profile.meanRadiusM);
- const right = buildGeodesicTileMesh(rightTile, resolution, profile.meanRadiusM);
+ const face = 0;
+ const link = ICOSAHEDRON_ADJACENCY[face].edges[0];
+ const tiles = baseGeoTiles();
+ const left = buildGeodesicTileMesh(tiles[face], resolution, profile.meanRadiusM);
+ const right = buildGeodesicTileMesh(tiles[link.face], resolution, profile.meanRadiusM);
  const vertexIndex = (row:number,column:number) => row*(resolution+1)-row*(row-1)/2+column;
+ const edgeVertex = (edge:0|1|2,step:number):number => {
+  if(edge===0)return vertexIndex(0,step);
+  if(edge===1)return vertexIndex(step,resolution-step);
+  return vertexIndex(step,0);
+ };
  for (let step=0; step<=resolution; step++) {
-  const leftIndex = vertexIndex(0,step);
-  const rightIndex = vertexIndex(step,0);
+  const matchingStep = link.reversed ? resolution-step : step;
+  const leftIndex = edgeVertex(0,step);
+  const rightIndex = edgeVertex(link.edge,matchingStep);
   for (let axis=0; axis<3; axis++) {
    assert.ok(Math.abs(left.directions[leftIndex*3+axis]-right.directions[rightIndex*3+axis])<1e-6,
     'neighboring faces must use the same body-local edge direction');

@@ -80,9 +80,9 @@ function magmaChamberStrength(
   if (activity < 0.04) return 0;
 
   let strongestChamber = 0;
-  const horizontalRadiusM = Math.max(12_000, Math.min(42_000, radiusM * 0.006));
-  const verticalRadiusM = Math.max(5_000, Math.min(16_000, radiusM * 0.0022));
-  const chamberDepthM = Math.max(9_000, Math.min(32_000, radiusM * 0.0028));
+  const horizontalRadiusM = Math.max(radiusM * 0.0018, Math.min(42_000, radiusM * 0.006));
+  const verticalRadiusM = Math.max(radiusM * 0.0007, Math.min(16_000, radiusM * 0.0022));
+  const chamberDepthM = Math.max(radiusM * 0.001, Math.min(32_000, radiusM * 0.0028));
 
   // Three seeded body-local ellipsoids provide discrete magma reservoirs.
   // Their fixed directions keep chamber locations stable while the camera moves.

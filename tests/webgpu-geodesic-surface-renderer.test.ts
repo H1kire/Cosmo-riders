@@ -112,7 +112,7 @@ test('geodesic uniform updates reuse per-mesh storage and avoid allocations per 
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('uniformData: Float32Array'));
-  assert.ok(source.includes('uniformData: new Float32Array(88)'));
+  assert.ok(source.includes('uniformData: new Float32Array(104)'));
   assert.ok(source.includes('const data = mesh.uniformData'));
   assert.ok(!source.includes('Array.from(draw.model).slice'));
   assert.ok(source.includes('occluderCount==0u||u.sunPosition.w<=0.0'));
@@ -290,7 +290,10 @@ test('geodesic WGSL compilation failures include shader line and column', async 
 
 test('solid XYZ volume channels are bound as five 3D textures and sampled inside physical brick bounds', async () => {
   const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8');
+  const [source, system] = await Promise.all([
+    readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-system.ts', import.meta.url), 'utf8')
+  ]);
   for (const [binding, name] of [[7, 'solidDensityTex'], [8, 'solidTemperatureTex'], [9, 'solidPorosityTex'], [10, 'solidCompositionTex'], [11, 'solidFractionTex']] as const) {
     assert.ok(source.includes(`@group(0) @binding(${binding}) var ${name}: texture_3d<f32>;`));
   }
@@ -305,5 +308,5 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('textureLoad(solidCompositionTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidFractionTex, samplePoint, 0).r'));
   assert.ok(source.includes('emissive += volumeGlow'));
-  assert.ok(source.includes('solidVolume: this.activeSolidVolume ?? undefined'));
+  assert.ok(system.includes('solidVolume: this.activeSolidVolume ?? undefined'));
 });

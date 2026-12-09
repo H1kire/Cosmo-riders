@@ -12,6 +12,7 @@ import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
 import { thermalEmissionForSurface, type ThermalEmission } from '../materials/thermal-emission.ts';
 import { resolveRegionalThermalEmissions, resolveRegionalThermalLeafBindings, type RegionalThermalSurfaceBinding } from '../materials/regional-thermal-emission.ts';
 import type { ThermalReservoirSnapshot } from '../../planetary-simulation/contracts/thermal-reservoir.ts';
+import type { SolidVolumeGpuLease } from './solid-volume-gpu-bridge.ts';
 import { GeodesicSurfaceResidencyManager, isSurfaceDetailInRange } from '../geodesic/geodesic-surface-residency-manager.ts';
 
 export interface WebGPUGeodesicSurfaceSettings {
@@ -144,6 +145,7 @@ export class WebGPUGeodesicSurfaceSystem {
   private lastMeshTaskError:string|null=null;
   private topologyErrors=0;
   private lastTopologyError:string|null=null;
+  private activeSolidVolume: SolidVolumeGpuLease | null = null;
   private frameErrors=0;
   private lastFrameError:string|null=null;
 
@@ -276,9 +278,11 @@ export class WebGPUGeodesicSurfaceSystem {
     sunRadius = 0,
     shadowsEnabled = true,
     targetErrorPx = this.settings.meshResolution >= 64 ? 1.5 : 2.5,
-    remainingSurfaceBodies = 0
+    remainingSurfaceBodies = 0,
+    solidVolume?: SolidVolumeGpuLease
   ): boolean {
     if (this.disposed || profile.kind === 'gas-giant' || profile.kind === 'ice-giant') return false;
+    this.activeSolidVolume = solidVolume ?? null;
     this.frameBodiesAttempted++;
     this.frameShadowOccluders.set(shadowOccluders);
     this.frameSunRadius = shadowsEnabled ? sunRadius : 0;
@@ -873,7 +877,8 @@ export class WebGPUGeodesicSurfaceSystem {
         // All tiles on a body share one displacement phase, even when uploads finish asynchronously.
         morph: options.forceMorph ? 1 : Math.max(0, Math.min(1, options.morph ?? 1)),
         transitionAlpha: options.transitionAlpha,
-        transitionRole: options.transitionRole
+        transitionRole: options.transitionRole,
+        solidVolume: this.activeSolidVolume ?? undefined
       });
       if(drawn){const indexCount=renderer.getMeshIndexCount(item.key);this.meshLastUsedAt.set(item.key,clockNow());this.frameDrawCalls++;this.frameSubmittedVertices+=indexCount;this.frameTriangles+=Math.floor(indexCount/3);this.frameVisibleTiles.add(item.key);}
     }
@@ -942,6 +947,7 @@ export class WebGPUGeodesicSurfaceSystem {
     this.pendingMeshes.clear();
     this.desiredMeshes.clear();
     this.bodyMorphStartedAt.clear();
+    this.activeSolidVolume = null;
     this.meshLastUsedAt.clear();
   }
 }

@@ -11,6 +11,7 @@ test('Solar3DView forwards optional simulation atmosphere volumes into WebGPU fr
   assert.match(source, /createVolumeAtmosphereBindings\(source\.lease, source\.catalog, source\.channels\)/);
   assert.match(source, /volumeAtmosphere:volumeAtmosphere\.size\?volumeAtmosphere:undefined/);
   assert.match(source, /source\?\.lease\.release\(\)/);
+  assert.match(source, /try\s*\{\s*this\.webgpuBackend\.render\([\s\S]*?\}\s*finally\s*\{\s*for\(const bindings of volumeAtmosphere\.values\(\)\)bindings\.dispose\(\)/);
 });
 
 test('Solar3DView keeps procedural atmosphere path when no volume provider is registered', async () => {

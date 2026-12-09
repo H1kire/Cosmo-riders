@@ -35,6 +35,19 @@ function hash3(x: number, y: number, z: number, seed: number): number {
   return (h >>> 0) / 4294967295;
 }
 
+function valueNoise3(position: readonly [number, number, number], seed: number): number {
+  const x0 = Math.floor(position[0]), y0 = Math.floor(position[1]), z0 = Math.floor(position[2]);
+  const tx = smoothstep(0, 1, position[0] - x0);
+  const ty = smoothstep(0, 1, position[1] - y0);
+  const tz = smoothstep(0, 1, position[2] - z0);
+  const at = (x: number, y: number, z: number) => hash3(x, y, z, seed);
+  const z0Low = lerp(lerp(at(x0, y0, z0), at(x0 + 1, y0, z0), tx),
+    lerp(at(x0, y0 + 1, z0), at(x0 + 1, y0 + 1, z0), tx), ty);
+  const z0High = lerp(lerp(at(x0, y0, z0 + 1), at(x0 + 1, y0, z0 + 1), tx),
+    lerp(at(x0, y0 + 1, z0 + 1), at(x0 + 1, y0 + 1, z0 + 1), tx), ty);
+  return lerp(z0Low, z0High, tz);
+}
+
 function magmaIntrusionStrength(
   positionM: readonly [number, number, number],
   depthM: number,
@@ -242,11 +255,28 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
         buffers[4][index] = solidFraction;
         // Precompute one physical displacement channel so the vertex shader
         // needs only a single trilinear 3D lookup, not four material lookups.
+        const terrainScaleM = Math.max(12_000, Math.min(90_000, radiusM * 0.008));
+        const terrainPosition: [number, number, number] = [
+          position[0] / terrainScaleM,
+          position[1] / terrainScaleM,
+          position[2] / terrainScaleM
+        ];
+        const macroTerrain = valueNoise3(terrainPosition, profile.seed ^ 0x6d2b79f5);
+        const detailScale = terrainScaleM * 0.32;
+        const detailTerrain = valueNoise3([
+          position[0] / detailScale,
+          position[1] / detailScale,
+          position[2] / detailScale
+        ], profile.seed ^ 0x1b56c4e9);
+        const ridgedTerrain = 1 - Math.abs(detailTerrain * 2 - 1);
+        const coherentTerrainReliefM = (macroTerrain - 0.5) * 1400 +
+          (ridgedTerrain - 0.5) * 520;
         buffers[5][index] = clamp(
-          (porosity - 0.16) * 1800 +
-          (buffers[3][index] - 0.32) * 1600 +
-          meltFraction * 2400 +
-          (clamp(densityKgM3 / 4000, 0, 1) - 0.5) * 400,
+          (porosity - 0.16) * 1100 +
+          (buffers[3][index] - 0.32) * 900 +
+          meltFraction * 1800 +
+          (clamp(densityKgM3 / 4000, 0, 1) - 0.5) * 260 +
+          coherentTerrainReliefM,
           -1800, 3200
         );
       }

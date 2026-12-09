@@ -312,6 +312,12 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('volumeTemperature *= inverseSampleCount'));
   assert.ok(source.includes('volumeDensity *= inverseSampleCount'));
   assert.ok(source.includes('volumeMask = clamp(sampleCount / 4.0, 0.0, 1.0)'));
+  assert.ok(source.includes('let ironContent = clamp(volumeComposition, 0.0, 1.0)'));
+  assert.ok(source.includes('let densityContent = clamp(volumeDensity / 15000.0, 0.0, 1.0)'));
+  assert.ok(source.includes('let matrixTint = mix(vec3<f32>(0.76, 0.83, 0.91), vec3<f32>(1.22, 0.94, 0.72), ironContent)'));
+  assert.ok(source.includes('baseColor = mix(baseColor, volumeMaterialColor, 0.38 * volumeMask)'));
+  assert.ok(source.includes('let volumeRoughness = clamp(0.48 + volumePorosity * 0.44 - densityContent * 0.12, 0.12, 0.95)'));
+  assert.ok(source.includes('roughness = mix(roughness, volumeRoughness, 0.42 * volumeMask)'));
   assert.ok(source.includes('emissive += volumeGlow'));
   assert.ok(system.includes('solidVolume: this.activeSolidVolume ?? undefined'));
 });

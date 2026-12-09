@@ -23,6 +23,7 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
   const entries = bindGroupLayout.entries as Array<{ binding: number; visibility: number }>;
   assert.equal(entries.find(entry => entry.binding === 0)?.visibility, 3, 'uniform is used by vertex and fragment stages');
   assert.equal(entries.find(entry => entry.binding === 3)?.visibility, 1, 'height texture is vertex-only');
+  for (const binding of [7, 8, 9, 10, 11]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 3, `solid volume binding ${binding} is available to vertex and fragment stages`);
   for (const binding of [1, 2, 4, 5, 6]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 2, `binding ${binding} is fragment-only`);
   renderer.uploadMesh({
     tileKey: '0:root', resolution: 2, radiusM: 10,
@@ -307,6 +308,11 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('textureLoad(solidPorosityTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidCompositionTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidFractionTex, samplePoint, 0).r'));
+  assert.ok(source.includes('let solidSample = solidCoordinate - normalize(input.normal) * 2.0'));
+  assert.ok(source.includes('let solidDensity = textureLoad(solidDensityTex, solidPoint, 0).r'));
+  assert.ok(source.includes('let meltSignal = clamp(1.0 - solidFraction, 0.0, 1.0)'));
+  assert.ok(source.includes('geologicalReliefM = clamp('));
+  assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM'));
   assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));
   assert.ok(source.includes('coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0)'));
   assert.ok(source.includes('volumeTemperature *= inverseSampleCount'));

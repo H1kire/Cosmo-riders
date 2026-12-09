@@ -131,6 +131,29 @@ test('solid volume generator forms localized XYZ magma intrusion corridors', () 
 });
 
 
+
+test('solid volume generator creates seeded, spatially bounded magma chambers', () => {
+  const quiet = createSolidVolumePatch({
+    profile: { ...earth, volcanicActivity: 0, tectonicActivity: 0 },
+    centerM: [0, 0, 0], spacingM: 18_000, revision: 9, dimensions: 18
+  });
+  const active = createSolidVolumePatch({
+    profile: { ...earth, volcanicActivity: 1, tectonicActivity: 1 },
+    centerM: [0, 0, 0], spacingM: 18_000, revision: 9, dimensions: 18
+  });
+  const temperature = active.bricks.find(brick => brick.quantity === 'temperature')!;
+  const quietTemperature = quiet.bricks.find(brick => brick.quantity === 'temperature')!;
+  const density = active.bricks.find(brick => brick.quantity === 'density')!;
+  const activeSamples = temperature.values.filter((value, index) => density.values[index] > 0);
+  const quietDensity = quiet.bricks.find(brick => brick.quantity === 'density')!;
+  const quietSamples = quietTemperature.values.filter((value, index) => quietDensity.values[index] > 0);
+  assert.ok(activeSamples.length > 0 && quietSamples.length > 0);
+  assert.ok(Math.max(...activeSamples) > Math.max(...quietSamples) + 500,
+    'seeded magma reservoirs should create strong local thermal anomalies');
+  assert.ok(Math.min(...activeSamples) < Math.max(...activeSamples) - 250,
+    'magma chambers must remain spatially bounded rather than heating the entire interior uniformly');
+});
+
 test('solid volume generator confines volcanic thermal anomalies to active fracture zones', () => {
   const quiet = createSolidVolumePatch({
     profile: { ...earth, volcanicActivity: 0, tectonicActivity: 0 },

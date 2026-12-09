@@ -186,9 +186,10 @@ test('WebGPU star shader renders seeded photosphere granulation and spots',async
 
 test('empty atmosphere bind group allocates the full 32-brick transform uniform', async () => {
   const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
-  assert.match(source, /minBindingSize: 1536/);
-  assert.match(source, /emptyVolumeAtmosphereBuffer = this\.device\.createBuffer\(\{ size: 1536/);
+  const backend = await readFile(new URL('../src/rendering/webgpu/webgpu-backend.ts', import.meta.url), 'utf8');
+  const bindings = await readFile(new URL('../src/rendering/webgpu/volume-atmosphere-bindings.ts', import.meta.url), 'utf8');
+  assert.match(bindings, /minBindingSize: 1536/);
+  assert.match(backend, /emptyVolumeAtmosphereBuffer = this\.device\.createBuffer\(\{ size: 1536/);
   assert.match(source, /new ArrayBuffer\(1536\)/);
   assert.match(source, /buffer: this\.emptyVolumeAtmosphereBuffer, offset: 0, size: 1536/);
 });

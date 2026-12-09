@@ -10,6 +10,9 @@ import { createGeologicalProfile, surfaceSeedForId } from '../rendering/geodesic
 import { WebGPUBackend, summarizeFrameTimes, type WebGPUBodyDraw } from '../rendering/webgpu/webgpu-backend.ts';
 import { atmosphereScaleHeightRatio } from '../rendering/webgpu/atmosphere-scattering.ts';
 import { gasGiantProfileForId } from '../rendering/atmosphere/gas-giant-profile.ts';
+import type { VolumeMaterialCatalog } from '../planetary-simulation/volume-materials.ts';
+import type { GpuAtmosphereColumnLease } from '../rendering/atmosphere/volume-atmosphere-bridge.ts';
+import type { VolumeAtmosphereAtlasBinding, VolumeAtmosphereGpuBindings } from '../rendering/webgpu/volume-atmosphere-bindings.ts';
 
 const COLORS={sun:[1,.68,.24],mercury:[.48,.49,.5],venus:[.82,.62,.36],earth:[.2,.43,.82],moon:[.62,.65,.69],mars:[.72,.29,.2],io:[.82,.68,.24],titan:[.7,.43,.2],jupiter:[.7,.48,.31],saturn:[.76,.68,.48],uranus:[.35,.72,.76],neptune:[.22,.34,.76]};
 const KINDS={sun:6,mercury:2,venus:5,earth:1,moon:2,mars:2,jupiter:3,saturn:3,uranus:4,neptune:4,titan:5};
@@ -123,9 +126,23 @@ export function calculateCameraClipPlanes(cameraRadiusAU:number,focusRadiusAU:nu
  return[near,far];
 }
 
+
+export interface Solar3DAtmosphereVolumeSource {
+ catalog: VolumeMaterialCatalog;
+ lease: GpuAtmosphereColumnLease & { readonly atlases?: readonly VolumeAtmosphereAtlasBinding[] };
+ channels: { density: string; temperature?: string; composition?: string; cloudDensity?: string };
+}
+export type Solar3DAtmosphereVolumeProvider = (
+ body: any,
+ state: any,
+ context: { cameraPosition: readonly number[]; timeSeconds: number }
+) => Solar3DAtmosphereVolumeSource | null;
+
 export class Solar3DView{
  [key: string]: any;
  private readonly surfaceProfileCache = new Map<string,{source:object;profile:ReturnType<typeof createGeologicalProfile>}>();
+ private atmosphereVolumeProvider: Solar3DAtmosphereVolumeProvider | null = null;
+ private atmosphereVolumeProviderError: string | null = null;
  private requestedGraphics!:GraphicsSettings;
  private adaptiveQuality!:AdaptiveQuality;
  private adaptiveQualityLevel:GraphicsSettings['preset']='high';
@@ -160,6 +177,12 @@ export class Solar3DView{
   return profile;
  }
  readonly ready:Promise<void>;
+ /** Connects optional simulation-owned XYZ atmosphere fields to the active WebGPU frame. */
+ setAtmosphereVolumeProvider(provider: Solar3DAtmosphereVolumeProvider | null): void {
+  this.atmosphereVolumeProvider = provider;
+  this.atmosphereVolumeProviderError = null;
+ }
+ get atmosphereVolumeError(): string | null { return this.atmosphereVolumeProviderError; }
  constructor(canvas){
   this.canvas=canvas;this.disposed=false;this.webgpuBackend=null;this.webgpuCanvas=canvas;this.backendPreference='webgpu';this.activeBackend='WebGPU';this.backendFallbackReason=null;this.ready=this.initialize();
  }
@@ -590,7 +613,27 @@ export class Solar3DView{
    }
    sunVisible=visibility>.02;
   }
-  if(this.webgpuBackend?.state==='ready'){this.webgpuBackend.render({viewProjection:vp,bodies:webgpuBodies,focusedBodyId:this.focusId,orbits:this.webgpuOrbits,rings:this.webgpuRings,sunPosition:sunRenderPosition,sunRadius:696340000/AU,cameraPosition:eye,timeSeconds,atmosphereSamples:this.graphics.atmosphereSamples,cloudDetail:this.graphics.cloudDetail,sunUv:sunScreen?[sunScreen.x/(w/dpr),sunScreen.y/(h/dpr)]:[0.5,0.5],sunVisible,cameraForward:norm(sub(this.target,eye)),verticalFovRadians:Math.PI/3,viewportWidthPx:w,viewportHeightPx:h,renderScale:this.graphics.renderScale,msaaSamples:this.graphics.msaaSamples,geodesicSettings:this.graphics.geodesic,geodesicTargetErrorPx:({low:3,medium:2.5,high:1.8,ultra:1.5} as const)[this.adaptiveQualityLevel],postProcessing:{bloom:this.graphics.bloom,bloomThreshold:this.graphics.bloomThreshold,bloomStrength:this.graphics.bloomStrength,bloomIterations:this.graphics.bloomIterations,exposure:this.graphics.exposure,hdr:this.graphics.hdr,toneMapping:this.graphics.hdr?'aces':'reinhard',glare:this.graphics.glare,glareStrength:this.graphics.glareStrength,lensFlare:this.graphics.lensFlare,lensFlareStrength:this.graphics.lensFlareStrength}});this.canvas.style.visibility='visible';this.activeBackend='WebGPU';}else{this.canvas.style.visibility='hidden';this.activeBackend='WebGPU unavailable';}
+  if(this.webgpuBackend?.state==='ready'){
+    const volumeAtmosphere = new Map<string, VolumeAtmosphereGpuBindings>();
+    const volumeProvider = this.atmosphereVolumeProvider;
+    if(volumeProvider && this.webgpuBackend.activeMsaaSamples === this.graphics.msaaSamples){
+     for(const body of bodies){
+      const state = states.get(body.id);
+      if(!state || (!this.atmosphereSystem.getProfile(body.id) && this.cloudSystem.getLayers(body.id).length === 0)) continue;
+      let source: Solar3DAtmosphereVolumeSource | null = null;
+      try{
+       source = volumeProvider(body, state, { cameraPosition: eye, timeSeconds });
+       if(!source) continue;
+       volumeAtmosphere.set(body.id, this.webgpuBackend.createVolumeAtmosphereBindings(source.lease, source.catalog, source.channels));
+      }catch(error){
+       source?.lease.release();
+       this.atmosphereVolumeProviderError = error instanceof Error ? error.message : String(error);
+      }
+     }
+    }
+    this.webgpuBackend.render({viewProjection:vp,bodies:webgpuBodies,volumeAtmosphere:volumeAtmosphere.size?volumeAtmosphere:undefined,focusedBodyId:this.focusId,orbits:this.webgpuOrbits,rings:this.webgpuRings,sunPosition:sunRenderPosition,sunRadius:696340000/AU,cameraPosition:eye,timeSeconds,atmosphereSamples:this.graphics.atmosphereSamples,cloudDetail:this.graphics.cloudDetail,sunUv:sunScreen?[sunScreen.x/(w/dpr),sunScreen.y/(h/dpr)]:[0.5,0.5],sunVisible,cameraForward:norm(sub(this.target,eye)),verticalFovRadians:Math.PI/3,viewportWidthPx:w,viewportHeightPx:h,renderScale:this.graphics.renderScale,msaaSamples:this.graphics.msaaSamples,geodesicSettings:this.graphics.geodesic,geodesicTargetErrorPx:({low:3,medium:2.5,high:1.8,ultra:1.5} as const)[this.adaptiveQualityLevel],postProcessing:{bloom:this.graphics.bloom,bloomThreshold:this.graphics.bloomThreshold,bloomStrength:this.graphics.bloomStrength,bloomIterations:this.graphics.bloomIterations,exposure:this.graphics.exposure,hdr:this.graphics.hdr,toneMapping:this.graphics.hdr?'aces':'reinhard',glare:this.graphics.glare,glareStrength:this.graphics.glareStrength,lensFlare:this.graphics.lensFlare,lensFlareStrength:this.graphics.lensFlareStrength}});
+    this.canvas.style.visibility='visible';this.activeBackend='WebGPU';
+   }else{this.canvas.style.visibility='hidden';this.activeBackend='WebGPU unavailable';}
   this.lastRenderTime=timeSeconds;
   this.lastFrameDurationMs=performance.now()-frameStarted;
   if(this.requestedGraphics.adaptiveQuality){

@@ -328,7 +328,7 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('peakMeltContent = max(peakMeltContent, clamp(1.0 - sampleSolidFraction, 0.0, 1.0))'));
   assert.ok(source.includes('let meltContent = max(clamp(1.0 - volumeSolidFraction, 0.0, 1.0), peakMeltContent)'));
   assert.ok(source.includes('smoothstep(0.035, 0.34, meltContent)'));
-  assert.ok(source.includes('let volumeFissure ='));
+  assert.ok(source.includes('volumeFissure = (1.0 - smoothstep(0.035, 0.12, min(fissureA, fissureB))) *'));
   assert.ok(source.includes('let magmaFissureGlow = vec3<f32>(3.2, 0.58, 0.045) * volumeFissure'));
   assert.ok(source.includes('vec3<f32>(1.48, 0.19, 0.018)'));
   assert.ok(system.includes('solidVolume: this.activeSolidVolume ?? undefined'));

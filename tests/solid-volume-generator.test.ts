@@ -51,3 +51,16 @@ test('solid volume generator rejects gas giants and invalid body-local coordinat
     profile: earth, centerM: [6_370_000, 0, 0], spacingM: 0, revision: 0
   }), /spacing/);
 });
+
+test('solid volume generator supports a centred whole-body XYZ grid for spherical sampling', () => {
+  const patch = createSolidVolumePatch({
+    profile: earth, centerM: [0, 0, 0], spacingM: 2 * earth.meanRadiusM / 9,
+    revision: 2, dimensions: 10
+  });
+  assert.equal(patch.bricks.length, 5);
+  for (const brick of patch.bricks) {
+    assert.deepEqual(brick.originM, [-earth.meanRadiusM, -earth.meanRadiusM, -earth.meanRadiusM]);
+    assert.deepEqual(brick.dimensions, [10, 10, 10]);
+    assert.ok(brick.values.some(value => value > 0));
+  }
+});

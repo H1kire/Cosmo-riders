@@ -145,7 +145,7 @@ test('solid volume generator creates seeded, spatially bounded magma chambers', 
   const vertical = -0.55;
   const horizontal = Math.sqrt(1 - vertical * vertical);
   const direction = [Math.cos(phase) * horizontal, vertical, Math.sin(phase) * horizontal];
-  const chamberDepthM = Math.max(9_000, Math.min(32_000, earth.meanRadiusM * 0.0028));
+  const chamberDepthM = Math.max(earth.meanRadiusM * 0.001, Math.min(32_000, earth.meanRadiusM * 0.0028));
   const chamberCenter = direction.map(value => value * (earth.meanRadiusM - chamberDepthM)) as [number, number, number];
   // Sample a high-resolution neighbourhood around a deterministic chamber centre,
   // rather than using a coarse whole-body grid that can miss the reservoir voxels.

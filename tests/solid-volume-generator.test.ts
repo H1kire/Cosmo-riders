@@ -42,7 +42,7 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
 test('solid volume generator rejects gas giants and invalid body-local coordinates', () => {
   const jupiter = { ...earth, bodyId: 'jupiter', kind: 'gas-giant' as const };
   assert.throws(() => createSolidVolumePatch({
-    profile: jupiter, centerM: [0, 0, 0], spacingM: 1000, revision: 0
+    profile: jupiter, centerM: [1, 0, 0], spacingM: 1000, revision: 0
   }), /do not receive/);
   assert.throws(() => createSolidVolumePatch({
     profile: earth, centerM: [6_372_000, 0, 0], spacingM: 1000, revision: 0

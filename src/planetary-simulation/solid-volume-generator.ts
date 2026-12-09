@@ -35,6 +35,8 @@ function hash3(x: number, y: number, z: number, seed: number): number {
   return (h >>> 0) / 4294967295;
 }
 
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
 function valueNoise3(position: readonly [number, number, number], seed: number): number {
   const x0 = Math.floor(position[0]), y0 = Math.floor(position[1]), z0 = Math.floor(position[2]);
   const tx = smoothstep(0, 1, position[0] - x0);

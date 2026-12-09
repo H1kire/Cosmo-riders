@@ -1499,7 +1499,7 @@ export class WebGPUBackend {
             frame.verticalFovRadians ?? Math.PI / 3,
             width, height,
             body.shadowOccluders ?? ZERO_SHADOW_OCCLUDERS, frame.sunRadius ?? 0, body.shadowsEnabled !== false,
-            frame.geodesicTargetErrorPx, remainingSurfaceBodies
+            frame.geodesicTargetErrorPx, remainingSurfaceBodies, frame.solidVolumes?.get(body.id)
           ) ?? false;
         } catch (error) {
           this.geodesicSystem?.recordFrameError(error);

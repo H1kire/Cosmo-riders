@@ -109,3 +109,23 @@ test('solid volume generator supports a centred whole-body XYZ grid for spherica
     assert.ok(brick.values.some(value => value > 0));
   }
 });
+
+test('solid volume generator forms localized XYZ magma intrusion corridors', () => {
+  const activeProfile = { ...earth, volcanicActivity: 1, tectonicActivity: 1 };
+  const patch = createSolidVolumePatch({
+    profile: activeProfile, centerM: [6_360_000, 0, 0],
+    spacingM: 1000, revision: 7, dimensions: 18
+  });
+  const solid = patch.bricks.find(brick => patch.catalog.channels.find(channel =>
+    channel.fieldId === brick.fieldId)?.role === 'solid-fraction')!;
+  const density = patch.bricks.find(brick => patch.catalog.channels.find(channel =>
+    channel.fieldId === brick.fieldId)?.role === 'density')!;
+  const valid = solid.values.filter((value, index) => density.values[index] > 0);
+  assert.ok(valid.length > 0, 'the intrusion patch should contain valid solid-body samples');
+  assert.ok(valid.some(value => value < 0.98),
+    'active volcanic and tectonic corridors should produce localized partial melt');
+  assert.ok(valid.some(value => value > 0.98),
+    'melt should remain localized rather than converting the entire crust to magma');
+  assert.ok(new Set(valid).size > 2,
+    'melt fraction should vary spatially through the XYZ volume');
+});

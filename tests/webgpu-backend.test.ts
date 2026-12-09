@@ -50,7 +50,7 @@ test('Solar3DView submits real body transforms and orbit paths to the native Web
   assert.doesNotMatch(solar, /g\.drawElements|g\.useProgram/);
   assert.match(solar, /webgpuBodies\.push\(\{id:body\.id,model/);
   assert.match(solar, /webgpuOrbits\.push\(\{id:body\.id,points:ribbon/);
-  assert.match(solar, /webgpuBackend\.render\(\{viewProjection:vp,bodies:webgpuBodies,volumeAtmosphere:volumeAtmosphere\.size\?volumeAtmosphere:undefined,focusedBodyId:this\.focusId,orbits:this\.webgpuOrbits/);
+  assert.match(solar, /webgpuBackend\.render\(\{viewProjection:vp,bodies:webgpuBodies,solidVolumes:solidVolumes\.size\?solidVolumes:undefined,volumeAtmosphere:volumeAtmosphere\.size\?volumeAtmosphere:undefined,focusedBodyId:this\.focusId,orbits:this\.webgpuOrbits/);
   assert.match(backend, /requestAdapter/);
   assert.match(backend, /requestDevice/);
   assert.match(backend, /getContext\('webgpu'\)/);

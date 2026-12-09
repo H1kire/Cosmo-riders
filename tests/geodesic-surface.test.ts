@@ -6,6 +6,9 @@ import { createGeologicalProfile } from '../src/rendering/geodesic/surface-profi
 import { createSolarSystemWorld } from '../src/physics/solar-system.ts';
 import { SOLAR_SYSTEM_DATA } from '../src/physics/solar-system.ts';
 import { isSpherePotentiallyVisibleInFrustum } from '../src/rendering/geodesic/quadtree-selector.ts';
+import { GeodesicSurfaceRuntime } from '../src/rendering/geodesic/geodesic-surface-runtime.ts';
+import { buildGeodesicTileMesh } from '../src/rendering/geodesic/tile-mesh.ts';
+import { triangleGridVertexIndex } from '../src/rendering/geodesic/tile-stitching.ts';
 
 const earth={id:'earth',massKg:5.9722e24,meanRadiusM:6371008.4,surfaceSeed:101,surface:{temperatureK:288,pressurePa:101325,waterFraction:.71,iceFraction:.025,ironFraction:.32,tectonicActivity:.8,volcanicActivity:.32,erosion:.78,impactAge:.18},rotationPeriodSeconds:86164};
 const profile=createGeologicalProfile(earth as never);
@@ -1011,4 +1014,75 @@ test('WebGPU vertex UV sampling keeps displaced cross-face mesh edges continuous
    }
   }
  }
+});
+
+
+test('height-displaced fine/coarse LOD edges sample the same physical surface field',()=>{
+ const roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('lod-height-continuity',{maxDepth:8,maxTiles:256});
+ assert.equal(runtime.split(roots[0].id.key),true);
+ const firstBoundary=runtime.neighborMap.links.find(link=>link.tile.id.face===roots[0].id.face&&link.tile.id.level===1&&link.neighbor.id.level===0);
+ assert.ok(firstBoundary,'initial split must create a fine/coarse boundary');
+ assert.equal(runtime.split(firstBoundary.tile.id.key),true,'nested split must create a balanced cross-face 2:1 boundary');
+ const states=runtime.getTileStates(),stateByKey=new Map(states.map(state=>[state.tile.id.key,state]));
+ const resolution=16,pageResolution=32,gutter=2,width=pageResolution+gutter*2,radiusM=profile.meanRadiusM;
+ const pageCache=new Map<string,ReturnType<typeof generateSurfaceTile>>();
+ const meshCache=new Map<string,ReturnType<typeof buildGeodesicTileMesh>>();
+ const pageFor=(tile:typeof roots[number])=>{
+  let page=pageCache.get(tile.id.key);
+  if(!page){page=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tile.id,resolution:pageResolution,gutter,profile});pageCache.set(tile.id.key,page);}
+  return page;
+ };
+ const meshFor=(tile:typeof roots[number],mask:number)=>{
+  const key=tile.id.key+':'+mask;
+  let mesh=meshCache.get(key);
+  if(!mesh){mesh=buildGeodesicTileMesh(tile,resolution,radiusM,mask);meshCache.set(key,mesh);}
+  return mesh;
+ };
+ const edgeVertex=(edge:0|1|2,step:number)=>edge===0
+  ?triangleGridVertexIndex(resolution,0,step)
+  :edge===1?triangleGridVertexIndex(resolution,step,resolution-step)
+  :triangleGridVertexIndex(resolution,resolution-step,0);
+ const sampleShaderHeight=(page:ReturnType<typeof generateSurfaceTile>,uvX:number,uvY:number)=>{
+  const x=uvX*(pageResolution-1)+gutter,y=uvY*(pageResolution-1)+gutter;
+  const x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(x0+1,width-1),y1=Math.min(y0+1,width-1);
+  const tx=x-x0,ty=y-y0;
+  const a=page.height[y0*width+x0],b=page.height[y0*width+x1],c=page.height[y1*width+x0],d=page.height[y1*width+x1];
+  return (a+(b-a)*tx)*(1-ty)+(c+(d-c)*tx)*ty;
+ };
+ let checked=0;
+ for(const state of states){
+  for(const link of runtime.neighborMap.byTile.get(state.tile.id.key)??[]){
+   const neighbor=stateByKey.get(link.neighbor.id.key);
+   assert.ok(neighbor,'each fine/coarse edge must reference an active leaf');
+   if(state.tile.id.level-neighbor.tile.id.level!==1)continue;
+   const fineMesh=meshFor(state.tile,state.stitchMask),coarseMesh=meshFor(neighbor.tile,neighbor.stitchMask);
+   const finePage=pageFor(state.tile),coarsePage=pageFor(neighbor.tile);
+   const coarseEdge=Array.from({length:resolution+1},(_,step)=>{
+    const index=edgeVertex(link.neighborEdge,step);
+    return [coarseMesh.directions[index*3],coarseMesh.directions[index*3+1],coarseMesh.directions[index*3+2]] as const;
+   });
+   for(let step=0;step<=resolution;step+=2){
+    const fineIndex=edgeVertex(link.edge,step);
+    const direction=[fineMesh.directions[fineIndex*3],fineMesh.directions[fineIndex*3+1],fineMesh.directions[fineIndex*3+2]];
+    let coarseStep=0,nearest=Infinity;
+    for(let candidate=0;candidate<=resolution;candidate++){
+     const point=coarseEdge[candidate];
+     const distance=Math.hypot(direction[0]-point[0],direction[1]-point[1],direction[2]-point[2]);
+     if(distance<nearest){nearest=distance;coarseStep=candidate;}
+    }
+    assert.ok(nearest<1e-6,'stitched fine vertex must coincide with a coarse edge vertex');
+    const coarseIndex=edgeVertex(link.neighborEdge,coarseStep);
+    const fineHeight=sampleShaderHeight(finePage,fineMesh.textureCoordinates[fineIndex*2],fineMesh.textureCoordinates[fineIndex*2+1]);
+    const coarseHeight=sampleShaderHeight(coarsePage,coarseMesh.textureCoordinates[coarseIndex*2],coarseMesh.textureCoordinates[coarseIndex*2+1]);
+    assert.ok(Math.abs(fineHeight-coarseHeight)<0.05,'fine and coarse shader UVs must resolve to the same physical height; delta='+Math.abs(fineHeight-coarseHeight));
+    for(let axis=0;axis<3;axis++){
+     const finePosition=direction[axis]*(radiusM+fineHeight);
+     const coarsePosition=coarseEdge[coarseStep][axis]*(radiusM+coarseHeight);
+     assert.ok(Math.abs(finePosition-coarsePosition)<0.1,'displaced fine/coarse boundary positions must coincide');
+    }
+    checked++;
+   }
+  }
+ }
+ assert.ok(checked>0,'test must exercise actual stitched fine/coarse LOD boundaries');
 });

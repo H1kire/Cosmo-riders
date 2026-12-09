@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSolidVolumePatch } from '../src/planetary-simulation/solid-volume-generator.ts';
+import type { SurfaceProfile } from '../src/rendering/geodesic/surface-profile-types.ts';
+
+const earth: SurfaceProfile = {
+  bodyId: 'earth', seed: 12345, kind: 'oceanic', massKg: 5.9722e24,
+  meanRadiusM: 6_371_000, gravityMS2: 9.81, temperatureK: 288, pressurePa: 101325,
+  waterFraction: .71, iceFraction: .025, ironFraction: .32, silicateFraction: .62,
+  volatileFraction: .03, sulfurFraction: .01, tectonicActivity: .8, volcanicActivity: .32,
+  erosion: .78, age: .18, lifeEnabled: true, rotationPeriodSeconds: 86400, algorithmVersion: 1
+};
+
+test('solid volume generator creates deterministic body-local XYZ material fields', () => {
+  const request = { profile: earth, centerM: [6_370_000, 0, 0] as const, spacingM: 1000, revision: 4, dimensions: 10 as const };
+  const a = createSolidVolumePatch(request), b = createSolidVolumePatch(request);
+  assert.equal(a.bricks.length, 5);
+  assert.equal(a.catalog.channels.length, 5);
+  for (let i = 0; i < a.bricks.length; i++) {
+    assert.deepEqual(a.bricks[i].values, b.bricks[i].values);
+    assert.equal(a.bricks[i].domain, 'solid');
+    assert.deepEqual(a.bricks[i].dimensions, [10, 10, 10]);
+    assert.ok(a.bricks[i].values.some(value => value > 0));
+  }
+});
+
+test('solid volume fields vary through XYZ and depth with physically typed channels', () => {
+  const patch = createSolidVolumePatch({
+    profile: earth, centerM: [6_370_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10
+  });
+  const byRole = new Map(patch.catalog.channels.map(channel => [channel.role, patch.bricks.find(brick => brick.fieldId === channel.fieldId)!]));
+  const density = byRole.get('density')!, temperature = byRole.get('temperature')!;
+  const porosity = byRole.get('porosity')!, composition = byRole.get('composition')!;
+  assert.ok(density.values.some(value => value > 0 && value < 5000));
+  assert.ok(temperature.values.some(value => value >= earth.temperatureK));
+  assert.ok(porosity.values.some(value => value > 0 && value < .5));
+  assert.ok(composition.values.every(value => value >= 0 && value <= 1));
+  assert.ok(new Set(temperature.values).size > 1);
+  assert.ok(new Set(density.values).size > 1);
+});
+
+test('solid volume generator rejects gas giants and invalid body-local coordinates', () => {
+  const jupiter = { ...earth, bodyId: 'jupiter', kind: 'gas-giant' as const };
+  assert.throws(() => createSolidVolumePatch({
+    profile: jupiter, centerM: [0, 0, 0], spacingM: 1000, revision: 0
+  }), /do not receive/);
+  assert.throws(() => createSolidVolumePatch({
+    profile: earth, centerM: [6_372_000, 0, 0], spacingM: 1000, revision: 0
+  }), /inside the body/);
+  assert.throws(() => createSolidVolumePatch({
+    profile: earth, centerM: [6_370_000, 0, 0], spacingM: 0, revision: 0
+  }), /spacing/);
+});

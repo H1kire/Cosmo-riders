@@ -71,7 +71,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       throw new Error('WGSL compilation failed: ' + details.join('; '));
     }
     const layout = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 352 } },
+      { binding: 0, visibility: 3, buffer: { type: 'uniform', minBindingSize: 416 } },
       { binding: 1, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 2, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 3, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
@@ -480,6 +480,10 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
     let hotFissure = vec3<f32>(4.0, 1.12, 0.16) * (0.82 + 0.18 * clamp(baseColor.r, 0.0, 1.0));
     emissive = mix(moltenBase, hotFissure, fissure);
   }
+  // The XYZ crust field contributes a restrained subsurface heat signal where its brick overlaps the visible surface.
+  let volumeHeat = clamp((volumeTemperature - 700.0) / 4300.0, 0.0, 1.0) * volumeMask;
+  let volumeGlow = vec3<f32>(1.0, 0.24, 0.045) * volumeHeat * (0.08 + clamp(volumeDensity / 15000.0, 0.0, 1.0) * 0.12) * (1.0 - clamp(volumeSolidFraction, 0.0, 1.0) * 0.35);
+  emissive += volumeGlow;
   // Thermal emission is independent of stellar illumination and remains visible on the night side.
   let thermalRadiance = u.thermalEmission.rgb * max(u.thermalEmission.w, 0.0);
   let radiance = direct + ambientDiffuse + ambientSpecular + emissive + thermalRadiance;

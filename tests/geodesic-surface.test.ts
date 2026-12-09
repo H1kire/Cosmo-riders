@@ -919,7 +919,7 @@ test('geodesic mesh vertices and radial normals coincide along shared icosahedro
  const edgeVertex = (edge:0|1|2,step:number):number => {
   if(edge===0)return vertexIndex(0,step);
   if(edge===1)return vertexIndex(step,resolution-step);
-  return vertexIndex(step,0);
+  return vertexIndex(resolution-step,0);
  };
  for (let step=0; step<=resolution; step++) {
   const matchingStep = link.reversed ? resolution-step : step;

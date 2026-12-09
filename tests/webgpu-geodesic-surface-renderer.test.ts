@@ -301,7 +301,7 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('size: 416, usage: USAGE.UNIFORM'));
   assert.ok(source.includes('new Float32Array(104)'));
   assert.ok(source.includes('(input.bodyLocalPositionM - u.solidOrigin.xyz) / max(u.solidSpacing.xyz'));
-  assert.ok(source.includes('all(coordinate >= vec3<f32>(0.0)) && all(coordinate <= dimensions - vec3<f32>(1.0))'));
+  assert.ok(source.includes('all(sampleCoordinate >= vec3<f32>(0.0)) && all(sampleCoordinate <= dimensions - vec3<f32>(1.0))'));
   assert.ok(source.includes('textureLoad(solidDensityTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidTemperatureTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidPorosityTex, samplePoint, 0).r'));

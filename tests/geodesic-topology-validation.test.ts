@@ -5,6 +5,8 @@ import { auditGeodesicTopology, findTileNeighbors } from '../src/rendering/geode
 import { balanceGeodesicTiles } from '../src/rendering/geodesic/quadtree-balancer.ts';
 import { selectGeodesicLod } from '../src/rendering/geodesic/quadtree-selector.ts';
 import { GeodesicSurfaceRuntime } from '../src/rendering/geodesic/geodesic-surface-runtime.ts';
+import { buildGeodesicTileMesh } from '../src/rendering/geodesic/tile-mesh.ts';
+import { triangleGridVertexIndex } from '../src/rendering/geodesic/tile-stitching.ts';
 
 test('topology audit accepts the complete twenty-face root icosphere',()=>{
  const roots=baseGeoTiles(),neighbors=findTileNeighbors(roots),audit=auditGeodesicTopology(roots,neighbors);
@@ -215,4 +217,47 @@ test('runtime stitch masks follow the local edge on both sides of cross-face 2:1
  assert.equal(runtime.topologyAudit?.valid,true,'stitched topology must retain complete sphere coverage');
  assert.equal(runtime.topologyAudit?.uncoveredEdges,0);
  assert.equal(runtime.topologyAudit?.overcoveredEdges,0);
+});
+
+
+test('cross-face 2:1 stitched mesh edges reuse the exact coarse-neighbor vertex directions',()=>{
+ const roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('cross-face-mesh-continuity',{maxDepth:8,maxTiles:256});
+ assert.equal(runtime.split(roots[0].id.key),true);
+ const firstBoundary=findTileNeighbors(runtime.activeTiles).links.find(link=>
+  link.tile.id.face===roots[0].id.face&&link.tile.id.level===1&&link.neighbor.id.level===0
+ );
+ assert.ok(firstBoundary,'root split must create a cross-face coarse/fine edge');
+ assert.equal(runtime.split(firstBoundary.tile.id.key),true,'nested split must create a balanced cross-face 2:1 boundary');
+ const states=runtime.getTileStates(),stateByKey=new Map(states.map(state=>[state.tile.id.key,state]));
+ const resolution=16,radiusM=6_371_000;
+ const edgeVertex=(edge:0|1|2,step:number):number=>{
+  if(edge===0)return triangleGridVertexIndex(resolution,0,step);
+  if(edge===1)return triangleGridVertexIndex(resolution,step,resolution-step);
+  return triangleGridVertexIndex(resolution,resolution-step,0);
+ };
+ const direction=(mesh:ReturnType<typeof buildGeodesicTileMesh>,index:number):readonly [number,number,number]=>{
+  const offset=index*3;return[mesh.directions[offset],mesh.directions[offset+1],mesh.directions[offset+2]];
+ };
+ let checked=0;
+ for(const state of states){
+  for(const link of runtime.neighborMap.byTile.get(state.tile.id.key)??[]){
+   const neighbor=stateByKey.get(link.neighbor.id.key);
+   assert.ok(neighbor,'cross-face neighbor must be an active leaf');
+   if(state.tile.id.level-neighbor.tile.id.level!==1)continue;
+   assert.notEqual(state.stitchMask&(1<<link.edge),0,'fine edge must carry its local stitch bit');
+   const fineMesh=buildGeodesicTileMesh(state.tile,resolution,radiusM,state.stitchMask);
+   const coarseMesh=buildGeodesicTileMesh(neighbor.tile,resolution,radiusM,neighbor.stitchMask);
+   const coarseEdge=Array.from({length:resolution+1},(_,step)=>direction(coarseMesh,edgeVertex(link.neighborEdge,step)));
+   for(let step=0;step<=resolution;step+=2){
+    const fineDirection=direction(fineMesh,edgeVertex(link.edge,step));
+    const nearest=Math.min(...coarseEdge.map(candidate=>Math.hypot(
+     fineDirection[0]-candidate[0],fineDirection[1]-candidate[1],fineDirection[2]-candidate[2]
+    )));
+    assert.ok(nearest<1e-6,'stitched fine edge vertex must coincide with a coarse edge vertex; error='+nearest);
+   }
+   checked++;
+  }
+ }
+ assert.ok(checked>0,'test must exercise cross-face fine-to-coarse mesh boundaries');
+ assert.equal(runtime.topologyAudit?.valid,true);
 });

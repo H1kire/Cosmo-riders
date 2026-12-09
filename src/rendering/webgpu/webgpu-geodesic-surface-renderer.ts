@@ -383,17 +383,33 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   if (u.solidInfo.x > 0.5) {
     let coordinate = (input.bodyLocalPositionM - u.solidOrigin.xyz) / max(u.solidSpacing.xyz, vec3<f32>(0.000001));
     let dimensions = vec3<f32>(u.solidDimensions.xyz);
-    if (all(coordinate >= vec3<f32>(0.0)) && all(coordinate <= dimensions - vec3<f32>(1.0))) {
-      let samplePoint = vec3<i32>(round(coordinate));
-      volumeDensity = textureLoad(solidDensityTex, samplePoint, 0).r;
-      volumeTemperature = textureLoad(solidTemperatureTex, samplePoint, 0).r;
-      volumePorosity = textureLoad(solidPorosityTex, samplePoint, 0).r;
-      volumeComposition = textureLoad(solidCompositionTex, samplePoint, 0).r;
-      volumeSolidFraction = textureLoad(solidFractionTex, samplePoint, 0).r;
-      volumeMask = 1.0;
+    var sampleCount = 0.0;
+    // Integrate a short inward radial column through the 3D brick instead of
+    // coloring the surface from a single boundary voxel.
+    for (var sampleIndex = 0; sampleIndex < 8; sampleIndex += 1) {
+      let sampleCoordinate = coordinate - input.bodyLocalNormal * f32(sampleIndex);
+      if (all(sampleCoordinate >= vec3<f32>(0.0)) && all(sampleCoordinate <= dimensions - vec3<f32>(1.0))) {
+        let samplePoint = vec3<i32>(round(sampleCoordinate));
+        volumeDensity += textureLoad(solidDensityTex, samplePoint, 0).r;
+        volumeTemperature += textureLoad(solidTemperatureTex, samplePoint, 0).r;
+        volumePorosity += textureLoad(solidPorosityTex, samplePoint, 0).r;
+        volumeComposition += textureLoad(solidCompositionTex, samplePoint, 0).r;
+        volumeSolidFraction += textureLoad(solidFractionTex, samplePoint, 0).r;
+        sampleCount += 1.0;
+      }
+    }
+    if (sampleCount > 0.0) {
+      let inverseSampleCount = 1.0 / sampleCount;
+      volumeDensity *= inverseSampleCount;
+      volumeTemperature *= inverseSampleCount;
+      volumePorosity *= inverseSampleCount;
+      volumeComposition *= inverseSampleCount;
+      volumeSolidFraction *= inverseSampleCount;
+      volumeMask = clamp(sampleCount / 8.0, 0.0, 1.0);
       let ironTint = vec3<f32>(0.20, 0.075, 0.025) * clamp(volumeComposition, 0.0, 1.0);
       let poreTint = vec3<f32>(0.12, 0.18, 0.22) * clamp(volumePorosity, 0.0, 1.0);
-      baseColor = mix(baseColor, baseColor * (vec3<f32>(0.88, 0.91, 0.94) + ironTint - poreTint), 0.42);
+      let thermalTint = vec3<f32>(0.10, 0.025, 0.008) * clamp((volumeTemperature - 500.0) / 5000.0, 0.0, 1.0);
+      baseColor = mix(baseColor, baseColor * (vec3<f32>(0.88, 0.91, 0.94) + ironTint - poreTint + thermalTint), 0.52 * volumeMask);
     }
   }
   let encodedNormal = textureSample(normalTex, surfaceSampler, input.uv, layer).xyz * 2.0 - vec3<f32>(1.0);

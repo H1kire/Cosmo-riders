@@ -14,8 +14,8 @@ const earth: SurfaceProfile = {
 test('solid volume generator creates deterministic body-local XYZ material fields', () => {
   const request = { profile: earth, centerM: [6_370_000, 0, 0] as const, spacingM: 1000, revision: 4, dimensions: 10 as const };
   const a = createSolidVolumePatch(request), b = createSolidVolumePatch(request);
-  assert.equal(a.bricks.length, 5);
-  assert.equal(a.catalog.channels.length, 5);
+  assert.equal(a.bricks.length, 6);
+  assert.equal(a.catalog.channels.length, 6);
   for (let i = 0; i < a.bricks.length; i++) {
     assert.deepEqual(a.bricks[i].values, b.bricks[i].values);
     assert.equal(a.bricks[i].domain, 'solid');
@@ -38,6 +38,9 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
   assert.ok(new Set(temperature.values).size > 1);
   assert.ok(new Set(density.values).size > 1);
   const solidFraction = byRole.get('solid-fraction')!;
+  const relief = byRole.get('relief')!;
+  assert.ok(relief.values.some(value => value < 0));
+  assert.ok(relief.values.some(value => value > 0));
   assert.ok(solidFraction.values.every(value => value >= 0 && value <= 1));
   const hotMagmaProfile = { ...earth, temperatureK: 1850, volcanicActivity: 1, tectonicActivity: 1 };
   const hotMagma = createSolidVolumePatch({
@@ -102,7 +105,7 @@ test('solid volume generator supports a centred whole-body XYZ grid for spherica
     profile: earth, centerM: [0, 0, 0], spacingM: 2 * earth.meanRadiusM / 9,
     revision: 2, dimensions: 10
   });
-  assert.equal(patch.bricks.length, 5);
+  assert.equal(patch.bricks.length, 6);
   for (const brick of patch.bricks) {
     assert.deepEqual(brick.originM, [-earth.meanRadiusM, -earth.meanRadiusM, -earth.meanRadiusM]);
     assert.deepEqual(brick.dimensions, [10, 10, 10]);

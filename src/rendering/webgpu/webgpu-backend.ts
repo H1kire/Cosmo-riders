@@ -12,6 +12,8 @@ import type { VolumeFieldBrick } from '../../planetary-simulation/contracts/volu
 import type { VolumeFieldLodRequest } from '../../planetary-simulation/volume-field-residency.ts';
 import { WebGPUVolumeBrickCache } from './webgpu-volume-brick-cache.ts';
 import type { VolumeMaterialCatalog } from '../../planetary-simulation/volume-materials.ts';
+import type { SolidVolumePatch } from '../../planetary-simulation/solid-volume-generator.ts';
+import { prepareSolidVolumeGpuPatch as uploadSolidVolumeGpuPatch, type SolidVolumeGpuLease } from './solid-volume-gpu-bridge.ts';
 
 /**
  * First native WebGPU sphere renderer.
@@ -1271,6 +1273,17 @@ export class WebGPUBackend {
     }
     return prepareAtmosphereVolumeGpuColumn(catalog, bricks, request, this.volumeBrickCache, lodRequest);
   }
+  /** Uploads a complete solid-domain XYZ patch into the shared bounded 3D-texture cache. */
+  prepareSolidVolumePatch(patch: SolidVolumePatch): SolidVolumeGpuLease | null {
+    if (!this.device || this.state !== 'ready') throw new Error('WebGPU solid volume residency is not ready.');
+    if (this.volumeBrickCacheDevice !== this.device) {
+      this.volumeBrickCache?.dispose();
+      this.volumeBrickCache = new WebGPUVolumeBrickCache(this.device, 16 * 1024 * 1024);
+      this.volumeBrickCacheDevice = this.device;
+    }
+    return uploadSolidVolumeGpuPatch(this.volumeBrickCache, patch);
+  }
+
   createVolumeAtmosphereBindings(
     lease: GpuAtmosphereColumnLease,
     catalog: VolumeMaterialCatalog,

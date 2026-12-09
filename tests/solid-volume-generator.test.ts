@@ -46,15 +46,26 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
   const coolRock = createSolidVolumePatch({
     profile: earth, centerM: [6_000_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10
   });
-  const mean = (values: Float32Array) => {
-    const valid = [...values].filter(value => value > 0);
-    return valid.reduce((sum, value) => sum + value, 0) / valid.length;
+  const meanOverSolid = (values: Float32Array, density: Float32Array) => {
+    let sum = 0;
+    let count = 0;
+    for (let index = 0; index < values.length; index++) {
+      if (density[index] <= 0) continue;
+      sum += values[index];
+      count++;
+    }
+    return sum / Math.max(1, count);
   };
-  const hotSolid = hotMagma.bricks.find(brick => brick.quantity === 'scalar' &&
-    hotMagma.catalog.channels.find(channel => channel.fieldId === brick.fieldId)?.role === 'solid-fraction')!;
-  const coolSolid = coolRock.bricks.find(brick => brick.quantity === 'scalar' &&
-    coolRock.catalog.channels.find(channel => channel.fieldId === brick.fieldId)?.role === 'solid-fraction')!;
-  assert.ok(mean(hotSolid.values) < mean(coolSolid.values),
+  const hotSolid = hotMagma.bricks.find(brick => hotMagma.catalog.channels.find(channel =>
+    channel.fieldId === brick.fieldId)?.role === 'solid-fraction')!;
+  const coolSolid = coolRock.bricks.find(brick => coolRock.catalog.channels.find(channel =>
+    channel.fieldId === brick.fieldId)?.role === 'solid-fraction')!;
+  const hotDensity = hotMagma.bricks.find(brick => hotMagma.catalog.channels.find(channel =>
+    channel.fieldId === brick.fieldId)?.role === 'density')!;
+  const coolDensity = coolRock.bricks.find(brick => coolRock.catalog.channels.find(channel =>
+    channel.fieldId === brick.fieldId)?.role === 'density')!;
+  assert.ok(meanOverSolid(hotSolid.values, hotDensity.values) <
+    meanOverSolid(coolSolid.values, coolDensity.values),
     'hot, tectonically active rock should contain a larger partial-melt fraction');
   const shallow = createSolidVolumePatch({
     profile: earth, centerM: [6_370_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10

@@ -964,3 +964,51 @@ test('generated physical height pages remain continuous across adjacent icosahed
    'adjacent virtual-texture pages must contain the same physical height at their shared edge');
  }
 });
+
+
+test('WebGPU vertex UV sampling keeps displaced cross-face mesh edges continuous at a finer mesh resolution', async () => {
+ const {buildGeodesicTileMesh}=await import('../src/rendering/geodesic/tile-mesh.ts');
+ const roots=baseGeoTiles(),face=0,pageResolution=32,pageGutter=2,meshResolution=64;
+ const pages=new Map<number,ReturnType<typeof generateSurfaceTile>>();
+ const meshes=new Map<number,Awaited<ReturnType<typeof buildGeodesicTileMesh>>>();
+ const pageFor=(faceIndex:number)=>{
+  let page=pages.get(faceIndex);
+  if(!page){page=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:roots[faceIndex].id,resolution:pageResolution,gutter:pageGutter,profile});pages.set(faceIndex,page);}
+  return page;
+ };
+ const meshFor=async(faceIndex:number)=>{
+  let mesh=meshes.get(faceIndex);
+  if(!mesh){mesh=buildGeodesicTileMesh(roots[faceIndex],meshResolution,profile.meanRadiusM);meshes.set(faceIndex,mesh);}
+  return mesh;
+ };
+ const edgeVertex=(edge:0|1|2,step:number):number=>{
+  const row=edge===0?0:edge===1?step:meshResolution-step;
+  const column=edge===0?step:edge===1?meshResolution-step:0;
+  return row*(meshResolution+1)-row*(row-1)/2+column;
+ };
+ const shaderHeight=(page:ReturnType<typeof generateSurfaceTile>,uvX:number,uvY:number):number=>{
+  const x=uvX*(pageResolution-1)+pageGutter,y=uvY*(pageResolution-1)+pageGutter;
+  const x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(x0+1,pageResolution+pageGutter*2-1),y1=Math.min(y0+1,pageResolution+pageGutter*2-1);
+  const tx=x-x0,ty=y-y0,width=pageResolution+pageGutter*2;
+  const a=page.height[y0*width+x0],b=page.height[y0*width+x1],c=page.height[y1*width+x0],d=page.height[y1*width+x1];
+  return (a+(b-a)*tx)*(1-ty)+(c+(d-c)*tx)*ty;
+ };
+ for(let edge=0;edge<3;edge++){
+  const link=ICOSAHEDRON_ADJACENCY[face].edges[edge as 0|1|2];
+  const leftMesh=await meshFor(face),rightMesh=await meshFor(link.face);
+  const leftPage=pageFor(face),rightPage=pageFor(link.face);
+  for(let step=0;step<=meshResolution;step++){
+   const matchingStep=link.reversed?meshResolution-step:step;
+   const leftIndex=edgeVertex(edge as 0|1|2,step),rightIndex=edgeVertex(link.edge,matchingStep);
+   const leftUvX=leftMesh.textureCoordinates[leftIndex*2],leftUvY=leftMesh.textureCoordinates[leftIndex*2+1];
+   const rightUvX=rightMesh.textureCoordinates[rightIndex*2],rightUvY=rightMesh.textureCoordinates[rightIndex*2+1];
+   const leftHeight=shaderHeight(leftPage,leftUvX,leftUvY),rightHeight=shaderHeight(rightPage,rightUvX,rightUvY);
+   assert.ok(Math.abs(leftHeight-rightHeight)<1e-4,'vertex-shader bilinear height samples must match across every shared root-face edge');
+   for(let axis=0;axis<3;axis++){
+    const leftDirection=leftMesh.directions[leftIndex*3+axis],rightDirection=rightMesh.directions[rightIndex*3+axis];
+    const leftPosition=leftDirection*(profile.meanRadiusM+leftHeight),rightPosition=rightDirection*(profile.meanRadiusM+rightHeight);
+    assert.ok(Math.abs(leftPosition-rightPosition)<0.1,'height-displaced mesh positions must remain coincident across cross-face boundaries');
+   }
+  }
+ }
+});

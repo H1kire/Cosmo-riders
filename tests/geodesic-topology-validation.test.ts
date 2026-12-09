@@ -255,6 +255,39 @@ test('cross-face 2:1 stitched mesh edges reuse the exact coarse-neighbor vertex 
     )));
     assert.ok(nearest<1e-6,'stitched fine edge vertex must coincide with a coarse edge vertex; error='+nearest);
    }
+   const boundarySegments=(mesh:ReturnType<typeof buildGeodesicTileMesh>,edge:0|1|2)=>{
+    const usage=new Map<string,{a:number;b:number;count:number}>();
+    for(let offset=0;offset<mesh.indices.length;offset+=3){
+     const triangle=[mesh.indices[offset],mesh.indices[offset+1],mesh.indices[offset+2]];
+     for(let side=0;side<3;side++){
+      const a=triangle[side],b=triangle[(side+1)%3],key=a<b?a+':'+b:b+':'+a;
+      const previous=usage.get(key);
+      if(previous)previous.count++;
+      else usage.set(key,{a,b,count:1});
+     }
+    }
+    const onEdge=(index:number)=>{
+     const row=mesh.resolution+1-Math.floor(Math.sqrt(2*mesh.resolution*(mesh.resolution+1)-2*index+0.25)-0.5);
+     // Vertex indices are converted back to their triangular lattice coordinates below.
+     let found:readonly [number,number]|undefined;
+     for(let r=0;r<=resolution&&!found;r++)for(let c=0;c<=resolution-r;c++){
+      if(triangleGridVertexIndex(resolution,r,c)===index){found=[r,c];break;}
+     }
+     if(!found)return false;
+     const [r,c]=found;
+     return edge===0?r===0:edge===1?r+c===resolution:c===0;
+    };
+    return [...usage.values()].filter(segment=>segment.count===1&&onEdge(segment.a)&&onEdge(segment.b))
+     .map(segment=>[direction(mesh,segment.a),direction(mesh,segment.b)] as const);
+   };
+   const fineSegments=boundarySegments(fineMesh,link.edge),coarseSegments=boundarySegments(coarseMesh,link.neighborEdge);
+   assert.equal(fineSegments.length,resolution/2,'fine stitched edge must contain half as many boundary segments');
+   assert.equal(coarseSegments.length,resolution,'coarse edge must retain its regular boundary segments');
+   const pointKey=(point:readonly number[])=>point.map(value=>Math.round(value*1e7)).join(':');
+   const segmentKeys=(segments:readonly (readonly [readonly number[],readonly number[]])[])=>
+    segments.map(([a,b])=>[pointKey(a),pointKey(b)].sort().join('|')).sort();
+   assert.deepEqual(segmentKeys(fineSegments),segmentKeys(coarseSegments.filter((_,index)=>index%2===0)),
+    'fine stitched boundary segments must exactly match alternating coarse-neighbor segments, regardless of reversed face orientation');
    checked++;
   }
  }

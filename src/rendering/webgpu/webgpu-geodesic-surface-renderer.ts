@@ -78,7 +78,8 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 4, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 5, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 6, visibility: 2, sampler: { type: 'filtering' } },
-      ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 3, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }))
+      ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 3, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } })),
+      { binding: 12, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
     ] });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     const vertex = { module: shader, entryPoint: 'vs', buffers: [
@@ -152,7 +153,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 4, resource: this.pages.roughnessView },
       { binding: 5, resource: this.pages.materialView },
       { binding: 6, resource: this.sampler },
-      ...[7, 8, 9, 10, 11].map(binding => ({ binding, resource: this.emptySolidView }))
+      ...[7, 8, 9, 10, 11, 12].map(binding => ({ binding, resource: this.emptySolidView }))
     ] });
     this.meshes.set(meshKey, {
       positions: make(mesh.directions, USAGE.VERTEX),
@@ -203,7 +204,7 @@ export class WebGPUGeodesicSurfaceRenderer {
     if (!mesh || !this.pages.ready || !Number.isInteger(draw.pageLayer) || draw.pageLayer < 0) return false;
     this.uniformFor(mesh, draw);
     const solidViews = draw.solidVolume?.views ?? [];
-    const solidEntries = [7, 8, 9, 10, 11].map((binding, index) => ({ binding, resource: solidViews[index]?.view ?? this.emptySolidView }));
+    const solidEntries = [7, 8, 9, 10, 11, 12].map((binding, index) => ({ binding, resource: solidViews[index]?.view ?? this.emptySolidView }));
     const bindGroup = draw.solidVolume ? this.device.createBindGroup({ layout: this.layout, entries: [
       { binding: 0, resource: { buffer: mesh.uniform } },
       { binding: 1, resource: this.pages.albedoView }, { binding: 2, resource: this.pages.normalView },
@@ -283,6 +284,7 @@ struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirectio
 @group(0) @binding(9) var solidPorosityTex: texture_3d<f32>;
 @group(0) @binding(10) var solidCompositionTex: texture_3d<f32>;
 @group(0) @binding(11) var solidFractionTex: texture_3d<f32>;
+@group(0) @binding(12) var solidReliefTex: texture_3d<f32>;
 
 const PI: f32 = 3.141592653589793;
 struct VIn { @location(0) direction: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, };
@@ -315,32 +317,29 @@ struct VOut {
   let h01 = textureLoad(heightTex, vec2<i32>(p0.x, p1.y), layer, 0).r;
   let h11 = textureLoad(heightTex, p1, layer, 0).r;
   let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);
-  // Solid XYZ fields contribute a bounded physical relief term at the vertex stage.
-  // One inward sample keeps the cost low while making the volume affect actual geometry.
+  // Smoothly interpolate the precomputed geological displacement field in XYZ.
+  // Eight scalar loads avoid nearest-voxel steps without sampling five material channels.
   var geologicalReliefM = 0.0;
   if (u.solidInfo.x > 0.5) {
     let solidCoordinate = (input.direction * u.params.x - u.solidOrigin.xyz) /
-      max(u.solidSpacing.xyz, vec3<f32>(0.000001));
-    let solidSample = solidCoordinate - normalize(input.normal) * 2.0;
+      max(u.solidSpacing.xyz, vec3<f32>(0.000001)) - normalize(input.normal) * 2.0;
     let solidDimensions = vec3<f32>(u.solidDimensions.xyz);
-    if (all(solidSample >= vec3<f32>(0.0)) &&
-        all(solidSample <= solidDimensions - vec3<f32>(1.0))) {
-      let solidPoint = vec3<i32>(round(solidSample));
-      let solidDensity = textureLoad(solidDensityTex, solidPoint, 0).r;
-      if (solidDensity > 0.0) {
-        let solidPorosity = textureLoad(solidPorosityTex, solidPoint, 0).r;
-        let solidComposition = textureLoad(solidCompositionTex, solidPoint, 0).r;
-        let solidFraction = textureLoad(solidFractionTex, solidPoint, 0).r;
-        let meltSignal = clamp(1.0 - solidFraction, 0.0, 1.0);
-        let compactionSignal = clamp(solidDensity / 4000.0, 0.0, 1.0);
-        geologicalReliefM = clamp(
-          (solidPorosity - 0.16) * 1800.0 +
-          (solidComposition - 0.32) * 1600.0 +
-          meltSignal * 2400.0 +
-          (compactionSignal - 0.5) * 400.0,
-          -1800.0, 3200.0
-        );
-      }
+    if (all(solidCoordinate >= vec3<f32>(0.0)) &&
+        all(solidCoordinate <= solidDimensions - vec3<f32>(1.0))) {
+      let p0 = vec3<i32>(floor(solidCoordinate));
+      let p1 = min(p0 + vec3<i32>(1), vec3<i32>(solidDimensions) - vec3<i32>(1));
+      let blend = fract(solidCoordinate);
+      let c000 = textureLoad(solidReliefTex, vec3<i32>(p0.x, p0.y, p0.z), 0).r;
+      let c100 = textureLoad(solidReliefTex, vec3<i32>(p1.x, p0.y, p0.z), 0).r;
+      let c010 = textureLoad(solidReliefTex, vec3<i32>(p0.x, p1.y, p0.z), 0).r;
+      let c110 = textureLoad(solidReliefTex, vec3<i32>(p1.x, p1.y, p0.z), 0).r;
+      let c001 = textureLoad(solidReliefTex, vec3<i32>(p0.x, p0.y, p1.z), 0).r;
+      let c101 = textureLoad(solidReliefTex, vec3<i32>(p1.x, p0.y, p1.z), 0).r;
+      let c011 = textureLoad(solidReliefTex, vec3<i32>(p0.x, p1.y, p1.z), 0).r;
+      let c111 = textureLoad(solidReliefTex, vec3<i32>(p1.x, p1.y, p1.z), 0).r;
+      let z0 = mix(mix(c000, c100, blend.x), mix(c010, c110, blend.x), blend.y);
+      let z1 = mix(mix(c001, c101, blend.x), mix(c011, c111, blend.x), blend.y);
+      geologicalReliefM = mix(z0, z1, blend.z);
     }
   }
   // The height channel and XYZ geology both displace the actual radial mesh.

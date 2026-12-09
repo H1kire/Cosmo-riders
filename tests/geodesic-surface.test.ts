@@ -943,15 +943,21 @@ test('generated physical height pages remain continuous across adjacent icosahed
  const left=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:roots[face].id,resolution,gutter,profile});
  const right=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:roots[link.face].id,resolution,gutter,profile});
  const edgePixel=(localEdge:0|1|2,step:number):number=>{
-  const row=localEdge===0?0:step;
+  const row=localEdge===0?0:localEdge===1?step:resolution-1-step;
   const column=localEdge===0?step:localEdge===1?resolution-1:0;
   return (row+gutter)*width+(column+gutter);
+ };
+ const edgeDirection=(faceIndex:number,localEdge:0|1|2,step:number)=>{
+  const tile=roots[faceIndex];
+  if(localEdge===0)return surfacePageSampleDirection(tile,step,0,resolution);
+  if(localEdge===1)return surfacePageSampleDirection(tile,resolution-1,step,resolution);
+  return surfacePageSampleDirection(tile,0,resolution-1-step,resolution);
  };
  for(let step=0;step<resolution;step++){
   const matchingStep=link.reversed?resolution-1-step:step;
   const leftIndex=edgePixel(edge,step),rightIndex=edgePixel(link.edge,matchingStep);
-  const leftDirection=surfacePageSampleDirection(roots[face],edge===0?step:edge===1?resolution-1:0,edge===0?0:step,resolution);
-  const rightDirection=surfacePageSampleDirection(roots[link.face],link.edge===0?matchingStep:link.edge===1?resolution-1:0,link.edge===0?0:matchingStep,resolution);
+  const leftDirection=edgeDirection(face,edge,step);
+  const rightDirection=edgeDirection(link.face,link.edge,matchingStep);
   assert.ok(Math.hypot(leftDirection[0]-rightDirection[0],leftDirection[1]-rightDirection[1],leftDirection[2]-rightDirection[2])<1e-10,
    'adjacent page edge texels must resolve to the same canonical body direction');
   assert.ok(Math.abs(left.height[leftIndex]-right.height[rightIndex])<1e-4,

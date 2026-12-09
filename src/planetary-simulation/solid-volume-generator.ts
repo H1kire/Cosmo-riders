@@ -69,6 +69,53 @@ function magmaIntrusionStrength(
   return clamp(corridor * shallowGate * deepGate * activity);
 }
 
+function magmaChamberStrength(
+  positionM: readonly [number, number, number],
+  radiusM: number,
+  seed: number,
+  volcanicActivity: number,
+  tectonicActivity: number
+): number {
+  const activity = clamp(clamp(volcanicActivity) * 0.68 + clamp(tectonicActivity) * 0.32);
+  if (activity < 0.04) return 0;
+
+  let strongestChamber = 0;
+  const horizontalRadiusM = Math.max(12_000, Math.min(42_000, radiusM * 0.006));
+  const verticalRadiusM = Math.max(5_000, Math.min(16_000, radiusM * 0.0022));
+  const chamberDepthM = Math.max(9_000, Math.min(32_000, radiusM * 0.0028));
+
+  // Three seeded body-local ellipsoids provide discrete magma reservoirs.
+  // Their fixed directions keep chamber locations stable while the camera moves.
+  for (let chamber = 0; chamber < 3; chamber++) {
+    const phase = hash3(chamber + 17, seed, chamber * 31 + 5, seed ^ 0x2c1b3c6d) * Math.PI * 2;
+    const vertical = -0.55 + chamber * 0.55;
+    const horizontal = Math.sqrt(Math.max(0, 1 - vertical * vertical));
+    const direction: [number, number, number] = [
+      Math.cos(phase) * horizontal,
+      vertical,
+      Math.sin(phase) * horizontal
+    ];
+    const chamberCenter = direction.map(value => value * (radiusM - chamberDepthM));
+    const offset: [number, number, number] = [
+      positionM[0] - chamberCenter[0],
+      positionM[1] - chamberCenter[1],
+      positionM[2] - chamberCenter[2]
+    ];
+    const axial = offset[0] * direction[0] + offset[1] * direction[1] + offset[2] * direction[2];
+    const lateralX = offset[0] - direction[0] * axial;
+    const lateralY = offset[1] - direction[1] * axial;
+    const lateralZ = offset[2] - direction[2] * axial;
+    const normalizedDistance = Math.sqrt(
+      (axial / verticalRadiusM) ** 2 +
+      (lateralX * lateralX + lateralY * lateralY + lateralZ * lateralZ) /
+        (horizontalRadiusM * horizontalRadiusM)
+    );
+    strongestChamber = Math.max(strongestChamber,
+      1 - smoothstep(0.45, 1.35, normalizedDistance));
+  }
+  return strongestChamber * activity;
+}
+
 /**
  * Builds a deterministic Cartesian XYZ sample block inside a solid body.
  * This first solid-domain field uses a documented parametric crust model;
@@ -164,9 +211,14 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           profile.volcanicActivity, profile.tectonicActivity);
         const intrusionThermalAnomalyK = intrusionStrength *
           (850 + 750 * clamp(profile.volcanicActivity));
+        const chamberStrength = magmaChamberStrength(position, radiusM, profile.seed,
+          profile.volcanicActivity, profile.tectonicActivity);
+        const chamberThermalAnomalyK = chamberStrength *
+          (900 + 1100 * clamp(profile.volcanicActivity));
         const temperatureK = Math.min(10000, profile.temperatureK + shallowGeothermalRiseK +
           deepGeothermalRiseK + compaction * 18 + magmaThermalAnomalyK +
-          intrusionThermalAnomalyK + (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
+          intrusionThermalAnomalyK + chamberThermalAnomalyK +
+          (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
         // Approximate a composition- and pressure-dependent solidus. Volatiles
         // lower the melting point; pressure raises it. This is a crustal melt
         // estimate, not a thermodynamic phase-equilibrium solver.

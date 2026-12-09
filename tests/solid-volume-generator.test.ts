@@ -135,6 +135,21 @@ test('solid volume generator forms localized XYZ magma intrusion corridors', () 
 
 
 
+test('solid geological relief contains coherent multi-scale XYZ terrain, not only voxel noise', () => {
+  const patch = createSolidVolumePatch({
+    profile: { ...earth, volcanicActivity: 0, tectonicActivity: 0 },
+    centerM: [6_360_000, 0, 0], spacingM: 9_600, revision: 12, dimensions: 18
+  });
+  const density = patch.bricks.find(brick => brick.quantity === 'density')!;
+  const relief = patch.bricks.find(brick => patch.catalog.channels.find(channel =>
+    channel.fieldId === brick.fieldId)?.role === 'relief')!;
+  const valid = relief.values.filter((value, index) => density.values[index] > 0);
+  assert.ok(valid.length > 100, 'camera-facing XYZ patch should contain a substantial valid crust sample set');
+  assert.ok(Math.max(...valid) - Math.min(...valid) > 500,
+    'coherent macro and ridge noise should create visible physical relief variation');
+  assert.ok(new Set(valid).size > 100, 'the terrain field should retain fine spatial variation across XYZ');
+});
+
 test('solid volume generator creates seeded, spatially bounded magma chambers', () => {
   const seed = earth.seed;
   const hash = (x: number, y: number, z: number, value: number) => {

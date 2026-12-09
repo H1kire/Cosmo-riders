@@ -81,7 +81,7 @@ test('geodesic WGSL bilinearly samples continuous page coordinates for height di
   assert.ok(source.includes('let sampleCoord = clamp(pageCoord, vec2<f32>(0.0), vec2<f32>(pageSize - 1.0));'));
   assert.ok(source.includes('let h00 = textureLoad(heightTex, p0, layer, 0).r;'));
   assert.ok(source.includes('let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);'));
-  assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w;'));
+  assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM;'));
   assert.ok(source.includes('let local = input.direction * radiusRatio;'));
   assert.ok(source.includes('cross(dpdx(input.worldPosition), dpdy(input.worldPosition))'));
   assert.ok(source.includes('let geometricNormal = select(-candidateNormal, candidateNormal, dot(candidateNormal, radialNormal) >= 0.0);'));

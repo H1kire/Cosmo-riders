@@ -40,9 +40,10 @@ test('solid XYZ patch uploads all material fields as pinned WebGPU 3D textures',
   });
   const lease = prepareSolidVolumeGpuPatch(cache, patch);
   assert.ok(lease);
-  assert.equal(lease!.views.length, 5);
-  assert.equal(cache.diagnostics.residentBricks, 5);
-  assert.equal(cache.diagnostics.pinnedBricks, 5);
+  assert.equal(lease!.views.length, 6);
+  assert.equal(lease!.views[5].fieldId, patch.bricks[5].fieldId);
+  assert.equal(cache.diagnostics.residentBricks, 6);
+  assert.equal(cache.diagnostics.pinnedBricks, 6);
   assert.ok(device.textures.every(texture => texture.writes === 1 && !texture.destroyed));
   lease!.release();
   lease!.release();

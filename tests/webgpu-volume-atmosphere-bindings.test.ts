@@ -142,6 +142,7 @@ test('active atmosphere shader samples sparse density and cloud fields with proc
   assert.ok(shader.includes('volumeBrickAvailable(volumeAtmosphere.transforms[0])'));
   assert.ok(shader.includes('volumeBrickAvailable(volumeAtmosphere.transforms[3])'));
   assert.ok(shader.includes('cloudField(radialDirection'));
+  assert.match(shader, /let densityM = atmosphereDensity\(altitude, mieScale\) \* select\([^\n]+\);\n    viewDepthR \+=/);
   assert.ok(shader.includes('149597870700.0'));
   assert.ok(shader.includes('sqrt(volumeSampleStride)'));
   assert.ok(shader.includes('sqrt(cloudSampleStride)'));

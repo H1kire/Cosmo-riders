@@ -98,7 +98,7 @@ export function createVolumeAtmosphereEffectShader(shader: string): string {
     '    let baseDensityR = atmosphereDensity(altitude, rayleighScale);',
     '    let normalizedVolumeDensity = clamp(volumeSample.x / max(volumeAtmosphere.transforms[0].originM.w, 0.000001), 0.0, 1.0);',
     '    let densityR = select(baseDensityR, normalizedVolumeDensity, hasVolumeDensity);',
-    '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, normalizedVolumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity)'
+    '    let densityM = atmosphereDensity(altitude, mieScale) * select(1.0, normalizedVolumeDensity / max(baseDensityR, 0.000001), hasVolumeDensity);'
   ].join('\n');
   const atmosphereSamplesAnchor = '  let samples = u32(clamp(body.surfaceParams.w, 2.0, 16.0));';
   const atmosphereSamplesReplacement = [

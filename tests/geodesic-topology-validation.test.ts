@@ -267,8 +267,6 @@ test('cross-face 2:1 stitched mesh edges reuse the exact coarse-neighbor vertex 
      }
     }
     const onEdge=(index:number)=>{
-     const row=mesh.resolution+1-Math.floor(Math.sqrt(2*mesh.resolution*(mesh.resolution+1)-2*index+0.25)-0.5);
-     // Vertex indices are converted back to their triangular lattice coordinates below.
      let found:readonly [number,number]|undefined;
      for(let r=0;r<=resolution&&!found;r++)for(let c=0;c<=resolution-r;c++){
       if(triangleGridVertexIndex(resolution,r,c)===index){found=[r,c];break;}
@@ -286,8 +284,11 @@ test('cross-face 2:1 stitched mesh edges reuse the exact coarse-neighbor vertex 
    const pointKey=(point:readonly number[])=>point.map(value=>Math.round(value*1e7)).join(':');
    const segmentKeys=(segments:readonly (readonly [readonly number[],readonly number[]])[])=>
     segments.map(([a,b])=>[pointKey(a),pointKey(b)].sort().join('|')).sort();
-   assert.deepEqual(segmentKeys(fineSegments),segmentKeys(coarseSegments.filter((_,index)=>index%2===0)),
-    'fine stitched boundary segments must exactly match alternating coarse-neighbor segments, regardless of reversed face orientation');
+   const finePoints=new Set(fineSegments.flatMap(([a,b])=>[pointKey(a),pointKey(b)]));
+   const matchingCoarseSegments=coarseSegments.filter(([a,b])=>finePoints.has(pointKey(a))&&finePoints.has(pointKey(b)));
+   assert.equal(matchingCoarseSegments.length,fineSegments.length,'coarse boundary subset must cover the entire fine edge');
+   assert.deepEqual(segmentKeys(fineSegments),segmentKeys(matchingCoarseSegments),
+    'fine stitched boundary segments must exactly match the corresponding coarse-neighbor segments, regardless of reversed face orientation');
    checked++;
   }
  }

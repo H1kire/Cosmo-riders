@@ -18,7 +18,8 @@ test('Solar3DView keeps procedural atmosphere path when no volume provider is re
   const source = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
   assert.match(source, /private atmosphereVolumeProvider: Solar3DAtmosphereVolumeProvider \| null = null/);
   assert.match(source, /const volumeProvider = this\.atmosphereVolumeProvider/);
-  assert.match(source, /volumeProvider && this\.webgpuBackend\.activeMsaaSamples === this\.graphics\.msaaSamples/);
+  assert.match(source, /if\(this\.webgpuBackend\.activeMsaaSamples === this\.graphics\.msaaSamples\)/);
+  assert.doesNotMatch(source, /if\(volumeProvider && this\.webgpuBackend\.activeMsaaSamples/);
 });
 
 test('Solar3DView builds cached body-local atmosphere patches when no external provider is registered', async () => {

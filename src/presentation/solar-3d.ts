@@ -650,7 +650,7 @@ export class Solar3DView{
   if(this.webgpuBackend?.state==='ready'){
     const volumeAtmosphere = new Map<string, VolumeAtmosphereGpuBindings>();
     const volumeProvider = this.atmosphereVolumeProvider;
-    if(volumeProvider && this.webgpuBackend.activeMsaaSamples === this.graphics.msaaSamples){
+    if(this.webgpuBackend.activeMsaaSamples === this.graphics.msaaSamples){
      for(const body of bodies){
       const state = states.get(body.id);
       if(!state || (!this.atmosphereSystem.getProfile(body.id) && this.cloudSystem.getLayers(body.id).length === 0)) continue;

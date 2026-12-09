@@ -340,6 +340,16 @@ struct VOut {
       let z0 = mix(mix(c000, c100, blend.x), mix(c010, c110, blend.x), blend.y);
       let z1 = mix(mix(c001, c101, blend.x), mix(c011, c111, blend.x), blend.y);
       geologicalReliefM = mix(z0, z1, blend.z);
+      // Fade the camera-facing brick boundary over two voxels to avoid a
+      // visible radial cliff where the sparse volume patch ends.
+      let edgeDistance = min(
+        min(min(solidCoordinate.x, solidCoordinate.y), solidCoordinate.z),
+        min(min(solidDimensions.x - 1.0 - solidCoordinate.x,
+               solidDimensions.y - 1.0 - solidCoordinate.y),
+            solidDimensions.z - 1.0 - solidCoordinate.z)
+      );
+      let patchEdgeFade = smoothstep(0.0, 2.0, edgeDistance);
+      geologicalReliefM *= patchEdgeFade;
     }
   }
   // The height channel and XYZ geology both displace the actual radial mesh.

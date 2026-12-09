@@ -406,10 +406,16 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       volumeComposition *= inverseSampleCount;
       volumeSolidFraction *= inverseSampleCount;
       volumeMask = clamp(sampleCount / 4.0, 0.0, 1.0);
-      let ironTint = vec3<f32>(0.20, 0.075, 0.025) * clamp(volumeComposition, 0.0, 1.0);
-      let poreTint = vec3<f32>(0.12, 0.18, 0.22) * clamp(volumePorosity, 0.0, 1.0);
-      let thermalTint = vec3<f32>(0.10, 0.025, 0.008) * clamp((volumeTemperature - 500.0) / 5000.0, 0.0, 1.0);
-      baseColor = mix(baseColor, baseColor * (vec3<f32>(0.88, 0.91, 0.94) + ironTint - poreTint + thermalTint), 0.52 * volumeMask);
+      let ironContent = clamp(volumeComposition, 0.0, 1.0);
+      let poreContent = clamp(volumePorosity, 0.0, 1.0);
+      let densityContent = clamp(volumeDensity / 15000.0, 0.0, 1.0);
+      let thermalContent = clamp((volumeTemperature - 500.0) / 5000.0, 0.0, 1.0);
+      let matrixTint = mix(vec3<f32>(0.76, 0.83, 0.91), vec3<f32>(1.22, 0.94, 0.72), ironContent);
+      let compactionTint = mix(vec3<f32>(0.82, 0.86, 0.90), vec3<f32>(1.04, 1.00, 0.94), densityContent);
+      let poreShade = 1.0 - poreContent * 0.32;
+      let thermalTint = vec3<f32>(0.10, 0.025, 0.008) * thermalContent;
+      let volumeMaterialColor = baseColor * matrixTint * compactionTint * poreShade + thermalTint;
+      baseColor = mix(baseColor, volumeMaterialColor, 0.38 * volumeMask);
     }
   }
   let encodedNormal = textureSample(normalTex, surfaceSampler, input.uv, layer).xyz * 2.0 - vec3<f32>(1.0);

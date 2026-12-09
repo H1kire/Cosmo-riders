@@ -185,3 +185,34 @@ test('runtime repeated split-merge cycles preserve full topology and visible des
   assertValid('root merge '+cycle);
  }
 });
+
+test('runtime stitch masks follow the local edge on both sides of cross-face 2:1 boundaries',()=>{
+ const roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('cross-face-stitch-mask',{maxDepth:8,maxTiles:256});
+ assert.equal(runtime.split(roots[0].id.key),true);
+ const firstBoundary=findTileNeighbors(runtime.activeTiles).links.find(link=>
+  link.tile.id.face===roots[0].id.face&&link.tile.id.level===1&&link.neighbor.id.level===0
+ );
+ assert.ok(firstBoundary,'root refinement must create a cross-face coarse/fine boundary');
+ assert.equal(runtime.split(firstBoundary.tile.id.key),true,'nested refinement must balance the neighboring root face');
+ const states=runtime.getTileStates(),stateByKey=new Map(states.map(state=>[state.tile.id.key,state]));
+ const links=runtime.neighborMap.links;
+ let checkedMixedLevelEdges=0;
+ for(const state of states){
+  let expectedMask=0;
+  for(const link of runtime.neighborMap.byTile.get(state.tile.id.key)??[]){
+   const neighborState=stateByKey.get(link.neighbor.id.key);
+   assert.ok(neighborState,'every edge neighbor must be an active leaf');
+   const difference=state.tile.id.level-neighborState.tile.id.level;
+   assert.ok(Math.abs(difference)<=1,'stitching must never bridge an unbalanced LOD edge');
+   if(difference>0){
+    expectedMask|=1<<link.edge;
+    checkedMixedLevelEdges++;
+   }
+  }
+  assert.equal(state.stitchMask,expectedMask,'stitch mask must use the fine tile local edge index for '+state.tile.id.key);
+ }
+ assert.ok(checkedMixedLevelEdges>0,'scenario must exercise fine edges along a neighboring coarser face');
+ assert.equal(runtime.topologyAudit?.valid,true,'stitched topology must retain complete sphere coverage');
+ assert.equal(runtime.topologyAudit?.uncoveredEdges,0);
+ assert.equal(runtime.topologyAudit?.overcoveredEdges,0);
+});

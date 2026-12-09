@@ -6,7 +6,7 @@ export const MAX_VOLUME_MATERIAL_CHANNELS = 16;
 export type VolumeMaterialRole =
   | 'density' | 'temperature' | 'pressure' | 'porosity' | 'permeability'
   | 'thermal-conductivity' | 'emissivity' | 'solid-fraction' | 'liquid-fraction'
-  | 'gas-fraction' | 'composition';
+  | 'gas-fraction' | 'composition' | 'relief';
 
 export interface VolumeMaterialChannel {
   readonly id: string;

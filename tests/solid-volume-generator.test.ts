@@ -129,3 +129,27 @@ test('solid volume generator forms localized XYZ magma intrusion corridors', () 
   assert.ok(new Set(valid).size > 2,
     'melt fraction should vary spatially through the XYZ volume');
 });
+
+
+test('solid volume generator confines volcanic thermal anomalies to active fracture zones', () => {
+  const quiet = createSolidVolumePatch({
+    profile: { ...earth, volcanicActivity: 0, tectonicActivity: 0 },
+    centerM: [6_360_000, 0, 0], spacingM: 1000, revision: 8, dimensions: 18
+  });
+  const active = createSolidVolumePatch({
+    profile: { ...earth, volcanicActivity: 1, tectonicActivity: 1 },
+    centerM: [6_360_000, 0, 0], spacingM: 1000, revision: 8, dimensions: 18
+  });
+  const quietTemperature = quiet.bricks.find(brick => brick.quantity === 'temperature')!;
+  const activeTemperature = active.bricks.find(brick => brick.quantity === 'temperature')!;
+  const activeDensity = active.bricks.find(brick => brick.quantity === 'density')!;
+  const validActive = activeTemperature.values.filter((value, index) => activeDensity.values[index] > 0);
+  const validQuiet = quietTemperature.values.filter((value, index) =>
+    quiet.bricks.find(brick => brick.quantity === 'density')!.values[index] > 0);
+  assert.ok(Math.max(...validActive) > Math.max(...validQuiet) + 300,
+    'active fractures should create a measurable local geothermal anomaly');
+  const activeRange = Math.max(...validActive) - Math.min(...validActive);
+  const quietRange = Math.max(...validQuiet) - Math.min(...validQuiet);
+  assert.ok(activeRange > quietRange,
+    'volcanic heat should vary spatially instead of uniformly warming the whole patch');
+});

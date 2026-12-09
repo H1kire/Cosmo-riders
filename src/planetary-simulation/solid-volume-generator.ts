@@ -153,14 +153,15 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
   const originM = centerM.map(value => value - halfSpanM) as [number, number, number];
   const dimensions3 = [dimensions, dimensions, dimensions] as const;
   const sampleCount = dimensions ** 3;
-  const roles = ['density', 'temperature', 'porosity', 'composition', 'solid-fraction'] as const;
+  const roles = ['density', 'temperature', 'porosity', 'composition', 'solid-fraction', 'relief'] as const;
   const fieldIds = roles.map(role => profile.bodyId + ':solid:' + role);
   const channelSpecs = [
     { id: 'solid-density', fieldId: fieldIds[0], domain: 'solid' as const, quantity: 'density' as const, unit: 'kg/m3' as const, role: 'density' as const, minimum: 0, maximum: 15000 },
     { id: 'solid-temperature', fieldId: fieldIds[1], domain: 'solid' as const, quantity: 'temperature' as const, unit: 'K' as const, role: 'temperature' as const, minimum: 0, maximum: 10000 },
     { id: 'solid-porosity', fieldId: fieldIds[2], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'porosity' as const, minimum: 0, maximum: 1 },
     { id: 'solid-composition', fieldId: fieldIds[3], domain: 'solid' as const, quantity: 'composition' as const, unit: '1' as const, role: 'composition' as const, minimum: 0, maximum: 1 },
-    { id: 'solid-fraction', fieldId: fieldIds[4], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'solid-fraction' as const, minimum: 0, maximum: 1 }
+    { id: 'solid-fraction', fieldId: fieldIds[4], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'solid-fraction' as const, minimum: 0, maximum: 1 },
+    { id: 'solid-relief', fieldId: fieldIds[5], domain: 'solid' as const, quantity: 'scalar' as const, unit: 'm' as const, role: 'relief' as const, minimum: -1800, maximum: 3200 }
   ];
   const catalog = createVolumeMaterialCatalog(profile.bodyId, request.revision, channelSpecs);
   const buffers = roles.map(() => new Float32Array(sampleCount));
@@ -239,6 +240,15 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
         buffers[2][index] = porosity;
         buffers[3][index] = clamp(ironShare + (macroNoise - 0.5) * 0.08);
         buffers[4][index] = solidFraction;
+        // Precompute one physical displacement channel so the vertex shader
+        // needs only a single trilinear 3D lookup, not four material lookups.
+        buffers[5][index] = clamp(
+          (porosity - 0.16) * 1800 +
+          (buffers[3][index] - 0.32) * 1600 +
+          meltFraction * 2400 +
+          (clamp(densityKgM3 / 4000, 0, 1) - 0.5) * 400,
+          -1800, 3200
+        );
       }
     }
   }
@@ -256,7 +266,7 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
     fieldId: fieldIds[index],
     domain: 'solid',
     quantity: role === 'density' ? 'density' : role === 'temperature' ? 'temperature' : role === 'composition' ? 'composition' : 'scalar',
-    unit: role === 'density' ? 'kg/m3' : role === 'temperature' ? 'K' : '1',
+    unit: role === 'density' ? 'kg/m3' : role === 'temperature' ? 'K' : role === 'relief' ? 'm' : '1',
     values: buffers[index]
   }));
 

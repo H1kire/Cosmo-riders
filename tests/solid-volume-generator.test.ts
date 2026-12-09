@@ -133,13 +133,29 @@ test('solid volume generator forms localized XYZ magma intrusion corridors', () 
 
 
 test('solid volume generator creates seeded, spatially bounded magma chambers', () => {
+  const seed = earth.seed;
+  const hash = (x: number, y: number, z: number, value: number) => {
+    let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) +
+      Math.imul(z | 0, 2147483647) + Math.imul(value | 0, 1274126177)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967295;
+  };
+  const phase = hash(17, seed, 5, seed ^ 0x2c1b3c6d) * Math.PI * 2;
+  const vertical = -0.55;
+  const horizontal = Math.sqrt(1 - vertical * vertical);
+  const direction = [Math.cos(phase) * horizontal, vertical, Math.sin(phase) * horizontal];
+  const chamberDepthM = Math.max(9_000, Math.min(32_000, earth.meanRadiusM * 0.0028));
+  const chamberCenter = direction.map(value => value * (earth.meanRadiusM - chamberDepthM)) as [number, number, number];
+  // Sample a high-resolution neighbourhood around a deterministic chamber centre,
+  // rather than using a coarse whole-body grid that can miss the reservoir voxels.
   const quiet = createSolidVolumePatch({
     profile: { ...earth, volcanicActivity: 0, tectonicActivity: 0 },
-    centerM: [0, 0, 0], spacingM: 18_000, revision: 9, dimensions: 18
+    centerM: chamberCenter, spacingM: 6000, revision: 9, dimensions: 18
   });
   const active = createSolidVolumePatch({
     profile: { ...earth, volcanicActivity: 1, tectonicActivity: 1 },
-    centerM: [0, 0, 0], spacingM: 18_000, revision: 9, dimensions: 18
+    centerM: chamberCenter, spacingM: 6000, revision: 9, dimensions: 18
   });
   const temperature = active.bricks.find(brick => brick.quantity === 'temperature')!;
   const quietTemperature = quiet.bricks.find(brick => brick.quantity === 'temperature')!;

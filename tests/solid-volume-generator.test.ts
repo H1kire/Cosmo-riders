@@ -37,6 +37,21 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
   assert.ok(composition.values.every(value => value >= 0 && value <= 1));
   assert.ok(new Set(temperature.values).size > 1);
   assert.ok(new Set(density.values).size > 1);
+  const shallow = createSolidVolumePatch({
+    profile: earth, centerM: [6_370_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10
+  });
+  const deep = createSolidVolumePatch({
+    profile: earth, centerM: [6_000_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10
+  });
+  const meanTemperature = (values: Float32Array) => {
+    const valid = [...values].filter(value => value > 0);
+    return valid.reduce((sum, value) => sum + value, 0) / valid.length;
+  };
+  const shallowTemperature = shallow.bricks.find(brick => brick.quantity === 'temperature')!;
+  const deepTemperature = deep.bricks.find(brick => brick.quantity === 'temperature')!;
+  assert.ok(meanTemperature(deepTemperature.values) > meanTemperature(shallowTemperature.values));
+  assert.ok(meanTemperature(deepTemperature.values) < 4000,
+    'ordinary rocky-body crust and upper-mantle samples should not jump to extreme stellar temperatures');
 });
 
 test('solid volume generator rejects gas giants and invalid body-local coordinates', () => {

@@ -905,3 +905,25 @@ test('secondary mineral precipitation is mirrored in Rust and TypeScript and adv
  assert.ok(ts.includes('secondaryHost=material===1||material===2||material===4||material===6||material===14||material===24'));
  assert.ok(rust.includes('secondary_host=material==1||material==2||material==4||material==6||material==14||material==24'));
 });
+
+
+test('geodesic mesh vertices and radial normals coincide along shared icosahedron edges', async () => {
+ const { buildGeodesicTileMesh } = await import('../src/rendering/geodesic/tile-mesh.ts');
+ const resolution = 32;
+ const [leftTile, rightTile] = baseGeoTiles();
+ const left = buildGeodesicTileMesh(leftTile, resolution, profile.meanRadiusM);
+ const right = buildGeodesicTileMesh(rightTile, resolution, profile.meanRadiusM);
+ const vertexIndex = (row:number,column:number) => row*(resolution+1)-row*(row-1)/2+column;
+ for (let step=0; step<=resolution; step++) {
+  const leftIndex = vertexIndex(0,step);
+  const rightIndex = vertexIndex(step,0);
+  for (let axis=0; axis<3; axis++) {
+   assert.ok(Math.abs(left.directions[leftIndex*3+axis]-right.directions[rightIndex*3+axis])<1e-6,
+    'neighboring faces must use the same body-local edge direction');
+   assert.ok(Math.abs(left.positionsM[leftIndex*3+axis]-right.positionsM[rightIndex*3+axis])<0.1,
+    'neighboring faces must place shared edge vertices at the same physical position');
+   assert.ok(Math.abs(left.normals[leftIndex*3+axis]-right.normals[rightIndex*3+axis])<1e-6,
+    'neighboring faces must start with the same radial vertex normal');
+  }
+ }
+});

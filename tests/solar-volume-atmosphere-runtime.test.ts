@@ -7,7 +7,7 @@ test('Solar3DView forwards optional simulation atmosphere volumes into WebGPU fr
   assert.match(source, /export interface Solar3DAtmosphereVolumeSource/);
   assert.match(source, /export type Solar3DAtmosphereVolumeProvider/);
   assert.match(source, /setAtmosphereVolumeProvider\(provider: Solar3DAtmosphereVolumeProvider \| null\)/);
-  assert.match(source, /volumeProvider\(body, state, \{ cameraPosition: eye, timeSeconds \}\)/);
+  assert.match(source, /source=volumeProvider\(body,state,\{cameraPosition:eye,timeSeconds\}\)/);
   assert.match(source, /createVolumeAtmosphereBindings\(source\.lease, source\.catalog, source\.channels\)/);
   assert.match(source, /volumeAtmosphere:volumeAtmosphere\.size\?volumeAtmosphere:undefined/);
   assert.match(source, /source\?\.lease\.release\(\)/);

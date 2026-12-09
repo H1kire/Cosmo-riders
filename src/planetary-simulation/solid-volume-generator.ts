@@ -116,8 +116,16 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           (grainNoise - 0.5) * 0.035) * (1 - profile.tectonicActivity * 0.12), 0.015, 0.48);
         const pressurePa = Math.max(0, profile.pressurePa) + depthM * grainDensity * profile.gravityMS2;
         const compression = clamp(pressurePa / 2.5e11, 0, 0.12);
-        const temperatureK = Math.min(10000, profile.temperatureK + depthM * 0.025 +
-          compaction * 18 + (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
+        // A steep near-surface geothermal gradient transitions into a gentler
+        // deep-interior gradient; extending one crustal slope through hundreds
+        // of kilometres would unrealistically drive ordinary rocky bodies to 10,000 K.
+        const thermalTransitionM = Math.max(5_000, Math.min(60_000, radiusM * 0.008));
+        const shallowGeothermalRiseK = 0.012 * thermalTransitionM *
+          (1 - Math.exp(-depthM / thermalTransitionM));
+        const deepGeothermalRiseK = depthM * (0.0012 + profile.tectonicActivity * 0.0009);
+        const temperatureK = Math.min(10000, profile.temperatureK + shallowGeothermalRiseK +
+          deepGeothermalRiseK + compaction * 18 +
+          (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
         const densityKgM3 = grainDensity * (1 - porosity) * (1 + compression);
         const solidFraction = 1 - porosity;
 

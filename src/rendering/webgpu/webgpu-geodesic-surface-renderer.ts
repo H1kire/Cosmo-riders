@@ -431,6 +431,12 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let normal = normalize(mix(geometricNormal, mapNormal, 0.72 * clamp(u.params.w, 0.0, 1.0)));
   let materialId = i32(round(textureSample(materialTex, surfaceSampler, input.uv, layer).r * 255.0));
   var roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
+  // Porous, low-density crust scatters highlights differently from compact rock.
+  if (volumeMask > 0.0) {
+    let densityContent = clamp(volumeDensity / 15000.0, 0.0, 1.0);
+    let volumeRoughness = clamp(0.48 + volumePorosity * 0.44 - densityContent * 0.12, 0.12, 0.95);
+    roughness = mix(roughness, volumeRoughness, 0.42 * volumeMask);
+  }
   // Geological materials receive distinct PBR responses without extra texture reads.
   if (materialId == 3) { roughness = min(roughness, 0.16); } // liquid water
   if (materialId == 4) { roughness = min(roughness, 0.34); } // exposed ice

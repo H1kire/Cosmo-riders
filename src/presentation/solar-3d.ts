@@ -230,7 +230,7 @@ export class Solar3DView{
   const key=bodyId+':'+radial.map(value=>Math.round(value*18)).join(',');
   let patch=this.solidVolumePatchCache.get(key);
   if(!patch){
-   const spacingM=Math.max(1,profile.meanRadiusM*0.008);
+   const spacingM=Math.max(250,profile.meanRadiusM*0.0015);
    const centerM=radial.map(value=>value*Math.max(0,profile.meanRadiusM-spacingM*8.5)) as [number,number,number];
    patch=createSolidVolumePatch({profile,centerM,spacingM,revision:profile.algorithmVersion,dimensions:18});
    this.solidVolumePatchCache.set(key,patch);

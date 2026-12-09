@@ -290,7 +290,7 @@ test('geodesic WGSL compilation failures include shader line and column', async 
 });
 
 
-test('solid XYZ volume channels are bound as five 3D textures and sampled inside physical brick bounds', async () => {
+test('solid XYZ volume channels are bound as six 3D textures and sampled inside physical brick bounds', async () => {
   const { readFile } = await import('node:fs/promises');
   const [source, system] = await Promise.all([
     readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8'),
@@ -313,9 +313,7 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('textureLoad(solidReliefTex, vec3<i32>(p0.x, p0.y, p0.z), 0).r'));
   assert.ok(source.includes('geologicalReliefM = mix(z0, z1, blend.z)'));
   assert.ok(source.includes('@group(0) @binding(12) var solidReliefTex: texture_3d<f32>;'));
-  assert.ok(source.includes('let solidDensity = textureLoad(solidDensityTex, solidPoint, 0).r'));
-  assert.ok(source.includes('let meltSignal = clamp(1.0 - solidFraction, 0.0, 1.0)'));
-  assert.ok(source.includes('geologicalReliefM = clamp('));
+  assert.ok(source.includes('{ binding: 12, visibility: 1, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM'));
   assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));
   assert.ok(source.includes('coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0)'));

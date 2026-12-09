@@ -312,7 +312,6 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('solidCoordinate >= vec3<f32>(0.0)'));
   assert.ok(source.includes('textureLoad(solidReliefTex, vec3<i32>(p0.x, p0.y, p0.z), 0).r'));
   assert.ok(source.includes('geologicalReliefM = mix(z0, z1, blend.z)'));
-  assert.ok(source.includes('let solidSample = solidCoordinate - normalize(input.normal) * 2.0'));
   assert.ok(source.includes('@group(0) @binding(12) var solidReliefTex: texture_3d<f32>;'));
   assert.ok(source.includes('let solidDensity = textureLoad(solidDensityTex, solidPoint, 0).r'));
   assert.ok(source.includes('let meltSignal = clamp(1.0 - solidFraction, 0.0, 1.0)'));

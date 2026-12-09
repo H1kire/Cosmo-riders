@@ -39,8 +39,8 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
   assert.ok(new Set(density.values).size > 1);
   const solidFraction = byRole.get('solid-fraction')!;
   const relief = byRole.get('relief')!;
-  assert.ok(relief.values.some(value => value < 0));
-  assert.ok(relief.values.some(value => value > 0));
+  assert.ok(relief.values.some(value => Math.abs(value) > 1));
+  assert.ok(new Set(relief.values).size > 1, 'the physical relief field should vary across valid XYZ samples');
   assert.ok(solidFraction.values.every(value => value >= 0 && value <= 1));
   const hotMagmaProfile = { ...earth, temperatureK: 1850, volcanicActivity: 1, tectonicActivity: 1 };
   const hotMagma = createSolidVolumePatch({

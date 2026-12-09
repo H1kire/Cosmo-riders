@@ -52,8 +52,8 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
       !Number.isFinite(profile.temperatureK) || profile.temperatureK < 0) {
     throw new RangeError('Solid volume patch requires a valid solid-body profile.');
   }
-  if (!centerM.every(Number.isFinite) || centerRadiusM <= 0 || centerRadiusM > radiusM) {
-    throw new RangeError('Solid volume patch centre must lie inside the body in local XYZ metres.');
+  if (!centerM.every(Number.isFinite) || centerRadiusM > radiusM) {
+    throw new RangeError('Solid volume patch centre must lie inside or at the centre of the body in local XYZ metres.');
   }
   if (!Number.isFinite(request.spacingM) || request.spacingM <= 0) {
     throw new RangeError('Solid volume patch spacing must be positive metres.');

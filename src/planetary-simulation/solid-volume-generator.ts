@@ -9,7 +9,7 @@ export interface SolidVolumePatchRequest {
   readonly centerM: readonly [number, number, number];
   readonly spacingM: number;
   readonly revision: number;
-  readonly dimensions?: 18;
+  readonly dimensions?: number;
 }
 
 export interface SolidVolumePatch {

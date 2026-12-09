@@ -35,6 +35,35 @@ function hash3(x: number, y: number, z: number, seed: number): number {
   return (h >>> 0) / 4294967295;
 }
 
+function magmaIntrusionStrength(
+  positionM: readonly [number, number, number],
+  depthM: number,
+  radiusM: number,
+  volcanicActivity: number,
+  tectonicActivity: number
+): number {
+  const volcanic = clamp(volcanicActivity);
+  const tectonic = clamp(tectonicActivity);
+  const activity = clamp(volcanic * 0.68 + tectonic * 0.32);
+  if (activity < 0.04) return 0;
+
+  // Two intersecting deterministic fracture families approximate narrow,
+  // connected intrusion corridors in body-local XYZ space.
+  const spacingM = Math.max(1800, Math.min(18_000, radiusM * 0.0025));
+  const x = positionM[0] / spacingM;
+  const y = positionM[1] / spacingM;
+  const z = positionM[2] / spacingM;
+  const planeA = Math.abs(Math.sin(x * 0.73 + y * 0.31 + z * 0.17));
+  const planeB = Math.abs(Math.sin(x * -0.19 + y * 0.61 + z * 0.47 + 1.7));
+  const planeC = Math.abs(Math.sin(x * 0.43 + y * -0.23 + z * 0.67 + 3.1));
+  const corridorA = 1 - smoothstep(0.025, 0.16, Math.max(planeA, planeB));
+  const corridorB = 1 - smoothstep(0.025, 0.16, Math.max(planeB, planeC));
+  const corridor = Math.max(corridorA, corridorB);
+  const shallowGate = smoothstep(700, 4500, depthM);
+  const deepGate = 1 - smoothstep(45_000, 95_000, depthM);
+  return clamp(corridor * shallowGate * deepGate * activity);
+}
+
 /**
  * Builds a deterministic Cartesian XYZ sample block inside a solid body.
  * This first solid-domain field uses a documented parametric crust model;
@@ -126,9 +155,13 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
         const depthFactor = smoothstep(0, 12_000, depthM);
         const magmaThermalAnomalyK = (260 * clamp(profile.volcanicActivity) +
           120 * clamp(profile.tectonicActivity)) * depthFactor * (0.55 + macroNoise * 0.9);
+        const intrusionStrength = magmaIntrusionStrength(position, depthM, radiusM,
+          profile.volcanicActivity, profile.tectonicActivity);
+        const intrusionThermalAnomalyK = intrusionStrength *
+          (850 + 750 * clamp(profile.volcanicActivity));
         const temperatureK = Math.min(10000, profile.temperatureK + shallowGeothermalRiseK +
           deepGeothermalRiseK + compaction * 18 + magmaThermalAnomalyK +
-          (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
+          intrusionThermalAnomalyK + (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
         // Approximate a composition- and pressure-dependent solidus. Volatiles
         // lower the melting point; pressure raises it. This is a crustal melt
         // estimate, not a thermodynamic phase-equilibrium solver.

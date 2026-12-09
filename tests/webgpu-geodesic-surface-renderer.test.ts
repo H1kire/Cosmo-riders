@@ -307,11 +307,11 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('textureLoad(solidPorosityTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidCompositionTex, samplePoint, 0).r'));
   assert.ok(source.includes('textureLoad(solidFractionTex, samplePoint, 0).r'));
-  assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 8; sampleIndex += 1)'));
-  assert.ok(source.includes('coordinate - input.bodyLocalNormal * f32(sampleIndex)'));
+  assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));
+  assert.ok(source.includes('coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0)'));
   assert.ok(source.includes('volumeTemperature *= inverseSampleCount'));
   assert.ok(source.includes('volumeDensity *= inverseSampleCount'));
-  assert.ok(source.includes('volumeMask = clamp(sampleCount / 8.0, 0.0, 1.0)'));
+  assert.ok(source.includes('volumeMask = clamp(sampleCount / 4.0, 0.0, 1.0)'));
   assert.ok(source.includes('emissive += volumeGlow'));
   assert.ok(system.includes('solidVolume: this.activeSolidVolume ?? undefined'));
 });

@@ -37,6 +37,25 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
   assert.ok(composition.values.every(value => value >= 0 && value <= 1));
   assert.ok(new Set(temperature.values).size > 1);
   assert.ok(new Set(density.values).size > 1);
+  const solidFraction = byRole.get('solid-fraction')!;
+  assert.ok(solidFraction.values.every(value => value >= 0 && value <= 1));
+  const hotMagmaProfile = { ...earth, temperatureK: 1850, volcanicActivity: 1, tectonicActivity: 1 };
+  const hotMagma = createSolidVolumePatch({
+    profile: hotMagmaProfile, centerM: [6_000_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10
+  });
+  const coolRock = createSolidVolumePatch({
+    profile: earth, centerM: [6_000_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10
+  });
+  const mean = (values: Float32Array) => {
+    const valid = [...values].filter(value => value > 0);
+    return valid.reduce((sum, value) => sum + value, 0) / valid.length;
+  };
+  const hotSolid = hotMagma.bricks.find(brick => brick.quantity === 'scalar' &&
+    hotMagma.catalog.channels.find(channel => channel.fieldId === brick.fieldId)?.role === 'solid-fraction')!;
+  const coolSolid = coolRock.bricks.find(brick => brick.quantity === 'scalar' &&
+    coolRock.catalog.channels.find(channel => channel.fieldId === brick.fieldId)?.role === 'solid-fraction')!;
+  assert.ok(mean(hotSolid.values) < mean(coolSolid.values),
+    'hot, tectonically active rock should contain a larger partial-melt fraction');
   const shallow = createSolidVolumePatch({
     profile: earth, centerM: [6_370_000, 0, 0], spacingM: 1000, revision: 1, dimensions: 10
   });

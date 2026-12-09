@@ -319,5 +319,8 @@ test('solid XYZ volume channels are bound as five 3D textures and sampled inside
   assert.ok(source.includes('let volumeRoughness = clamp(0.48 + volumePorosity * 0.44 - densityContent * 0.12, 0.12, 0.95)'));
   assert.ok(source.includes('roughness = mix(roughness, volumeRoughness, 0.42 * volumeMask)'));
   assert.ok(source.includes('emissive += volumeGlow'));
+  assert.ok(source.includes('let meltContent = clamp(1.0 - volumeSolidFraction, 0.0, 1.0)'));
+  assert.ok(source.includes('smoothstep(0.08, 0.52, meltContent)'));
+  assert.ok(source.includes('vec3<f32>(1.35, 0.22, 0.025)'));
   assert.ok(system.includes('solidVolume: this.activeSolidVolume ?? undefined'));
 });

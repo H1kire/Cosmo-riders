@@ -414,7 +414,10 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       let compactionTint = mix(vec3<f32>(0.82, 0.86, 0.90), vec3<f32>(1.04, 1.00, 0.94), densityContent);
       let poreShade = 1.0 - poreContent * 0.32;
       let thermalTint = vec3<f32>(0.10, 0.025, 0.008) * thermalContent;
-      let volumeMaterialColor = baseColor * matrixTint * compactionTint * poreShade + thermalTint;
+      let crustMaterialColor = baseColor * matrixTint * compactionTint * poreShade + thermalTint;
+      let meltContent = clamp(1.0 - volumeSolidFraction, 0.0, 1.0);
+      let magmaTint = smoothstep(0.08, 0.52, meltContent) * 0.82;
+      let volumeMaterialColor = mix(crustMaterialColor, vec3<f32>(1.35, 0.22, 0.025), magmaTint);
       baseColor = mix(baseColor, volumeMaterialColor, 0.38 * volumeMask);
     }
   }

@@ -123,11 +123,26 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
         const shallowGeothermalRiseK = 0.012 * thermalTransitionM *
           (1 - Math.exp(-depthM / thermalTransitionM));
         const deepGeothermalRiseK = depthM * (0.0012 + profile.tectonicActivity * 0.0009);
+        const depthFactor = smoothstep(0, 12_000, depthM);
+        const magmaThermalAnomalyK = (260 * clamp(profile.volcanicActivity) +
+          120 * clamp(profile.tectonicActivity)) * depthFactor * (0.55 + macroNoise * 0.9);
         const temperatureK = Math.min(10000, profile.temperatureK + shallowGeothermalRiseK +
-          deepGeothermalRiseK + compaction * 18 +
+          deepGeothermalRiseK + compaction * 18 + magmaThermalAnomalyK +
           (macroNoise - 0.5) * Math.min(12, depthM * 0.0004));
-        const densityKgM3 = grainDensity * (1 - porosity) * (1 + compression);
-        const solidFraction = 1 - porosity;
+        // Approximate a composition- and pressure-dependent solidus. Volatiles
+        // lower the melting point; pressure raises it. This is a crustal melt
+        // estimate, not a thermodynamic phase-equilibrium solver.
+        const compositionSolidusK = 1150 * silicateShare + 1450 * ironShare +
+          385 * sulfurShare + 273 * iceShare;
+        const solidusK = compositionSolidusK + pressurePa * 3e-8 -
+          clamp(profile.volatileFraction) * 350 - sulfurShare * 180;
+        const meltPotential = smoothstep(solidusK - 80, solidusK + 180, temperatureK);
+        const meltActivity = clamp(0.12 + clamp(profile.volcanicActivity) * 0.58 +
+          clamp(profile.tectonicActivity) * 0.30);
+        const meltFraction = clamp(meltPotential * meltActivity);
+        const densityKgM3 = grainDensity * (1 - porosity) * (1 + compression) *
+          (1 - meltFraction * 0.08);
+        const solidFraction = 1 - meltFraction;
 
         buffers[0][index] = densityKgM3;
         buffers[1][index] = temperatureK;

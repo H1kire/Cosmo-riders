@@ -190,6 +190,6 @@ test('empty atmosphere bind group allocates the full 32-brick transform uniform'
   const bindings = await readFile(new URL('../src/rendering/webgpu/volume-atmosphere-bindings.ts', import.meta.url), 'utf8');
   assert.match(bindings, /minBindingSize: 1536/);
   assert.match(backend, /emptyVolumeAtmosphereBuffer = this\.device\.createBuffer\(\{ size: 1536/);
-  assert.match(source, /new ArrayBuffer\(1536\)/);
-  assert.match(source, /buffer: this\.emptyVolumeAtmosphereBuffer, offset: 0, size: 1536/);
+  assert.match(backend, /new ArrayBuffer\(1536\)/);
+  assert.match(backend, /buffer: this\.emptyVolumeAtmosphereBuffer, offset: 0, size: 1536/);
 });

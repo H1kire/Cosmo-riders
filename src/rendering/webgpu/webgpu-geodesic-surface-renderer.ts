@@ -409,6 +409,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   var volumeSolidFraction = 0.0;
   var peakMeltContent = 0.0;
   var peakTemperatureK = 0.0;
+  var volumeFissure = 0.0;
   var volumeMask = 0.0;
   if (u.solidInfo.x > 0.5) {
     let coordinate = (input.bodyLocalPositionM - u.solidOrigin.xyz) / max(u.solidSpacing.xyz, vec3<f32>(0.000001));
@@ -459,7 +460,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       // A body-local fissure pattern reveals only the regions backed by sampled molten XYZ material.
       let fissureA = abs(sin(dot(normalize(input.bodyLocalNormal), vec3<f32>(19.0, 7.0, 31.0)) * 118.0));
       let fissureB = abs(sin(dot(normalize(input.bodyLocalNormal), vec3<f32>(5.0, 29.0, 13.0)) * 83.0));
-      let volumeFissure = (1.0 - smoothstep(0.035, 0.12, min(fissureA, fissureB))) *
+      volumeFissure = (1.0 - smoothstep(0.035, 0.12, min(fissureA, fissureB))) *
         smoothstep(0.16, 0.48, peakMeltContent) * volumeMask;
       baseColor = mix(baseColor, vec3<f32>(1.55, 0.24, 0.025), volumeFissure * 0.88);
     }

@@ -386,8 +386,8 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
     var sampleCount = 0.0;
     // Integrate a short inward radial column through the 3D brick instead of
     // coloring the surface from a single boundary voxel.
-    for (var sampleIndex = 0; sampleIndex < 8; sampleIndex += 1) {
-      let sampleCoordinate = coordinate - input.bodyLocalNormal * f32(sampleIndex);
+    for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1) {
+      let sampleCoordinate = coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0);
       if (all(sampleCoordinate >= vec3<f32>(0.0)) && all(sampleCoordinate <= dimensions - vec3<f32>(1.0))) {
         let samplePoint = vec3<i32>(round(sampleCoordinate));
         volumeDensity += textureLoad(solidDensityTex, samplePoint, 0).r;
@@ -405,7 +405,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       volumePorosity *= inverseSampleCount;
       volumeComposition *= inverseSampleCount;
       volumeSolidFraction *= inverseSampleCount;
-      volumeMask = clamp(sampleCount / 8.0, 0.0, 1.0);
+      volumeMask = clamp(sampleCount / 4.0, 0.0, 1.0);
       let ironTint = vec3<f32>(0.20, 0.075, 0.025) * clamp(volumeComposition, 0.0, 1.0);
       let poreTint = vec3<f32>(0.12, 0.18, 0.22) * clamp(volumePorosity, 0.0, 1.0);
       let thermalTint = vec3<f32>(0.10, 0.025, 0.008) * clamp((volumeTemperature - 500.0) / 5000.0, 0.0, 1.0);

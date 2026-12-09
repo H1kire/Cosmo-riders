@@ -14,7 +14,8 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
     createSampler: (value: any) => value,
     createBuffer: (value: any) => { const buffer = { ...value, destroyed: false, destroy() { this.destroyed = true; } }; buffers.push(buffer); return buffer; },
     queue: { writeBuffer(_buffer: unknown, _offset: number, data: Float32Array) { uniformWrites.push(data.slice()); }, onSubmittedWorkDone: async () => undefined },
-    createBindGroup: (value: any) => value
+    createBindGroup: (value: any) => value,
+    createTexture: (value: any) => ({ ...value, createView: (descriptor: any) => ({ descriptor }), destroy() {} })
   };
   const views = Array.from({ length: 5 }, () => ({}));
   const pages: any = { ready: true, albedoView: views[0], normalView: views[1], heightView: views[2], roughnessView: views[3], materialView: views[4] };
@@ -39,7 +40,7 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
   assert.equal(drawn, true);
   assert.equal(uniformWrites.at(-1)?.[43], 0.25, 'solar irradiance occupies the previously unused camera.w lane');
   assert.ok(Array.from(uniformWrites.at(-1)!.slice(84, 88)).every((value, index) => Math.abs(value - [1, 0.25, 0.05, 2.5][index]) < 1e-6), 'thermal emission is passed through the per-body float32 uniform');
-  assert.equal(buffers.find(buffer => buffer.label?.startsWith('Geodesic tile uniforms'))?.size, 352);
+  assert.equal(buffers.find(buffer => buffer.label?.startsWith('Geodesic tile uniforms'))?.size, 416);
   assert.deepEqual(calls.slice(-2), ['index', 'draw:3']);
   assert.equal(buffers.length, 5);
   renderer.releaseMesh('0:root');
@@ -284,4 +285,25 @@ test('geodesic WGSL compilation failures include shader line and column', async 
     WebGPUGeodesicSurfaceRenderer.create(device, { ready: true } as any),
     /WGSL compilation failed: geodesic shader:12:4: unexpected token/
   );
+});
+
+
+test('solid XYZ volume channels are bound as five 3D textures and sampled inside physical brick bounds', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8');
+  for (const [binding, name] of [[7, 'solidDensityTex'], [8, 'solidTemperatureTex'], [9, 'solidPorosityTex'], [10, 'solidCompositionTex'], [11, 'solidFractionTex']] as const) {
+    assert.ok(source.includes(`@group(0) @binding(${binding}) var ${name}: texture_3d<f32>;`));
+  }
+  assert.ok(source.includes('buffer: { type: \'uniform\', minBindingSize: 416 }'));
+  assert.ok(source.includes('size: 416, usage: USAGE.UNIFORM'));
+  assert.ok(source.includes('new Float32Array(104)'));
+  assert.ok(source.includes('(input.bodyLocalPositionM - u.solidOrigin.xyz) / max(u.solidSpacing.xyz'));
+  assert.ok(source.includes('all(coordinate >= vec3<f32>(0.0)) && all(coordinate <= dimensions - vec3<f32>(1.0))'));
+  assert.ok(source.includes('textureLoad(solidDensityTex, samplePoint, 0).r'));
+  assert.ok(source.includes('textureLoad(solidTemperatureTex, samplePoint, 0).r'));
+  assert.ok(source.includes('textureLoad(solidPorosityTex, samplePoint, 0).r'));
+  assert.ok(source.includes('textureLoad(solidCompositionTex, samplePoint, 0).r'));
+  assert.ok(source.includes('textureLoad(solidFractionTex, samplePoint, 0).r'));
+  assert.ok(source.includes('emissive += volumeGlow'));
+  assert.ok(source.includes('solidVolume: this.activeSolidVolume ?? undefined'));
 });

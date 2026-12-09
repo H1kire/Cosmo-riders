@@ -11,7 +11,7 @@ test('WGSL compilation diagnostics preserve shader identity and source locations
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSphereGeometry, summarizeFrameTimes } from '../src/rendering/webgpu/webgpu-backend.ts';
+import { createSphereGeometry, summarizeFrameTimes, isSolidSurfaceBody } from '../src/rendering/webgpu/webgpu-backend.ts';
 import { resolveMsaaSamples, resolveRenderScale, createGraphicsSettings } from '../src/rendering/quality/quality-settings.ts';
 
 test('WebGPU sphere source creates indexed unit-sphere geometry', () => {
@@ -192,4 +192,18 @@ test('empty atmosphere bind group allocates the full 32-brick transform uniform'
   assert.match(backend, /emptyVolumeAtmosphereBuffer = this\.device\.createBuffer\(\{ size: 1536/);
   assert.match(backend, /new ArrayBuffer\(1536\)/);
   assert.match(backend, /buffer: this\.emptyVolumeAtmosphereBuffer, offset: 0, size: 1536/);
+});
+
+test('surface page allocation excludes stars and gas or ice giants', () => {
+  const solid = { star: false, surfaceProfile: { kind: 'rocky' } } as any;
+  const ocean = { star: false, surfaceProfile: { kind: 'oceanic' } } as any;
+  const gasGiant = { star: false, surfaceProfile: { kind: 'gas-giant' } } as any;
+  const iceGiant = { star: false, surfaceProfile: { kind: 'ice-giant' } } as any;
+  const star = { star: true, surfaceProfile: { kind: 'gas-giant' } } as any;
+  const unprofiled = { star: false } as any;
+  assert.equal([solid, ocean, gasGiant, iceGiant, star, unprofiled].filter(isSolidSurfaceBody).length, 2);
+  assert.equal(isSolidSurfaceBody(solid), true);
+  assert.equal(isSolidSurfaceBody(gasGiant), false);
+  assert.equal(isSolidSurfaceBody(iceGiant), false);
+  assert.equal(isSolidSurfaceBody(star), false);
 });

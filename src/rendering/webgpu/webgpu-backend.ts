@@ -138,6 +138,12 @@ function rootPlanetSystemId(bodyId:string|undefined|null,bodies:ReadonlyMap<stri
  return body.parentId==='sun'?body.id:null;
 }
 
+/** Counts only bodies that can own solid geodesic terrain pages. Stars and giants use atmospheric/full-sphere rendering. */
+export function isSolidSurfaceBody(body: Pick<WebGPUBodyDraw, 'surfaceProfile' | 'star'>): boolean {
+  const profile = body.surfaceProfile;
+  return !body.star && Boolean(profile && profile.kind !== 'gas-giant' && profile.kind !== 'ice-giant');
+}
+
 function modelRadius(model: ArrayLike<number>): number {
   return Math.hypot(Number(model[0]), Number(model[1]), Number(model[2]));
 }
@@ -1338,7 +1344,7 @@ export class WebGPUBackend {
     const requestedMsaa = resolveMsaaSamples(frame.msaaSamples);
     if (requestedMsaa !== this.msaaSamples) { void this.reconfigureMsaa(requestedMsaa); return; }
 
-    const solidSurfaceBodyCount=frame.bodies.filter(body=>Boolean(body.surfaceProfile)).length;
+    const solidSurfaceBodyCount=frame.bodies.filter(isSolidSurfaceBody).length;
     const pageAllocation=resolveSurfacePageAllocation(
       frame.geodesicSettings?.pageResolution??128,
       solidSurfaceBodyCount,

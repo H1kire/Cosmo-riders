@@ -304,6 +304,10 @@ export class Solar3DView{
  }
  getGraphicsDiagnostics(){
   const backend=this.webgpuBackend,limits=backend?.device?.limits??{};
+  const surfaceCache=backend?.surfaceCacheDiagnostics??null;
+  const surfaceRenderer=surfaceCache?.visibleGeodesicTiles>0?'webgpu-geodesic-tiles'
+   :surfaceCache?.rendererInitializationError?'geodesic-renderer-error'
+   :surfaceCache?'webgpu-geodesic-pending':'webgpu-procedural-sphere';
   return{
    backendPreference:'webgpu',activeBackend:this.activeBackend??'WebGPU',webgpuAvailable:Boolean((navigator as any).gpu),
    webgpuState:backend?.state??'unavailable',webgpuFormat:backend?.format??null,
@@ -318,7 +322,7 @@ export class Solar3DView{
    maxVertexUniformVectors:'—',maxFragmentUniformVectors:'—',maxVertexAttributes:'—',extensions:[],
    mode:'webgpu',active:backend?.state==='ready'?'WebGPU':'WebGPU unavailable',rendererState:backend?.state??'unavailable',
    pendingRendererState:null,pendingRendererError:null,activeRenderScale:backend?.activeRenderScale??1,activeSceneSize:backend?.activeSceneSize??[0,0],activeMsaaSamples:backend?.activeMsaaSamples??1,
-   surfaceRenderer:'procedural-full-sphere',rendererFailureCount:backend?.state==='failed'?1:0,
+   surfaceRenderer,surfaceCacheDiagnostics:surfaceCache,rendererFailureCount:backend?.state==='failed'?1:0,
    fallbackReason:backend?.state==='ready'?'WebGPU is the only renderer.':this.backendFallbackReason??'WebGPU is unavailable.'
   };
  }
@@ -459,7 +463,10 @@ export class Solar3DView{
   c.addEventListener('keydown',e=>{if(e.key==='Home')this.home();});
  }
  getGeodesicEarthDiagnostics(){
-  return {state:'webgpu',ready:this.webgpuBackend?.state==='ready',failed:this.webgpuBackend?.state==='failed',surfaceRenderer:'procedural-full-sphere',fallbackReason:this.webgpuBackend?.error??this.backendFallbackReason??null};
+  const surfaceCache=this.webgpuBackend?.surfaceCacheDiagnostics??null;
+  return {state:'webgpu',ready:this.webgpuBackend?.state==='ready',failed:this.webgpuBackend?.state==='failed',
+   surfaceRenderer:surfaceCache?.visibleGeodesicTiles>0?'webgpu-geodesic-tiles':surfaceCache?.rendererInitializationError?'geodesic-renderer-error':surfaceCache?'webgpu-geodesic-pending':'webgpu-procedural-sphere',
+   surfaceCacheDiagnostics:surfaceCache,fallbackReason:surfaceCache?.rendererInitializationError??surfaceCache?.lastMeshTaskError??surfaceCache?.lastUploadTaskError??this.webgpuBackend?.error??this.backendFallbackReason??null};
  }
  setStellarSource(id:string,positionSI:[number,number,number],options:{intensity?:number;color?:[number,number,number]}={}){
   if(!id||id==='sun')throw new TypeError('Use a unique non-primary stellar source id.');

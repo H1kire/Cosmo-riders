@@ -13,6 +13,8 @@ import { gasGiantProfileForId } from '../rendering/atmosphere/gas-giant-profile.
 import type { VolumeMaterialCatalog } from '../planetary-simulation/volume-materials.ts';
 import { createAtmosphereVolumePatch } from '../planetary-simulation/atmosphere-volume-generator.ts';
 import type { AtmosphereVolumePatch } from '../planetary-simulation/atmosphere-volume-generator.ts';
+import { createSolidVolumePatch, type SolidVolumePatch } from '../planetary-simulation/solid-volume-generator.ts';
+import type { SolidVolumeGpuLease } from '../rendering/webgpu/solid-volume-gpu-bridge.ts';
 import type { GpuAtmosphereColumnLease } from '../rendering/atmosphere/volume-atmosphere-bridge.ts';
 import type { VolumeAtmosphereAtlasBinding, VolumeAtmosphereGpuBindings } from '../rendering/webgpu/volume-atmosphere-bindings.ts';
 
@@ -144,6 +146,7 @@ export class Solar3DView{
  [key: string]: any;
  private readonly surfaceProfileCache = new Map<string,{source:object;profile:ReturnType<typeof createGeologicalProfile>}>();
  private readonly atmosphereVolumePatchCache = new Map<string,AtmosphereVolumePatch>();
+  private readonly solidVolumePatchCache = new Map<string,SolidVolumePatch>();
  private atmosphereVolumeProvider: Solar3DAtmosphereVolumeProvider | null = null;
  private atmosphereVolumeProviderError: string | null = null;
  private requestedGraphics!:GraphicsSettings;
@@ -216,6 +219,24 @@ export class Solar3DView{
   });
   if(!lease.views.length){lease.release();return null;}
   return{catalog:patch.catalog,lease,channels};
+ }
+ /**
+  * Generates a bounded, camera-facing XYZ crust patch; it is not a global interior grid.
+  */
+ private createRuntimeSolidVolumePatch(profile:any,bodyId:string,radialDirection:readonly number[]):SolidVolumePatch|null{
+  if(!profile||profile.kind==='gas-giant'||profile.kind==='ice-giant')return null;
+  const length=Math.hypot(...radialDirection);if(!Number.isFinite(length)||length<=1e-9)return null;
+  const radial=radialDirection.map(value=>value/length) as [number,number,number];
+  const key=bodyId+':'+radial.map(value=>Math.round(value*18)).join(',');
+  let patch=this.solidVolumePatchCache.get(key);
+  if(!patch){
+   const spacingM=Math.max(1,profile.meanRadiusM*0.008);
+   const centerM=radial.map(value=>value*Math.max(0,profile.meanRadiusM-spacingM*8.5)) as [number,number,number];
+   patch=createSolidVolumePatch({profile,centerM,spacingM,revision:profile.algorithmVersion,dimensions:18});
+   this.solidVolumePatchCache.set(key,patch);
+   while(this.solidVolumePatchCache.size>20){const oldest=this.solidVolumePatchCache.keys().next().value;if(oldest===undefined)break;this.solidVolumePatchCache.delete(oldest);}
+  }else{this.solidVolumePatchCache.delete(key);this.solidVolumePatchCache.set(key,patch);}
+  return patch;
  }
  constructor(canvas){
   this.canvas=canvas;this.disposed=false;this.webgpuBackend=null;this.webgpuCanvas=canvas;this.backendPreference='webgpu';this.activeBackend='WebGPU';this.backendFallbackReason=null;this.ready=this.initialize();
@@ -656,9 +677,21 @@ export class Solar3DView{
   }
   if(this.webgpuBackend?.state==='ready'){
     const volumeAtmosphere = new Map<string, VolumeAtmosphereGpuBindings>();
+    const solidVolumes = new Map<string, SolidVolumeGpuLease>();
     const volumeProvider = this.atmosphereVolumeProvider;
     if(this.webgpuBackend.activeMsaaSamples === this.graphics.msaaSamples){
      for(const body of bodies){
+      const draw=webgpuBodies.find(item=>item.id===body.id);
+      if(draw?.surfaceProfile){
+       const worldDirection=[eye[0]-draw.position[0],eye[1]-draw.position[1],eye[2]-draw.position[2]];
+       const model=draw.model;
+       const axis0=norm([Number(model[0]),Number(model[1]),Number(model[2])]);
+       const axis1=norm([Number(model[4]),Number(model[5]),Number(model[6])]);
+       const axis2=norm([Number(model[8]),Number(model[9]),Number(model[10])]);
+       const localDirection=[dot(worldDirection,axis0),dot(worldDirection,axis1),dot(worldDirection,axis2)];
+       try{const patch=this.createRuntimeSolidVolumePatch(draw.surfaceProfile,body.id,localDirection);if(patch){const lease=this.webgpuBackend.prepareSolidVolumePatch(patch);if(lease)solidVolumes.set(body.id,lease);}}
+       catch(error){this.atmosphereVolumeProviderError=error instanceof Error?error.message:String(error);}
+      }
       const state = states.get(body.id);
       if(!state || (!this.atmosphereSystem.getProfile(body.id) && this.cloudSystem.getLayers(body.id).length === 0)) continue;
       let source: Solar3DAtmosphereVolumeSource | null = null;
@@ -685,10 +718,11 @@ export class Solar3DView{
      }
     }
     try {
-    this.webgpuBackend.render({viewProjection:vp,bodies:webgpuBodies,volumeAtmosphere:volumeAtmosphere.size?volumeAtmosphere:undefined,focusedBodyId:this.focusId,orbits:this.webgpuOrbits,rings:this.webgpuRings,sunPosition:sunRenderPosition,sunRadius:696340000/AU,cameraPosition:eye,timeSeconds,atmosphereSamples:this.graphics.atmosphereSamples,cloudDetail:this.graphics.cloudDetail,sunUv:sunScreen?[sunScreen.x/(w/dpr),sunScreen.y/(h/dpr)]:[0.5,0.5],sunVisible,cameraForward:norm(sub(this.target,eye)),verticalFovRadians:Math.PI/3,viewportWidthPx:w,viewportHeightPx:h,renderScale:this.graphics.renderScale,msaaSamples:this.graphics.msaaSamples,geodesicSettings:this.graphics.geodesic,geodesicTargetErrorPx:({low:3,medium:2.5,high:1.8,ultra:1.5} as const)[this.adaptiveQualityLevel],postProcessing:{bloom:this.graphics.bloom,bloomThreshold:this.graphics.bloomThreshold,bloomStrength:this.graphics.bloomStrength,bloomIterations:this.graphics.bloomIterations,exposure:this.graphics.exposure,hdr:this.graphics.hdr,toneMapping:this.graphics.hdr?'aces':'reinhard',glare:this.graphics.glare,glareStrength:this.graphics.glareStrength,lensFlare:this.graphics.lensFlare,lensFlareStrength:this.graphics.lensFlareStrength}});
+    this.webgpuBackend.render({viewProjection:vp,bodies:webgpuBodies,solidVolumes:solidVolumes.size?solidVolumes:undefined,volumeAtmosphere:volumeAtmosphere.size?volumeAtmosphere:undefined,focusedBodyId:this.focusId,orbits:this.webgpuOrbits,rings:this.webgpuRings,sunPosition:sunRenderPosition,sunRadius:696340000/AU,cameraPosition:eye,timeSeconds,atmosphereSamples:this.graphics.atmosphereSamples,cloudDetail:this.graphics.cloudDetail,sunUv:sunScreen?[sunScreen.x/(w/dpr),sunScreen.y/(h/dpr)]:[0.5,0.5],sunVisible,cameraForward:norm(sub(this.target,eye)),verticalFovRadians:Math.PI/3,viewportWidthPx:w,viewportHeightPx:h,renderScale:this.graphics.renderScale,msaaSamples:this.graphics.msaaSamples,geodesicSettings:this.graphics.geodesic,geodesicTargetErrorPx:({low:3,medium:2.5,high:1.8,ultra:1.5} as const)[this.adaptiveQualityLevel],postProcessing:{bloom:this.graphics.bloom,bloomThreshold:this.graphics.bloomThreshold,bloomStrength:this.graphics.bloomStrength,bloomIterations:this.graphics.bloomIterations,exposure:this.graphics.exposure,hdr:this.graphics.hdr,toneMapping:this.graphics.hdr?'aces':'reinhard',glare:this.graphics.glare,glareStrength:this.graphics.glareStrength,lensFlare:this.graphics.lensFlare,lensFlareStrength:this.graphics.lensFlareStrength}});
     } finally {
      // The backend normally releases these after queue.submit; this also covers early returns and encoding errors.
      for(const bindings of volumeAtmosphere.values())bindings.dispose();
+     for(const lease of solidVolumes.values())lease.release();
     }
     this.canvas.style.visibility='visible';this.activeBackend='WebGPU';
    }else{this.canvas.style.visibility='hidden';this.activeBackend='WebGPU unavailable';}
@@ -711,7 +745,7 @@ export class Solar3DView{
  }
  dispose(){
   if(this.disposed)return;
-  this.disposed=true;this.surfaceProfileCache.clear();this.atmosphereVolumePatchCache.clear();this.longTaskObserver?.disconnect();
+  this.disposed=true;this.surfaceProfileCache.clear();this.atmosphereVolumePatchCache.clear();this.solidVolumePatchCache.clear();this.longTaskObserver?.disconnect();
   window.removeEventListener('graphics-settings-change',this.graphicsChangeHandler);
   if(this.webgpuLossHandler)window.removeEventListener('graphics-backend-lost',this.webgpuLossHandler);
   this.orbitSegmentCounts?.clear();this.orbitVisibilityStates?.clear();this.orbitSourceRefs?.clear();

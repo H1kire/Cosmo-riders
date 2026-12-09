@@ -1,6 +1,7 @@
 import type { GeodesicTileMesh } from '../geodesic/tile-mesh.ts';
 import type { WebGPUSurfacePageCache } from './webgpu-surface-page-cache.ts';
 import type { ThermalEmission } from '../materials/thermal-emission.ts';
+import type { SolidVolumeGpuLease } from './solid-volume-gpu-bridge.ts';
 
 const USAGE = { COPY_DST: 0x0008, INDEX: 0x0010, VERTEX: 0x0020, UNIFORM: 0x0040 };
 interface GpuMesh { positions: any; normals: any; uv: any; indices: any; uniform: any; uniformData: Float32Array; bindGroup: any; indexCount: number; }
@@ -27,6 +28,8 @@ export interface WebGPUGeodesicDraw {
   readonly transitionAlpha?: number;
   /** Роль проходу під час переходу між рівнями деталізації. */
   readonly transitionRole?: 'source' | 'blend' | 'depth';
+  /** Camera-local XYZ solid fields, sampled only inside their physical brick bounds. */
+  readonly solidVolume?: SolidVolumeGpuLease;
 }
 
 /** WebGPU-only indexed geodesic tile pipeline using all five generated surface channels. */
@@ -37,17 +40,21 @@ export class WebGPUGeodesicSurfaceRenderer {
   private readonly depthPipeline: any;
   private readonly layout: any;
   private readonly sampler: any;
+  private readonly emptySolidTexture: any;
+  private readonly emptySolidView: any;
   private readonly meshes = new Map<string, GpuMesh>();
   private readonly retiredMeshes: GpuMesh[] = [];
   private disposed = false;
 
-  private constructor(private readonly device: any, private readonly pages: WebGPUSurfacePageCache, pipeline: any, sourcePipeline: any, crossfadePipeline: any, depthPipeline: any, layout: any, sampler: any) {
+  private constructor(private readonly device: any, private readonly pages: WebGPUSurfacePageCache, pipeline: any, sourcePipeline: any, crossfadePipeline: any, depthPipeline: any, layout: any, sampler: any, emptySolidTexture: any, emptySolidView: any) {
     this.pipeline = pipeline;
     this.sourcePipeline = sourcePipeline;
     this.crossfadePipeline = crossfadePipeline;
     this.depthPipeline = depthPipeline;
     this.layout = layout;
     this.sampler = sampler;
+    this.emptySolidTexture = emptySolidTexture;
+    this.emptySolidView = emptySolidView;
   }
 
   static async create(device: any, pages: WebGPUSurfacePageCache, sampleCount: 1 | 4 = 1): Promise<WebGPUGeodesicSurfaceRenderer> {
@@ -70,7 +77,8 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 3, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
       { binding: 4, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 5, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
-      { binding: 6, visibility: 2, sampler: { type: 'filtering' } }
+      { binding: 6, visibility: 2, sampler: { type: 'filtering' } },
+      ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }))
     ] });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     const vertex = { module: shader, entryPoint: 'vs', buffers: [
@@ -120,7 +128,10 @@ export class WebGPUGeodesicSurfaceRenderer {
       depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' }
     });
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
-    return new WebGPUGeodesicSurfaceRenderer(device, pages, pipeline, sourcePipeline, crossfadePipeline, depthPipeline, layout, sampler);
+    const emptySolidTexture = device.createTexture({ size: { width: 1, height: 1, depthOrArrayLayers: 1 }, dimension: '3d', format: 'r32float', usage: 0x0004 | 0x0002 });
+    device.queue.writeTexture?.({ texture: emptySolidTexture }, new Float32Array([0]), { bytesPerRow: 4, rowsPerImage: 1 }, { width: 1, height: 1, depthOrArrayLayers: 1 });
+    const emptySolidView = emptySolidTexture.createView({ dimension: '3d' });
+    return new WebGPUGeodesicSurfaceRenderer(device, pages, pipeline, sourcePipeline, crossfadePipeline, depthPipeline, layout, sampler, emptySolidTexture, emptySolidView);
   }
 
   uploadMesh(mesh: GeodesicTileMesh, meshKey = mesh.tileKey): void {
@@ -132,7 +143,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       this.device.queue.writeBuffer(buffer, 0, data);
       return buffer;
     };
-    const uniform = this.device.createBuffer({ label: 'Geodesic tile uniforms ' + meshKey, size: 352, usage: USAGE.UNIFORM | USAGE.COPY_DST });
+    const uniform = this.device.createBuffer({ label: 'Geodesic tile uniforms ' + meshKey, size: 416, usage: USAGE.UNIFORM | USAGE.COPY_DST });
     const bindGroup = this.device.createBindGroup({ layout: this.layout, entries: [
       { binding: 0, resource: { buffer: uniform } },
       { binding: 1, resource: this.pages.albedoView },
@@ -140,14 +151,15 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 3, resource: this.pages.heightView },
       { binding: 4, resource: this.pages.roughnessView },
       { binding: 5, resource: this.pages.materialView },
-      { binding: 6, resource: this.sampler }
+      { binding: 6, resource: this.sampler },
+      ...[7, 8, 9, 10, 11].map(binding => ({ binding, resource: this.emptySolidView }))
     ] });
     this.meshes.set(meshKey, {
       positions: make(mesh.directions, USAGE.VERTEX),
       normals: make(mesh.normals, USAGE.VERTEX),
       uv: make(mesh.textureCoordinates, USAGE.VERTEX),
       indices: make(mesh.indices, USAGE.INDEX),
-      uniform, uniformData: new Float32Array(88), bindGroup, indexCount: mesh.indices.length
+      uniform, uniformData: new Float32Array(104), bindGroup, indexCount: mesh.indices.length
     });
   }
 
@@ -190,10 +202,18 @@ export class WebGPUGeodesicSurfaceRenderer {
     const mesh = this.meshes.get(tileKey);
     if (!mesh || !this.pages.ready || !Number.isInteger(draw.pageLayer) || draw.pageLayer < 0) return false;
     this.uniformFor(mesh, draw);
+    const solidViews = draw.solidVolume?.views ?? [];
+    const solidEntries = [7, 8, 9, 10, 11].map((binding, index) => ({ binding, resource: solidViews[index]?.view ?? this.emptySolidView }));
+    const bindGroup = draw.solidVolume ? this.device.createBindGroup({ layout: this.layout, entries: [
+      { binding: 0, resource: { buffer: mesh.uniform } },
+      { binding: 1, resource: this.pages.albedoView }, { binding: 2, resource: this.pages.normalView },
+      { binding: 3, resource: this.pages.heightView }, { binding: 4, resource: this.pages.roughnessView },
+      { binding: 5, resource: this.pages.materialView }, { binding: 6, resource: this.sampler }, ...solidEntries
+    ] }) : mesh.bindGroup;
     const transitionAlpha = Math.max(0, Math.min(1, draw.transitionAlpha ?? 1));
     const role = draw.transitionRole;
     pass.setPipeline(role === 'source' ? this.sourcePipeline : role === 'depth' ? this.depthPipeline : role === 'blend' || transitionAlpha < 1 ? this.crossfadePipeline : this.pipeline);
-    pass.setBindGroup(0, mesh.bindGroup);
+    pass.setBindGroup(0, bindGroup);
     pass.setVertexBuffer(0, mesh.positions);
     pass.setVertexBuffer(1, mesh.normals);
     pass.setVertexBuffer(2, mesh.uv);
@@ -222,6 +242,14 @@ export class WebGPUGeodesicSurfaceRenderer {
     data.set([sun[0], sun[1], sun[2], draw.shadowsEnabled === false ? 0 : (draw.sunRadius ?? 0)], 48);
     if (occluders) data.set(occluders.subarray(0, 32), 52);
     else data.fill(0, 52, 84);
+    const volumeViews = draw.solidVolume?.views ?? [];
+    const densityView = volumeViews[0];
+    if (densityView) {
+      data.set([densityView.originM[0], densityView.originM[1], densityView.originM[2], 1], 88);
+      data.set([densityView.spacingM[0], densityView.spacingM[1], densityView.spacingM[2], 0], 92);
+      data.set([densityView.dimensions[0], densityView.dimensions[1], densityView.dimensions[2], 0], 96);
+      data.set([1, 0, 0, 0], 100);
+    } else data.fill(0, 88, 104);
     const emission = draw.thermalEmission;
     data[84] = emission && Number.isFinite(emission.emissive[0]) ? Math.max(0, emission.emissive[0]) : 0;
     data[85] = emission && Number.isFinite(emission.emissive[1]) ? Math.max(0, emission.emissive[1]) : 0;
@@ -237,11 +265,12 @@ export class WebGPUGeodesicSurfaceRenderer {
     for (const mesh of this.meshes.values()) this.retiredMeshes.push(mesh);
     this.meshes.clear();
     this.afterSubmit();
+    this.emptySolidTexture.destroy?.();
   }
 }
 
 const WGSL = `
-struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirection: vec4<f32>, cameraPosition: vec4<f32>, pageInfo: vec4<f32>, sunPosition: vec4<f32>, shadowOccluders: array<vec4<f32>, 8>, thermalEmission: vec4<f32>, };
+struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirection: vec4<f32>, cameraPosition: vec4<f32>, pageInfo: vec4<f32>, sunPosition: vec4<f32>, shadowOccluders: array<vec4<f32>, 8>, thermalEmission: vec4<f32>, solidOrigin: vec4<f32>, solidSpacing: vec4<f32>, solidDimensions: vec4<f32>, solidInfo: vec4<f32>, };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var albedoTex: texture_2d_array<f32>;
 @group(0) @binding(2) var normalTex: texture_2d_array<f32>;
@@ -249,6 +278,11 @@ struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirectio
 @group(0) @binding(4) var roughTex: texture_2d_array<f32>;
 @group(0) @binding(5) var materialTex: texture_2d_array<f32>;
 @group(0) @binding(6) var surfaceSampler: sampler;
+@group(0) @binding(7) var solidDensityTex: texture_3d<f32>;
+@group(0) @binding(8) var solidTemperatureTex: texture_3d<f32>;
+@group(0) @binding(9) var solidPorosityTex: texture_3d<f32>;
+@group(0) @binding(10) var solidCompositionTex: texture_3d<f32>;
+@group(0) @binding(11) var solidFractionTex: texture_3d<f32>;
 
 const PI: f32 = 3.141592653589793;
 struct VIn { @location(0) direction: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, };
@@ -259,6 +293,7 @@ struct VOut {
   @location(2) @interpolate(flat) layer: i32,
   @location(3) worldPosition: vec3<f32>,
   @location(4) bodyLocalNormal: vec3<f32>,
+  @location(5) bodyLocalPositionM: vec3<f32>,
 };
 
 @vertex fn vs(input: VIn) -> VOut {
@@ -289,6 +324,7 @@ struct VOut {
   out.uv = (pageCoord + vec2<f32>(0.5)) / pageSize;
   out.worldNormal = normalize((u.model * vec4<f32>(input.normal, 0.0)).xyz);
   out.bodyLocalNormal = normalize(input.normal);
+  out.bodyLocalPositionM = local * u.params.x;
   out.worldPosition = world.xyz;
   out.layer = layer;
   return out;
@@ -337,7 +373,29 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
 
 @fragment fn fs(input: VOut) -> @location(0) vec4<f32> {
   let layer = input.layer;
-  let baseColor = textureSample(albedoTex, surfaceSampler, input.uv, layer).rgb;
+  var baseColor = textureSample(albedoTex, surfaceSampler, input.uv, layer).rgb;
+  var volumeTemperature = 0.0;
+  var volumeDensity = 0.0;
+  var volumePorosity = 0.0;
+  var volumeComposition = 0.0;
+  var volumeSolidFraction = 0.0;
+  var volumeMask = 0.0;
+  if (u.solidInfo.x > 0.5) {
+    let coordinate = (input.bodyLocalPositionM - u.solidOrigin.xyz) / max(u.solidSpacing.xyz, vec3<f32>(0.000001));
+    let dimensions = vec3<f32>(u.solidDimensions.xyz);
+    if (all(coordinate >= vec3<f32>(0.0)) && all(coordinate <= dimensions - vec3<f32>(1.0))) {
+      let samplePoint = vec3<i32>(round(coordinate));
+      volumeDensity = textureLoad(solidDensityTex, samplePoint, 0).r;
+      volumeTemperature = textureLoad(solidTemperatureTex, samplePoint, 0).r;
+      volumePorosity = textureLoad(solidPorosityTex, samplePoint, 0).r;
+      volumeComposition = textureLoad(solidCompositionTex, samplePoint, 0).r;
+      volumeSolidFraction = textureLoad(solidFractionTex, samplePoint, 0).r;
+      volumeMask = 1.0;
+      let ironTint = vec3<f32>(0.20, 0.075, 0.025) * clamp(volumeComposition, 0.0, 1.0);
+      let poreTint = vec3<f32>(0.12, 0.18, 0.22) * clamp(volumePorosity, 0.0, 1.0);
+      baseColor = mix(baseColor, baseColor * (vec3<f32>(0.88, 0.91, 0.94) + ironTint - poreTint), 0.42);
+    }
+  }
   let encodedNormal = textureSample(normalTex, surfaceSampler, input.uv, layer).xyz * 2.0 - vec3<f32>(1.0);
   let mapNormal = normalize((u.model * vec4<f32>(encodedNormal, 0.0)).xyz);
   // Screen-space derivatives follow the actually displaced triangle surface.

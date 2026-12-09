@@ -7,7 +7,10 @@ import { isSpherePotentiallyVisibleInFrustum } from '../geodesic/quadtree-select
 import { WEBGPU_ATMOSPHERE_WGSL } from './atmosphere-scattering.ts';
 import { solarIrradianceForDisplay } from '../lighting/lighting-system.ts';
 import { createVolumeAtmosphereBindGroupLayout, createVolumeAtmosphereEffectShader, createVolumeAtmosphereBindGroup, type VolumeAtmosphereGpuBindings } from './volume-atmosphere-bindings.ts';
-import type { GpuAtmosphereColumnLease } from '../atmosphere/volume-atmosphere-bridge.ts';
+import { prepareAtmosphereVolumeGpuColumn, type AtmosphereVolumeColumnRequest, type GpuAtmosphereColumnLease } from '../atmosphere/volume-atmosphere-bridge.ts';
+import type { VolumeFieldBrick } from '../../planetary-simulation/contracts/volume-field.ts';
+import type { VolumeFieldLodRequest } from '../../planetary-simulation/volume-field-residency.ts';
+import { WebGPUVolumeBrickCache } from './webgpu-volume-brick-cache.ts';
 import type { VolumeMaterialCatalog } from '../../planetary-simulation/volume-materials.ts';
 
 /**
@@ -842,6 +845,8 @@ export class WebGPUBackend {
   private pipeline: any = null;
   private effectPipeline: any = null;
   private volumeAtmosphereBindGroupLayout: any = null;
+  private volumeBrickCache: WebGPUVolumeBrickCache | null = null;
+  private volumeBrickCacheDevice: any = null;
   private emptyVolumeAtmosphereTexture: any = null;
   private emptyVolumeAtmosphereBuffer: any = null;
   private emptyVolumeAtmosphereBindGroup: any = null;
@@ -1246,6 +1251,20 @@ export class WebGPUBackend {
   }
 
   get volumeAtmosphereLayout(): any { return this.volumeAtmosphereBindGroupLayout; }
+  prepareAtmosphereVolumeColumn(
+    catalog: VolumeMaterialCatalog,
+    bricks: readonly VolumeFieldBrick[],
+    request: AtmosphereVolumeColumnRequest,
+    lodRequest: VolumeFieldLodRequest
+  ): GpuAtmosphereColumnLease {
+    if (!this.device || this.state !== 'ready') throw new Error('WebGPU atmosphere volume residency is not ready.');
+    if (this.volumeBrickCacheDevice !== this.device) {
+      this.volumeBrickCache?.dispose();
+      this.volumeBrickCache = new WebGPUVolumeBrickCache(this.device, 16 * 1024 * 1024);
+      this.volumeBrickCacheDevice = this.device;
+    }
+    return prepareAtmosphereVolumeGpuColumn(catalog, bricks, request, this.volumeBrickCache, lodRequest);
+  }
   createVolumeAtmosphereBindings(
     lease: GpuAtmosphereColumnLease,
     catalog: VolumeMaterialCatalog,
@@ -1706,6 +1725,7 @@ export class WebGPUBackend {
   }
 
   private disposeGpuResources(preserveGeodesicSurface = false): void {
+    this.volumeBrickCache?.dispose(); this.volumeBrickCache = null; this.volumeBrickCacheDevice = null;
     if(!preserveGeodesicSurface){
       this.geodesicSystem?.dispose(); this.geodesicSystem = null; this.geodesicSettingsKey = '';
     }

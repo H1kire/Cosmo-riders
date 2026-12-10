@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 test('Solar3DView builds camera-facing solid XYZ patches at chamber-resolving voxel spacing', async () => {
-  const source = await readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8');
-  assert.match(source, /private createRuntimeSolidVolumePatch\(profile:any,bodyId:string,radialDirection:readonly number\[\]\):SolidVolumePatch\|null/);
-  assert.match(source, /const spacingM=Math\.max\(250,profile\.meanRadiusM\*0\.0015\)/);
-  assert.match(source, /centerM=radial\.map\(value=>value\*Math\.max\(0,profile\.meanRadiusM-spacingM\*8\.5\)\)/);
+  const [source, generator] = await Promise.all([
+    readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../src/planetary-simulation/solid-volume-generator.ts', import.meta.url), 'utf8')
+  ]);
+  assert.match(source, /private createRuntimeSolidVolumePatch\\(profile:any,bodyId:string,radialDirection:readonly number\\[\\]\\):SolidVolumePatch\\|null/);
+  assert.match(source, /createSolidVolumePatchAnchor\\(bodyId,profile\\.meanRadiusM,radialDirection/);
+  assert.match(generator, /const directionQuantum = 256/);
+  assert.match(generator, /const spacingM = Math\\.max\\(250, meanRadiusM \\* 0\\.0015\\)/);
+  assert.match(generator, /centerM: snappedDirection\\.map/);
+  assert.match(generator, /key: bodyId \\+ ':' \\+ quantized\\.join\\(','\\)/);
   assert.match(source, /dimensions:18/);
-  assert.match(source, /while\(this\.solidVolumePatchCache\.size>20\)/);
-  assert.match(source, /profile\.kind==='gas-giant'\|\|profile\.kind==='ice-giant'/);
+  assert.match(source, /while\\(this\\.solidVolumePatchCache\\.size>20\\)/);
+  assert.match(source, /profile\\.kind==='gas-giant'\\|\\|profile\\.kind==='ice-giant'/);
 });
 
 test('camera-facing solid XYZ leases reach the WebGPU frame and are released after rendering', async () => {

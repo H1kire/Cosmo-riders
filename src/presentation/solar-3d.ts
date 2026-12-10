@@ -236,7 +236,6 @@ export class Solar3DView{
   }else{this.solidVolumePatchCache.delete(key);this.solidVolumePatchCache.set(key,patch);}
   return patch;
  }
- }
  constructor(canvas){
   this.canvas=canvas;this.disposed=false;this.webgpuBackend=null;this.webgpuCanvas=canvas;this.backendPreference='webgpu';this.activeBackend='WebGPU';this.backendFallbackReason=null;this.ready=this.initialize();
  }

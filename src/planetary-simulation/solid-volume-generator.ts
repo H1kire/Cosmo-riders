@@ -19,6 +19,48 @@ export interface SolidVolumePatch {
   readonly maximumDepthM: number;
 }
 
+export interface SolidVolumePatchAnchor {
+  readonly key: string;
+  readonly centerM: readonly [number, number, number];
+  readonly spacingM: number;
+}
+
+/**
+ * Quantizes a camera-facing crust patch on a fine body-local direction grid.
+ * Adjacent anchors overlap substantially, so a small camera rotation cannot
+ * move the active XYZ brick away from the sampled surface point.
+ */
+export function createSolidVolumePatchAnchor(
+  bodyId: string,
+  meanRadiusM: number,
+  radialDirection: readonly [number, number, number]
+): SolidVolumePatchAnchor {
+  if (!bodyId.trim()) throw new RangeError('Solid volume patch body ID must not be empty.');
+  if (!Number.isFinite(meanRadiusM) || meanRadiusM <= 0) {
+    throw new RangeError('Solid volume patch body radius must be positive.');
+  }
+  const directionLength = Math.hypot(...radialDirection);
+  if (!Number.isFinite(directionLength) || directionLength <= 1e-9 ||
+      !radialDirection.every(Number.isFinite)) {
+    throw new RangeError('Solid volume patch direction must be finite and non-zero.');
+  }
+
+  const directionQuantum = 256;
+  const quantized = radialDirection.map(value =>
+    Math.round(value / directionLength * directionQuantum)
+  ) as [number, number, number];
+  const quantizedLength = Math.hypot(...quantized);
+  const snappedDirection = quantized.map(value => value / quantizedLength) as [number, number, number];
+  const spacingM = Math.max(250, meanRadiusM * 0.0015);
+  const centerRadiusM = Math.max(0, meanRadiusM - spacingM * 8.5);
+
+  return {
+    key: bodyId + ':' + quantized.join(','),
+    centerM: snappedDirection.map(value => value * centerRadiusM) as [number, number, number],
+    spacingM
+  };
+}
+
 const clamp = (value: number, minimum = 0, maximum = 1): number =>
   Math.max(minimum, Math.min(maximum, value));
 

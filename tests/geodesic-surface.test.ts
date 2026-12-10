@@ -984,7 +984,9 @@ test('canonical seam normals remain continuous across adjacent root-face pages',
  };
  const decode=(page:ReturnType<typeof generateSurfaceTile>,pixel:number):[number,number,number]=>{
   const offset=pixel*3;
-  const x=page.normal[offset]/127.5-1,y=page.normal[offset+1]/127.5-1,z=page.normal[offset+2]/127.5-1;\n  const length=Math.hypot(x,y,z)||1;\n  return[x/length,y/length,z/length];
+  const x=page.normal[offset]/127.5-1,y=page.normal[offset+1]/127.5-1,z=page.normal[offset+2]/127.5-1;
+  const length=Math.hypot(x,y,z)||1;
+  return[x/length,y/length,z/length];
  };
  for(let edge=0;edge<3;edge++){
   const link=ICOSAHEDRON_ADJACENCY[face].edges[edge as 0|1|2];

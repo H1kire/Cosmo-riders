@@ -1193,6 +1193,44 @@ pub fn generate_tile(face:u32,path:&str,resolution:u32,gutter:u32,p:&SurfaceProf
   out.roughness.push((clamp(s.rough,0.0,1.0)*255.0).round() as u8);
   out.material.push(s.material);
  }}
+ // Match the TypeScript fixed-footprint normal stencil in the narrow page seam band.
+ // This keeps Rust/WASM output byte-identical while removing LOD-dependent finite-difference spacing.
+ let seam_position=|direction:Vec3|->Vec3{
+  let sample=sample_global_field(direction,p,&plate_set);
+  let height_m=height_fraction(sample.height)*p.mean_radius_m;
+  direction.scale(1.0+height_m/p.mean_radius_m)
+ };
+ let seam_step=1.0/4096.0;
+ let core_max=gutter as usize+resolution as usize-1;
+ for row in 0..width{
+  for col in 0..width{
+   if col>gutter as usize+1&&col<core_max-1&&row>gutter as usize+1&&row<core_max-1{continue;}
+   let pixel=row*width+col;
+   let direction=directions[pixel];
+   let canonical=normalize(Vec3::new(
+    (direction.x*1e6).round()/1e6,
+    (direction.y*1e6).round()/1e6,
+    (direction.z*1e6).round()/1e6
+   ));
+   let reference=if canonical.y.abs()<0.9{Vec3::new(0.0,1.0,0.0)}else{Vec3::new(1.0,0.0,0.0)};
+   let tangent=normalize(reference.cross(canonical));
+   let bitangent=normalize(canonical.cross(tangent));
+   let offset=|axis:Vec3,sign:f64|->Vec3{normalize(canonical.add(axis.scale(seam_step*sign)))};
+   let plus_t=seam_position(offset(tangent,1.0));
+   let minus_t=seam_position(offset(tangent,-1.0));
+   let plus_b=seam_position(offset(bitangent,1.0));
+   let minus_b=seam_position(offset(bitangent,-1.0));
+   let dx=plus_t.sub(minus_t);
+   let dy=plus_b.sub(minus_b);
+   let mut n=dx.cross(dy);
+   if n.dot(canonical)<0.0{n=n.scale(-1.0);}
+   let n=normalize(n);
+   let encoded=[n.x,n.y,n.z].map(|v|(clamp(v*0.5+0.5,0.0,1.0)*255.0).round() as u8);
+   out.normal[pixel*3]=encoded[0];
+   out.normal[pixel*3+1]=encoded[1];
+   out.normal[pixel*3+2]=encoded[2];
+  }
+ }
  Ok(out)
 }
 

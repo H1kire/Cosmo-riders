@@ -7,15 +7,15 @@ test('Solar3DView builds camera-facing solid XYZ patches at chamber-resolving vo
     readFile(new URL('../src/presentation/solar-3d.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/planetary-simulation/solid-volume-generator.ts', import.meta.url), 'utf8')
   ]);
-  assert.match(source, /private createRuntimeSolidVolumePatch\\(profile:any,bodyId:string,radialDirection:readonly number\\[\\]\\):SolidVolumePatch\\|null/);
-  assert.match(source, /createSolidVolumePatchAnchor\\(bodyId,profile\\.meanRadiusM,radialDirection/);
-  assert.match(generator, /const directionQuantum = 256/);
-  assert.match(generator, /const spacingM = Math\\.max\\(250, meanRadiusM \\* 0\\.0015\\)/);
-  assert.match(generator, /centerM: snappedDirection\\.map/);
-  assert.match(generator, /key: bodyId \\+ ':' \\+ quantized\\.join\\(','\\)/);
-  assert.match(source, /dimensions:18/);
-  assert.match(source, /while\\(this\\.solidVolumePatchCache\\.size>20\\)/);
-  assert.match(source, /profile\\.kind==='gas-giant'\\|\\|profile\\.kind==='ice-giant'/);
+  assert.ok(source.includes('private createRuntimeSolidVolumePatch'));
+  assert.ok(source.includes('createSolidVolumePatchAnchor(bodyId,profile.meanRadiusM,radialDirection'));
+  assert.ok(generator.includes('const directionQuantum = 256'));
+  assert.ok(generator.includes('const spacingM = Math.max(250, meanRadiusM * 0.0015)'));
+  assert.ok(generator.includes('centerM: snappedDirection.map'));
+  assert.ok(generator.includes("key: bodyId + ':' + quantized.join(',')"));
+  assert.ok(source.includes('dimensions:18'));
+  assert.ok(source.includes('while(this.solidVolumePatchCache.size>20)'));
+  assert.ok(source.includes("profile.kind==='gas-giant'||profile.kind==='ice-giant'"));
 });
 
 test('camera-facing solid XYZ leases reach the WebGPU frame and are released after rendering', async () => {

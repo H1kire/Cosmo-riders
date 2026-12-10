@@ -1001,6 +1001,59 @@ test('canonical seam normals remain continuous across adjacent root-face pages',
  }
 });
 
+ 
+test('canonical seam normals remain continuous across stitched fine/coarse LOD pages',()=>{
+ const roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('lod-normal-continuity',{maxDepth:8,maxTiles:256});
+ assert.equal(runtime.split(roots[0].id.key),true);
+ const firstBoundary=runtime.neighborMap.links.find(link=>link.tile.id.face===roots[0].id.face&&link.tile.id.level===1&&link.neighbor.id.level===0);
+ assert.ok(firstBoundary,'initial split must create a fine/coarse boundary');
+ assert.equal(runtime.split(firstBoundary.tile.id.key),true,'nested split must create balanced 2:1 boundaries');
+ const states=runtime.getTileStates(),stateByKey=new Map(states.map(state=>[state.tile.id.key,state]));
+ const resolution=164,gutter=2,width=resolution+gutter*2;
+ const pages=new Map<string,ReturnType<typeof generateSurfaceTile>>();
+ const pageFor=(tile:typeof roots[number])=>{
+  let page=pages.get(tile.id.key);
+  if(!page){page=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tile.id,resolution,gutter,profile});pages.set(tile.id.key,page);}
+  return page;
+ };
+ const edgePixel=(edge:0|1|2,step:number)=>{
+  const row=edge===0?0:edge===1?step:resolution-1-step;
+  const column=edge===0?step:edge===1?resolution-1:0;
+  return(row+gutter)*width+(column+gutter);
+ };
+ const decode=(page:ReturnType<typeof generateSurfaceTile>,pixel:number):[number,number,number]=>{
+  const offset=pixel*3,x=page.normal[offset]/127.5-1,y=page.normal[offset+1]/127.5-1,z=page.normal[offset+2]/127.5-1;
+  const length=Math.hypot(x,y,z)||1;
+  return[x/length,y/length,z/length];
+ };
+ let checked=0;
+ for(const state of states){
+  for(const link of runtime.neighborMap.byTile.get(state.tile.id.key)??[]){
+   const neighbor=stateByKey.get(link.neighbor.id.key);
+   assert.ok(neighbor,'LOD seam must reference an active leaf');
+   if(state.tile.id.level-neighbor.tile.id.level!==1)continue;
+   const finePage=pageFor(state.tile),coarsePage=pageFor(neighbor.tile);
+   for(let step=0;step<=resolution;step+=2){
+    const finePixel=edgePixel(link.edge,step);
+    const fineDirection=surfacePageSampleDirection(state.tile,link.edge===0?step:link.edge===1?resolution-1:0,link.edge===0?0:link.edge===1?step:resolution-1-step,resolution);
+    let coarseStep=0,nearest=Infinity;
+    for(let candidate=0;candidate<=resolution;candidate++){
+     const coarseDirection=surfacePageSampleDirection(neighbor.tile,link.neighborEdge===0?candidate:link.neighborEdge===1?resolution-1:0,link.neighborEdge===0?0:link.neighborEdge===1?candidate:resolution-1-candidate,resolution);
+     const distance=Math.hypot(fineDirection[0]-coarseDirection[0],fineDirection[1]-coarseDirection[1],fineDirection[2]-coarseDirection[2]);
+     if(distance<nearest){nearest=distance;coarseStep=candidate;}
+    }
+    assert.ok(nearest<1e-6,'fine stitched edge sample must coincide with a coarse page sample');
+    const coarsePixel=edgePixel(link.neighborEdge,coarseStep);
+    const a=decode(finePage,finePixel),b=decode(coarsePage,coarsePixel);
+    const dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    assert.ok(dot>0.999,'fine/coarse canonical seam normals must agree; tile='+state.tile.id.key+', edge='+link.edge+', neighbor='+neighbor.tile.id.key+', neighborEdge='+link.neighborEdge+', step='+step+', dot='+dot);
+    checked++;
+   }
+  }
+ }
+ assert.ok(checked>0,'test must exercise real stitched fine/coarse LOD page boundaries');
+});
+
 
 test('WebGPU vertex UV sampling keeps displaced cross-face mesh edges continuous at a finer mesh resolution', async () => {
  const {buildGeodesicTileMesh}=await import('../src/rendering/geodesic/tile-mesh.ts');

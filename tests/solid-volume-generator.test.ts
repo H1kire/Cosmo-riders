@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSolidVolumePatch } from '../src/planetary-simulation/solid-volume-generator.ts';
+import { createSolidVolumePatch, createSolidVolumePatchAnchor } from '../src/planetary-simulation/solid-volume-generator.ts';
 import type { SurfaceProfile } from '../src/rendering/geodesic/surface-profile-types.ts';
 
 const earth: SurfaceProfile = {
@@ -209,4 +209,35 @@ test('solid volume generator confines volcanic thermal anomalies to active fract
   const quietRange = Math.max(...validQuiet) - Math.min(...validQuiet);
   assert.ok(activeRange > quietRange,
     'volcanic heat should vary spatially instead of uniformly warming the whole patch');
+});
+
+
+test('camera-facing solid XYZ patch anchors remain stable and overlap during small camera rotations', () => {
+  const earthAnchor = createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [1, 0, 0]);
+  const sameCell = createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [1, 0.0005, 0]);
+  assert.equal(sameCell.key, earthAnchor.key, 'sub-cell camera movement must reuse the same cached patch');
+  assert.deepEqual(sameCell.centerM, earthAnchor.centerM, 'a cache key must always identify one exact patch centre');
+
+  const adjacentCell = createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [1, 1 / 256, 0]);
+  assert.notEqual(adjacentCell.key, earthAnchor.key, 'the test must cross one direction-grid cell');
+  const centreDistance = Math.hypot(
+    adjacentCell.centerM[0] - earthAnchor.centerM[0],
+    adjacentCell.centerM[1] - earthAnchor.centerM[1],
+    adjacentCell.centerM[2] - earthAnchor.centerM[2]
+  );
+  assert.ok(centreDistance < earthAnchor.spacingM * 8.5,
+    'adjacent Earth patches must overlap around the surface sample instead of leaving a volume gap');
+
+  const smallBodyAnchor = createSolidVolumePatchAnchor('small-moon', 500_000, [1, 0, 0]);
+  const smallBodyAdjacent = createSolidVolumePatchAnchor('small-moon', 500_000, [1, 1 / 256, 0]);
+  const smallBodyDistance = Math.hypot(
+    smallBodyAdjacent.centerM[0] - smallBodyAnchor.centerM[0],
+    smallBodyAdjacent.centerM[1] - smallBodyAnchor.centerM[1],
+    smallBodyAdjacent.centerM[2] - smallBodyAnchor.centerM[2]
+  );
+  assert.ok(smallBodyDistance < smallBodyAnchor.spacingM * 8.5,
+    'the minimum voxel spacing must preserve overlap on small moons too');
+  assert.equal(smallBodyAnchor.spacingM, 250);
+  assert.throws(() => createSolidVolumePatchAnchor('', earth.meanRadiusM, [1, 0, 0]), /body ID/);
+  assert.throws(() => createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [0, 0, 0]), /direction/);
 });

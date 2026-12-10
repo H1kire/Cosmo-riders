@@ -1002,6 +1002,7 @@ test('canonical seam normals remain continuous across adjacent root-face pages',
 });
 
  
+
 test('canonical seam normals remain continuous across stitched fine/coarse LOD pages',()=>{
  const roots=baseGeoTiles(),runtime=new GeodesicSurfaceRuntime('lod-normal-continuity',{maxDepth:8,maxTiles:256});
  assert.equal(runtime.split(roots[0].id.key),true);
@@ -1009,22 +1010,36 @@ test('canonical seam normals remain continuous across stitched fine/coarse LOD p
  assert.ok(firstBoundary,'initial split must create a fine/coarse boundary');
  assert.equal(runtime.split(firstBoundary.tile.id.key),true,'nested split must create balanced 2:1 boundaries');
  const states=runtime.getTileStates(),stateByKey=new Map(states.map(state=>[state.tile.id.key,state]));
- const resolution=164,gutter=2,width=resolution+gutter*2;
+ const meshResolution=16,pageResolution=164,gutter=2,width=pageResolution+gutter*2;
  const pages=new Map<string,ReturnType<typeof generateSurfaceTile>>();
+ const meshes=new Map<string,ReturnType<typeof buildGeodesicTileMesh>>();
  const pageFor=(tile:typeof roots[number])=>{
   let page=pages.get(tile.id.key);
-  if(!page){page=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tile.id,resolution,gutter,profile});pages.set(tile.id.key,page);}
+  if(!page){page=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:tile.id,resolution:pageResolution,gutter,profile});pages.set(tile.id.key,page);}
   return page;
  };
- const edgePixel=(edge:0|1|2,step:number)=>{
-  const row=edge===0?0:edge===1?step:resolution-1-step;
-  const column=edge===0?step:edge===1?resolution-1:0;
-  return(row+gutter)*width+(column+gutter);
+ const meshFor=(tile:typeof roots[number],mask:number)=>{
+  const key=tile.id.key+':'+mask;
+  let mesh=meshes.get(key);
+  if(!mesh){mesh=buildGeodesicTileMesh(tile,meshResolution,profile.meanRadiusM,mask);meshes.set(key,mesh);}
+  return mesh;
  };
- const decode=(page:ReturnType<typeof generateSurfaceTile>,pixel:number):[number,number,number]=>{
-  const offset=pixel*3,x=page.normal[offset]/127.5-1,y=page.normal[offset+1]/127.5-1,z=page.normal[offset+2]/127.5-1;
-  const length=Math.hypot(x,y,z)||1;
-  return[x/length,y/length,z/length];
+ const edgeVertex=(edge:0|1|2,step:number)=>edge===0
+  ?triangleGridVertexIndex(meshResolution,0,step)
+  :edge===1?triangleGridVertexIndex(meshResolution,step,meshResolution-step)
+  :triangleGridVertexIndex(meshResolution,meshResolution-step,0);
+ const sampleNormal=(page:ReturnType<typeof generateSurfaceTile>,u:number,v:number):[number,number,number]=>{
+  const x=u*(pageResolution-1)+gutter,y=v*(pageResolution-1)+gutter;
+  const x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(x0+1,width-1),y1=Math.min(y0+1,width-1);
+  const tx=x-x0,ty=y-y0;
+  const channel=(component:number)=>{
+   const at=(row:number,col:number)=>page.normal[(row*width+col)*3+component];
+   const top=at(y0,x0)+(at(y0,x1)-at(y0,x0))*tx;
+   const bottom=at(y1,x0)+(at(y1,x1)-at(y1,x0))*tx;
+   return(top+(bottom-top)*ty)/127.5-1;
+  };
+  const nx=channel(0),ny=channel(1),nz=channel(2),length=Math.hypot(nx,ny,nz)||1;
+  return[nx/length,ny/length,nz/length];
  };
  let checked=0;
  for(const state of states){
@@ -1032,21 +1047,27 @@ test('canonical seam normals remain continuous across stitched fine/coarse LOD p
    const neighbor=stateByKey.get(link.neighbor.id.key);
    assert.ok(neighbor,'LOD seam must reference an active leaf');
    if(state.tile.id.level-neighbor.tile.id.level!==1)continue;
+   const fineMesh=meshFor(state.tile,state.stitchMask),coarseMesh=meshFor(neighbor.tile,neighbor.stitchMask);
    const finePage=pageFor(state.tile),coarsePage=pageFor(neighbor.tile);
-   for(let step=0;step<=resolution;step+=2){
-    const finePixel=edgePixel(link.edge,step);
-    const fineDirection=surfacePageSampleDirection(state.tile,link.edge===0?step:link.edge===1?resolution-1:0,link.edge===0?0:link.edge===1?step:resolution-1-step,resolution);
+   const coarseEdge=Array.from({length:meshResolution+1},(_,step)=>{
+    const index=edgeVertex(link.neighborEdge,step);
+    return[coarseMesh.directions[index*3],coarseMesh.directions[index*3+1],coarseMesh.directions[index*3+2]] as const;
+   });
+   for(let step=0;step<=meshResolution;step+=2){
+    const fineIndex=edgeVertex(link.edge,step);
+    const direction=[fineMesh.directions[fineIndex*3],fineMesh.directions[fineIndex*3+1],fineMesh.directions[fineIndex*3+2]];
     let coarseStep=0,nearest=Infinity;
-    for(let candidate=0;candidate<=resolution;candidate++){
-     const coarseDirection=surfacePageSampleDirection(neighbor.tile,link.neighborEdge===0?candidate:link.neighborEdge===1?resolution-1:0,link.neighborEdge===0?0:link.neighborEdge===1?candidate:resolution-1-candidate,resolution);
-     const distance=Math.hypot(fineDirection[0]-coarseDirection[0],fineDirection[1]-coarseDirection[1],fineDirection[2]-coarseDirection[2]);
+    for(let candidate=0;candidate<=meshResolution;candidate++){
+     const point=coarseEdge[candidate];
+     const distance=Math.hypot(direction[0]-point[0],direction[1]-point[1],direction[2]-point[2]);
      if(distance<nearest){nearest=distance;coarseStep=candidate;}
     }
-    assert.ok(nearest<1e-6,'fine stitched edge sample must coincide with a coarse page sample');
-    const coarsePixel=edgePixel(link.neighborEdge,coarseStep);
-    const a=decode(finePage,finePixel),b=decode(coarsePage,coarsePixel);
-    const dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-    assert.ok(dot>0.999,'fine/coarse canonical seam normals must agree; tile='+state.tile.id.key+', edge='+link.edge+', neighbor='+neighbor.tile.id.key+', neighborEdge='+link.neighborEdge+', step='+step+', dot='+dot);
+    assert.ok(nearest<1e-6,'stitched fine mesh vertex must coincide with a coarse mesh edge vertex');
+    const coarseIndex=edgeVertex(link.neighborEdge,coarseStep);
+    const fineNormal=sampleNormal(finePage,fineMesh.textureCoordinates[fineIndex*2],fineMesh.textureCoordinates[fineIndex*2+1]);
+    const coarseNormal=sampleNormal(coarsePage,coarseMesh.textureCoordinates[coarseIndex*2],coarseMesh.textureCoordinates[coarseIndex*2+1]);
+    const dot=fineNormal[0]*coarseNormal[0]+fineNormal[1]*coarseNormal[1]+fineNormal[2]*coarseNormal[2];
+    assert.ok(dot>0.999,'fine/coarse filtered seam normals must agree; tile='+state.tile.id.key+', edge='+link.edge+', neighbor='+neighbor.tile.id.key+', neighborEdge='+link.neighborEdge+', step='+step+', dot='+dot);
     checked++;
    }
   }

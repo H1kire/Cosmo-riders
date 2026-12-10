@@ -1126,12 +1126,12 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
  };
  const canonicalSeamNormal=(direction:Vec3):[number,number,number]=>{
   // Adjacent face parameterizations can differ by a few floating-point ulps at
-  // mathematically identical edge points. Snap the direction before constructing
-  // the tangent frame so both pages evaluate exactly the same finite-difference stencil.
+  // mathematically identical edge points. Snap more coarsely than those differences
+  // before constructing the tangent frame, so both pages choose the same stencil origin.
   const canonicalDirection=normalize3([
-   Math.round(direction[0]*1e9)/1e9,
-   Math.round(direction[1]*1e9)/1e9,
-   Math.round(direction[2]*1e9)/1e9
+   Math.round(direction[0]*1e6)/1e6,
+   Math.round(direction[1]*1e6)/1e6,
+   Math.round(direction[2]*1e6)/1e6
   ]);
   const reference:Vec3=Math.abs(canonicalDirection[1])<.9?[0,1,0]:[1,0,0];
   const tangent=normalize3(cross3(reference,canonicalDirection));

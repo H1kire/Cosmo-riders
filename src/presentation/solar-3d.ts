@@ -13,7 +13,7 @@ import { gasGiantProfileForId } from '../rendering/atmosphere/gas-giant-profile.
 import type { VolumeMaterialCatalog } from '../planetary-simulation/volume-materials.ts';
 import { createAtmosphereVolumePatch } from '../planetary-simulation/atmosphere-volume-generator.ts';
 import type { AtmosphereVolumePatch } from '../planetary-simulation/atmosphere-volume-generator.ts';
-import { createSolidVolumePatch, type SolidVolumePatch } from '../planetary-simulation/solid-volume-generator.ts';
+import { createSolidVolumePatch, createSolidVolumePatchAnchor, type SolidVolumePatch } from '../planetary-simulation/solid-volume-generator.ts';
 import type { SolidVolumeGpuLease } from '../rendering/webgpu/solid-volume-gpu-bridge.ts';
 import type { GpuAtmosphereColumnLease } from '../rendering/atmosphere/volume-atmosphere-bridge.ts';
 import type { VolumeAtmosphereAtlasBinding, VolumeAtmosphereGpuBindings } from '../rendering/webgpu/volume-atmosphere-bindings.ts';
@@ -225,18 +225,17 @@ export class Solar3DView{
   */
  private createRuntimeSolidVolumePatch(profile:any,bodyId:string,radialDirection:readonly number[]):SolidVolumePatch|null{
   if(!profile||profile.kind==='gas-giant'||profile.kind==='ice-giant')return null;
-  const length=Math.hypot(...radialDirection);if(!Number.isFinite(length)||length<=1e-9)return null;
-  const radial=radialDirection.map(value=>value/length) as [number,number,number];
-  const key=bodyId+':'+radial.map(value=>Math.round(value*18)).join(',');
+  if(radialDirection.length!==3)return null;
+  const anchor=createSolidVolumePatchAnchor(bodyId,profile.meanRadiusM,radialDirection as [number,number,number]);
+  const key=anchor.key;
   let patch=this.solidVolumePatchCache.get(key);
   if(!patch){
-   const spacingM=Math.max(250,profile.meanRadiusM*0.0015);
-   const centerM=radial.map(value=>value*Math.max(0,profile.meanRadiusM-spacingM*8.5)) as [number,number,number];
-   patch=createSolidVolumePatch({profile,centerM,spacingM,revision:profile.algorithmVersion,dimensions:18});
+   patch=createSolidVolumePatch({profile,centerM:anchor.centerM,spacingM:anchor.spacingM,revision:profile.algorithmVersion,dimensions:18});
    this.solidVolumePatchCache.set(key,patch);
    while(this.solidVolumePatchCache.size>20){const oldest=this.solidVolumePatchCache.keys().next().value;if(oldest===undefined)break;this.solidVolumePatchCache.delete(oldest);}
   }else{this.solidVolumePatchCache.delete(key);this.solidVolumePatchCache.set(key,patch);}
   return patch;
+ }
  }
  constructor(canvas){
   this.canvas=canvas;this.disposed=false;this.webgpuBackend=null;this.webgpuCanvas=canvas;this.backendPreference='webgpu';this.activeBackend='WebGPU';this.backendFallbackReason=null;this.ready=this.initialize();

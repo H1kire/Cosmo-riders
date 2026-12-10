@@ -1115,6 +1115,44 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
    normal.set([Math.round((nx*.5+.5)*255),Math.round((ny*.5+.5)*255),Math.round((nz*.5+.5)*255)],row*width*3+col*3);
   }
  }
+ // Normalize normals in a narrow seam band with a fixed body-space footprint.
+ // Per-page finite differences otherwise use different physical texel spacing at each LOD,
+ // producing a lighting discontinuity even when both pages share the same height field.
+ const seamNormalStep=1/4096;
+ const seamPosition=(direction:Vec3):[number,number,number]=>{
+  const sample=sampleGlobalSurfaceWithContext(direction,profile,plateSet,geometry);
+  const scale=1+sample.heightM/profile.meanRadiusM;
+  return[direction[0]*scale,direction[1]*scale,direction[2]*scale];
+ };
+ const canonicalSeamNormal=(direction:Vec3):[number,number,number]=>{
+  const reference:Vec3=Math.abs(direction[1])<.9?[0,1,0]:[1,0,0];
+  const tangent=normalize3(cross3(reference,direction));
+  const bitangent=normalize3(cross3(direction,tangent));
+  const offset=(axis:Vec3,sign:number):[number,number,number]=>normalize3([
+   direction[0]+axis[0]*seamNormalStep*sign,
+   direction[1]+axis[1]*seamNormalStep*sign,
+   direction[2]+axis[2]*seamNormalStep*sign
+  ]);
+  const plusT=seamPosition(offset(tangent,1)),minusT=seamPosition(offset(tangent,-1));
+  const plusB=seamPosition(offset(bitangent,1)),minusB=seamPosition(offset(bitangent,-1));
+  const dx=[plusT[0]-minusT[0],plusT[1]-minusT[1],plusT[2]-minusT[2]];
+  const dy=[plusB[0]-minusB[0],plusB[1]-minusB[1],plusB[2]-minusB[2]];
+  let n:[number,number,number]=[dx[1]*dy[2]-dx[2]*dy[1],dx[2]*dy[0]-dx[0]*dy[2],dx[0]*dy[1]-dx[1]*dy[0]];
+  if(n[0]*direction[0]+n[1]*direction[1]+n[2]*direction[2]<0)n=[-n[0],-n[1],-n[2]];
+  const length=Math.hypot(...n)||1;
+  return[n[0]/length,n[1]/length,n[2]/length];
+ };
+ const coreMax=gutter+resolution-1;
+ for(let row=0;row<width;row++){
+  for(let col=0;col<width;col++){
+   if(col>gutter+1&&col<coreMax-1&&row>gutter+1&&row<coreMax-1)continue;
+   const pixel=row*width+col,direction:[number,number,number]=[
+    directions[pixel*3],directions[pixel*3+1],directions[pixel*3+2]
+   ];
+   const n=canonicalSeamNormal(direction);
+   normal.set([Math.round((n[0]*.5+.5)*255),Math.round((n[1]*.5+.5)*255),Math.round((n[2]*.5+.5)*255)],pixel*3);
+  }
+ }
  return{key:surfaceTileKey(request),resolution,gutter,albedo,normal,height,roughness,materialId,generationMs:Math.max(0,performanceNow()-started)};
 }
 function normalize3(v:Vec3):[number,number,number]{const length=Math.sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2])||1;return[v[0]/length,v[1]/length,v[2]/length];}

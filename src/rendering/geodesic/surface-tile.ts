@@ -1125,9 +1125,17 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
   return[direction[0]*scale,direction[1]*scale,direction[2]*scale];
  };
  const canonicalSeamNormal=(direction:Vec3):[number,number,number]=>{
-  const reference:Vec3=Math.abs(direction[1])<.9?[0,1,0]:[1,0,0];
-  const tangent=normalize3(cross3(reference,direction));
-  const bitangent=normalize3(cross3(direction,tangent));
+  // Adjacent face parameterizations can differ by a few floating-point ulps at
+  // mathematically identical edge points. Snap the direction before constructing
+  // the tangent frame so both pages evaluate exactly the same finite-difference stencil.
+  const canonicalDirection=normalize3([
+   Math.round(direction[0]*1e9)/1e9,
+   Math.round(direction[1]*1e9)/1e9,
+   Math.round(direction[2]*1e9)/1e9
+  ]);
+  const reference:Vec3=Math.abs(canonicalDirection[1])<.9?[0,1,0]:[1,0,0];
+  const tangent=normalize3(cross3(reference,canonicalDirection));
+  const bitangent=normalize3(cross3(canonicalDirection,tangent));
   const offset=(axis:Vec3,sign:number):[number,number,number]=>normalize3([
    direction[0]+axis[0]*seamNormalStep*sign,
    direction[1]+axis[1]*seamNormalStep*sign,
@@ -1138,7 +1146,7 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
   const dx=[plusT[0]-minusT[0],plusT[1]-minusT[1],plusT[2]-minusT[2]];
   const dy=[plusB[0]-minusB[0],plusB[1]-minusB[1],plusB[2]-minusB[2]];
   let n:[number,number,number]=[dx[1]*dy[2]-dx[2]*dy[1],dx[2]*dy[0]-dx[0]*dy[2],dx[0]*dy[1]-dx[1]*dy[0]];
-  if(n[0]*direction[0]+n[1]*direction[1]+n[2]*direction[2]<0)n=[-n[0],-n[1],-n[2]];
+  if(n[0]*canonicalDirection[0]+n[1]*canonicalDirection[1]+n[2]*canonicalDirection[2]<0)n=[-n[0],-n[1],-n[2]];
   const length=Math.hypot(...n)||1;
   return[n[0]/length,n[1]/length,n[2]/length];
  };

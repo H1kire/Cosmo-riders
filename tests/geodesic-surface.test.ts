@@ -1024,7 +1024,7 @@ test('height-displaced fine/coarse LOD edges keep filtered height error bounded'
  assert.ok(firstBoundary,'initial split must create a fine/coarse boundary');
  assert.equal(runtime.split(firstBoundary.tile.id.key),true,'nested split must create a balanced cross-face 2:1 boundary');
  const states=runtime.getTileStates(),stateByKey=new Map(states.map(state=>[state.tile.id.key,state]));
- const resolution=16,pageResolution=32,gutter=2,width=pageResolution+gutter*2,radiusM=profile.meanRadiusM;
+ const resolution=16,pageResolution=164,gutter=2,width=pageResolution+gutter*2,radiusM=profile.meanRadiusM;
  const pageCache=new Map<string,ReturnType<typeof generateSurfaceTile>>();
  const meshCache=new Map<string,ReturnType<typeof buildGeodesicTileMesh>>();
  const pageFor=(tile:typeof roots[number])=>{

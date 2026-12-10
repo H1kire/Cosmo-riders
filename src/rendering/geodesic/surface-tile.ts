@@ -1137,9 +1137,9 @@ export function generateSurfaceTile(request:SurfaceTileRequest):SurfaceTileData{
   const tangent=normalize3(cross3(reference,canonicalDirection));
   const bitangent=normalize3(cross3(canonicalDirection,tangent));
   const offset=(axis:Vec3,sign:number):[number,number,number]=>normalize3([
-   direction[0]+axis[0]*seamNormalStep*sign,
-   direction[1]+axis[1]*seamNormalStep*sign,
-   direction[2]+axis[2]*seamNormalStep*sign
+   canonicalDirection[0]+axis[0]*seamNormalStep*sign,
+   canonicalDirection[1]+axis[1]*seamNormalStep*sign,
+   canonicalDirection[2]+axis[2]*seamNormalStep*sign
   ]);
   const plusT=seamPosition(offset(tangent,1)),minusT=seamPosition(offset(tangent,-1));
   const plusB=seamPosition(offset(bitangent,1)),minusB=seamPosition(offset(bitangent,-1));

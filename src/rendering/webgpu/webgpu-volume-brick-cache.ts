@@ -10,6 +10,7 @@ interface ResidentVolumeTexture {
   lastUsed: number;
   pins: number;
   revision: number;
+  fingerprint: number;
 }
 export interface WebGPUVolumeCacheDiagnostics {
   readonly budgetBytes: number;
@@ -46,6 +47,19 @@ export class WebGPUVolumeBrickCache {
   get residentBytes(): number { return this.residentBytesValue; }
   get residentBricks(): number { return this.entries.size; }
 
+  private fingerprint(values: Float32Array): number {
+    // Hash the exact IEEE-754 payload, not rounded numeric values. VolumeFieldBrick
+    // keeps a caller-owned typed array, so revision alone cannot guarantee that
+    // an already-resident GPU texture still matches the CPU samples.
+    const words = new Uint32Array(values.buffer, values.byteOffset, values.length);
+    let hash = 0x811c9dc5;
+    for (let index = 0; index < words.length; index++) {
+      hash ^= words[index];
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return hash >>> 0;
+  }
+
   upload(brick: VolumeFieldBrick): boolean {
     this.assertActive();
     const [width, height, depth] = brick.dimensions;
@@ -55,9 +69,19 @@ export class WebGPUVolumeBrickCache {
       this.uploadFailuresValue++;
       return false;
     }
+    const fingerprint = this.fingerprint(brick.values);
     const existing = this.entries.get(brick.key);
     if (existing && existing.width === width && existing.height === height &&
-        existing.depth === depth && existing.revision === brick.revision) {
+        existing.depth === depth && existing.revision === brick.revision &&
+        existing.fingerprint !== fingerprint) {
+      // Reusing a revision after mutating its samples would leave the GPU with
+      // stale data. Require the producer to advance revision for changed fields.
+      this.uploadFailuresValue++;
+      return false;
+    }
+    if (existing && existing.width === width && existing.height === height &&
+        existing.depth === depth && existing.revision === brick.revision &&
+        existing.fingerprint === fingerprint) {
       // A brick key plus revision is an immutable data identity. Rewriting its
       // R32Float payload every frame defeats residency and burns upload bandwidth.
       // Callers must advance revision whenever generated samples change.
@@ -114,7 +138,7 @@ export class WebGPUVolumeBrickCache {
     if (existing) this.removeEntry(brick.key, false);
     this.entries.set(brick.key, {
       texture, width, height, depth, bytes,
-      lastUsed: ++this.clock, pins: 0, revision: brick.revision
+      lastUsed: ++this.clock, pins: 0, revision: brick.revision, fingerprint
     });
     this.identities.set(brick.key, { bodyId: brick.bodyId, revision: brick.revision });
     this.residentBytesValue += bytes;

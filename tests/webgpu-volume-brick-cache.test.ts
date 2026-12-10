@@ -121,3 +121,34 @@ test('GPU volume cache replaces revisions, invalidates stale body data and dispo
   assert.equal(mock.textures.every(texture => texture.destroyed), true);
   assert.throws(() => cache.getView(old.key), /disposed/);
 });
+
+
+test('GPU volume cache rejects mutated samples under an unchanged revision', () => {
+  const mock = mockDevice();
+  const cache = new WebGPUVolumeBrickCache(mock.device, 128);
+  const source = brick('earth', 'mutable-density', 4);
+  assert.equal(cache.upload(source), true);
+  const residentTexture = mock.textures[0];
+
+  source.values[0] = 99;
+  assert.equal(cache.upload(source), false,
+    'a changed CPU payload must not silently reuse a stale GPU texture under the same revision');
+  assert.equal(cache.diagnostics.uploads, 1);
+  assert.equal(cache.diagnostics.uploadFailures, 1);
+  assert.equal(cache.residentBricks, 1);
+  assert.equal(mock.textures.length, 1);
+  assert.equal(residentTexture.destroyed, false);
+
+  const revised = createVolumeFieldBrick({
+    bodyId: 'earth', fieldId: 'mutable-density', domain: 'atmosphere',
+    quantity: 'density', unit: 'kg/m3', revision: 5,
+    brickCoord: [0, 0, 0], originM: [0, 0, 0], spacingM: [1, 1, 1],
+    dimensions: [2, 2, 2], values: source.values
+  });
+  assert.equal(cache.upload(revised), true,
+    'advancing the revision permits the updated sample payload to replace the old texture');
+  assert.equal(residentTexture.destroyed, true);
+  assert.equal(cache.diagnostics.uploads, 2);
+  assert.equal(cache.diagnostics.uploadFailures, 1);
+  cache.dispose();
+});

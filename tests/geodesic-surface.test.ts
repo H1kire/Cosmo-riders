@@ -969,6 +969,37 @@ test('generated physical height pages remain continuous across adjacent icosahed
 });
 
 
+test('canonical seam normals remain continuous across adjacent root-face pages',()=>{
+ const roots=baseGeoTiles(),face=0,resolution=32,gutter=2,width=resolution+gutter*2;
+ const pages=new Map<number,ReturnType<typeof generateSurfaceTile>>();
+ const pageFor=(faceIndex:number)=>{
+  let page=pages.get(faceIndex);
+  if(!page){page=generateSurfaceTile({planetId:'earth',seed:profile.seed,tile:roots[faceIndex].id,resolution,gutter,profile});pages.set(faceIndex,page);}
+  return page;
+ };
+ const edgePixel=(localEdge:0|1|2,step:number):number=>{
+  const row=localEdge===0?0:localEdge===1?step:resolution-1-step;
+  const column=localEdge===0?step:localEdge===1?resolution-1:0;
+  return(row+gutter)*width+(column+gutter);
+ };
+ const decode=(page:ReturnType<typeof generateSurfaceTile>,pixel:number):[number,number,number]=>{
+  const offset=pixel*3;
+  return[page.normal[offset]/127.5-1,page.normal[offset+1]/127.5-1,page.normal[offset+2]/127.5-1];
+ };
+ for(let edge=0;edge<3;edge++){
+  const link=ICOSAHEDRON_ADJACENCY[face].edges[edge as 0|1|2];
+  const left=pageFor(face),right=pageFor(link.face);
+  for(let step=0;step<resolution;step++){
+   const matchingStep=link.reversed?resolution-1-step:step;
+   const a=decode(left,edgePixel(edge as 0|1|2,step));
+   const b=decode(right,edgePixel(link.edge,matchingStep));
+   const dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+   assert.ok(dot>0.999,'adjacent page edge normals must agree after canonical fixed-footprint sampling; dot='+dot);
+  }
+ }
+});
+
+
 test('WebGPU vertex UV sampling keeps displaced cross-face mesh edges continuous at a finer mesh resolution', async () => {
  const {buildGeodesicTileMesh}=await import('../src/rendering/geodesic/tile-mesh.ts');
  const roots=baseGeoTiles(),face=0,pageResolution=32,pageGutter=2,meshResolution=64;

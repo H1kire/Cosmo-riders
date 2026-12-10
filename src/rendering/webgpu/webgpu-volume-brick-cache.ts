@@ -58,12 +58,15 @@ export class WebGPUVolumeBrickCache {
     const existing = this.entries.get(brick.key);
     if (existing && existing.width === width && existing.height === height &&
         existing.depth === depth && existing.revision === brick.revision) {
-      // A brick key plus revision is an immutable data identity. Rewriting its
-      // R32Float payload every frame defeats residency and burns upload bandwidth.
-      // Callers must advance revision whenever generated samples change.
-      existing.lastUsed = ++this.clock;
-      this.hitsValue++;
-      return true;
+      try {
+        this.writeBrick(existing.texture, brick);
+        existing.lastUsed = ++this.clock;
+        this.uploadsValue++;
+        return true;
+      } catch {
+        this.uploadFailuresValue++;
+        return false;
+      }
     }
     if (existing?.pins) {
       this.uploadFailuresValue++;

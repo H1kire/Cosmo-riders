@@ -51,7 +51,8 @@ test('solid XYZ patch uploads all material fields as pinned WebGPU 3D textures',
   const secondLease = prepareSolidVolumeGpuPatch(cache, patch);
   assert.ok(secondLease);
   assert.equal(cache.diagnostics.uploads, 6);
-  assert.equal(cache.diagnostics.hits, 6);
+  // Six cache hits on the second upload pass plus twelve view lookups across both leases.
+  assert.equal(cache.diagnostics.hits, 18);
   assert.ok(device.textures.every(texture => texture.writes === 1 && !texture.destroyed));
 
   lease!.release();

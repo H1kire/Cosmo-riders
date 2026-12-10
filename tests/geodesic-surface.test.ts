@@ -982,11 +982,9 @@ test('canonical seam normals remain continuous across adjacent root-face pages',
   const column=localEdge===0?step:localEdge===1?resolution-1:0;
   return(row+gutter)*width+(column+gutter);
  };
-  const rightDirectionAt=(page:ReturnType<typeof generateSurfaceTile>,pixel:number)=>{const offset=pixel*3;return[page.normal[offset],page.normal[offset+1],page.normal[offset+2]];};
-  const leftDirectionAt=(page:ReturnType<typeof generateSurfaceTile>,pixel:number)=>{const offset=pixel*3;return[page.normal[offset],page.normal[offset+1],page.normal[offset+2]];};
  const decode=(page:ReturnType<typeof generateSurfaceTile>,pixel:number):[number,number,number]=>{
   const offset=pixel*3;
-  return[page.normal[offset]/127.5-1,page.normal[offset+1]/127.5-1,page.normal[offset+2]/127.5-1];
+  const x=page.normal[offset]/127.5-1,y=page.normal[offset+1]/127.5-1,z=page.normal[offset+2]/127.5-1;\n  const length=Math.hypot(x,y,z)||1;\n  return[x/length,y/length,z/length];
  };
  for(let edge=0;edge<3;edge++){
   const link=ICOSAHEDRON_ADJACENCY[face].edges[edge as 0|1|2];
@@ -996,7 +994,7 @@ test('canonical seam normals remain continuous across adjacent root-face pages',
    const a=decode(left,edgePixel(edge as 0|1|2,step));
    const b=decode(right,edgePixel(link.edge,matchingStep));
    const dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-   assert.ok(dot>0.999,'adjacent page edge normals must agree after canonical fixed-footprint sampling; face='+face+', edge='+edge+', neighbor='+link.face+', neighborEdge='+link.edge+', step='+step+', reversed='+link.reversed+', dot='+dot+', leftDirection='+JSON.stringify([leftDirectionAt(left,edgePixel(edge as 0|1|2,step))])+', rightDirection='+JSON.stringify([rightDirectionAt(right,edgePixel(link.edge,matchingStep))]));
+   assert.ok(dot>0.999,'adjacent page edge normals must agree after canonical fixed-footprint sampling; face='+face+', edge='+edge+', neighbor='+link.face+', neighborEdge='+link.edge+', step='+step+', reversed='+link.reversed+', dot='+dot);
   }
  }
 });

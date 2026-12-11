@@ -111,14 +111,36 @@ export function mineralDepositStrength(
     Math.abs(Math.sin(p[0] * -0.23 + p[1] * 0.63 + p[2] * 0.41 + 1.3)),
     Math.abs(Math.sin(p[0] * 0.37 + p[1] * -0.19 + p[2] * 0.59 + 2.1))
   );
-  const vein = 1 - smoothstep(0.035, 0.16, plane);
+  // Fracture bands are segmented by a low-frequency 3D field. This keeps
+  // veins connected over useful distances without producing infinite planar
+  // sheets throughout the crust.
+  const veinContinuity = 0.28 + valueNoise3([
+    p[0] * 0.14, p[1] * 0.14, p[2] * 0.14
+  ], seed ^ 0x6d2b79f5) * 0.72;
+  const veinStrength = (1 - smoothstep(0.035, 0.16, plane)) * veinContinuity;
+
   const depositScaleM = Math.max(5_000, Math.min(48_000, radiusM * 0.006));
   const cell = positionM.map(value => Math.floor(value / depositScaleM)) as [number, number, number];
   const local = positionM.map((value, axis) => value / depositScaleM - cell[axis]) as [number, number, number];
-  const deposit = hash3(cell[0], cell[1], cell[2], seed ^ 0x4f1bbcdc) > 0.76
-    ? 1 - smoothstep(0.18, 0.72, Math.hypot(local[0] - 0.5, local[1] - 0.5, local[2] - 0.5))
+  const cellSeed = seed ^ 0x4f1bbcdc;
+  const lensChance = hash3(cell[0], cell[1], cell[2], cellSeed);
+  // Each occupied cell contains a finite, seeded ellipsoidal ore lens.
+  // Its long axis rotates per cell, while the shorter axes keep the body
+  // spatially bounded and give it a realistic lens-like cross-section.
+  const lensAngle = hash3(cell[0] + 19, cell[1] - 7, cell[2] + 31,
+    seed ^ 0x2c1b3c6d) * Math.PI;
+  const dx = local[0] - 0.5;
+  const dy = local[1] - 0.5;
+  const dz = local[2] - 0.5;
+  const major = dx * Math.cos(lensAngle) + dz * Math.sin(lensAngle);
+  const minor = -dx * Math.sin(lensAngle) + dz * Math.cos(lensAngle);
+  const lensDistance = Math.sqrt(
+    (major / 0.46) ** 2 + (dy / 0.22) ** 2 + (minor / 0.16) ** 2
+  );
+  const deposit = lensChance > 0.76
+    ? 1 - smoothstep(0.72, 1.28, lensDistance)
     : 0;
-  return clamp(Math.max(vein * 0.72, deposit));
+  return clamp(Math.max(veinStrength * 0.72, deposit));
 }
 
 function magmaIntrusionStrength(

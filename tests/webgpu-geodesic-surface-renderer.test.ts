@@ -24,6 +24,7 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
   assert.equal(entries.find(entry => entry.binding === 0)?.visibility, 3, 'uniform is used by vertex and fragment stages');
   assert.equal(entries.find(entry => entry.binding === 3)?.visibility, 1, 'height texture is vertex-only');
   assert.equal(entries.find(entry => entry.binding === 12)?.visibility, 1, 'geological relief is vertex-only');
+  assert.equal(entries.find(entry => entry.binding === 13)?.visibility, 2, 'pressure is fragment-only');
   for (const binding of [7, 8, 9, 10, 11]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 3, `solid volume binding ${binding} is available to vertex and fragment stages`);
   for (const binding of [1, 2, 4, 5, 6]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 2, `binding ${binding} is fragment-only`);
   renderer.uploadMesh({
@@ -290,7 +291,7 @@ test('geodesic WGSL compilation failures include shader line and column', async 
 });
 
 
-test('solid XYZ volume channels are bound as six 3D textures and sampled inside physical brick bounds', async () => {
+test('solid XYZ volume channels are bound as seven 3D textures and sampled inside physical brick bounds', async () => {
   const { readFile } = await import('node:fs/promises');
   const [source, system] = await Promise.all([
     readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8'),
@@ -315,6 +316,12 @@ test('solid XYZ volume channels are bound as six 3D textures and sampled inside 
   assert.ok(source.includes('let patchEdgeFade = smoothstep(0.0, 2.0, edgeDistance)'));
   assert.ok(source.includes('geologicalReliefM *= patchEdgeFade'));
   assert.ok(source.includes('@group(0) @binding(12) var solidReliefTex: texture_3d<f32>;'));
+  assert.ok(source.includes('@group(0) @binding(13) var solidPressureTex: texture_3d<f32>;'));
+  assert.ok(source.includes('let samplePressure = textureLoad(solidPressureTex, samplePoint, 0).r;'));
+  assert.ok(source.includes('volumePressure *= inverseSampleCount'));
+  assert.ok(source.includes('let pressureContent = clamp(log2(max(volumePressure, 1.0)) / 48.0, 0.0, 1.0)'));
+  assert.ok(source.includes('pressureTint * poreShade'));
+  assert.ok(source.includes('{ binding: 13, visibility: 2, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('{ binding: 12, visibility: 1, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM'));
   assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));

@@ -79,7 +79,8 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 5, visibility: 2, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 6, visibility: 2, sampler: { type: 'filtering' } },
       ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 3, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } })),
-      { binding: 12, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
+      { binding: 12, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
+      { binding: 13, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
     ] });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     const vertex = { module: shader, entryPoint: 'vs', buffers: [
@@ -204,7 +205,7 @@ export class WebGPUGeodesicSurfaceRenderer {
     if (!mesh || !this.pages.ready || !Number.isInteger(draw.pageLayer) || draw.pageLayer < 0) return false;
     this.uniformFor(mesh, draw);
     const solidViews = draw.solidVolume?.views ?? [];
-    const solidEntries = [7, 8, 9, 10, 11, 12].map((binding, index) => ({ binding, resource: solidViews[index]?.view ?? this.emptySolidView }));
+    const solidEntries = [7, 8, 9, 10, 11, 12, 13].map((binding, index) => ({ binding, resource: solidViews[index]?.view ?? this.emptySolidView }));
     const bindGroup = draw.solidVolume ? this.device.createBindGroup({ layout: this.layout, entries: [
       { binding: 0, resource: { buffer: mesh.uniform } },
       { binding: 1, resource: this.pages.albedoView }, { binding: 2, resource: this.pages.normalView },
@@ -285,6 +286,7 @@ struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirectio
 @group(0) @binding(10) var solidCompositionTex: texture_3d<f32>;
 @group(0) @binding(11) var solidFractionTex: texture_3d<f32>;
 @group(0) @binding(12) var solidReliefTex: texture_3d<f32>;
+@group(0) @binding(13) var solidPressureTex: texture_3d<f32>;
 
 const PI: f32 = 3.141592653589793;
 struct VIn { @location(0) direction: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, };
@@ -413,6 +415,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   var baseColor = textureSample(albedoTex, surfaceSampler, input.uv, layer).rgb;
   var volumeTemperature = 0.0;
   var volumeDensity = 0.0;
+  var volumePressure = 0.0;
   var volumePorosity = 0.0;
   var volumeComposition = 0.0;
   var volumeSolidFraction = 0.0;
@@ -431,11 +434,13 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       if (all(sampleCoordinate >= vec3<f32>(0.0)) && all(sampleCoordinate <= dimensions - vec3<f32>(1.0))) {
         let samplePoint = vec3<i32>(round(sampleCoordinate));
         let sampleDensity = textureLoad(solidDensityTex, samplePoint, 0).r;
+        let samplePressure = textureLoad(solidPressureTex, samplePoint, 0).r;
         let sampleTemperature = textureLoad(solidTemperatureTex, samplePoint, 0).r;
         let samplePorosity = textureLoad(solidPorosityTex, samplePoint, 0).r;
         let sampleComposition = textureLoad(solidCompositionTex, samplePoint, 0).r;
         let sampleSolidFraction = textureLoad(solidFractionTex, samplePoint, 0).r;
         volumeDensity += sampleDensity;
+        volumePressure += samplePressure;
         volumeTemperature += sampleTemperature;
         volumePorosity += samplePorosity;
         volumeComposition += sampleComposition;
@@ -448,6 +453,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
     if (sampleCount > 0.0) {
       let inverseSampleCount = 1.0 / sampleCount;
       volumeDensity *= inverseSampleCount;
+      volumePressure *= inverseSampleCount;
       volumeTemperature *= inverseSampleCount;
       volumePorosity *= inverseSampleCount;
       volumeComposition *= inverseSampleCount;
@@ -456,12 +462,14 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       let ironContent = clamp(volumeComposition, 0.0, 1.0);
       let poreContent = clamp(volumePorosity, 0.0, 1.0);
       let densityContent = clamp(volumeDensity / 15000.0, 0.0, 1.0);
+      let pressureContent = clamp(log2(max(volumePressure, 1.0)) / 48.0, 0.0, 1.0);
       let thermalContent = clamp((volumeTemperature - 500.0) / 5000.0, 0.0, 1.0);
       let matrixTint = mix(vec3<f32>(0.76, 0.83, 0.91), vec3<f32>(1.22, 0.94, 0.72), ironContent);
       let compactionTint = mix(vec3<f32>(0.82, 0.86, 0.90), vec3<f32>(1.04, 1.00, 0.94), densityContent);
+      let pressureTint = mix(vec3<f32>(1.0), vec3<f32>(0.88, 0.92, 0.98), pressureContent * 0.18);
       let poreShade = 1.0 - poreContent * 0.32;
       let thermalTint = vec3<f32>(0.10, 0.025, 0.008) * thermalContent;
-      let crustMaterialColor = baseColor * matrixTint * compactionTint * poreShade + thermalTint;
+      let crustMaterialColor = baseColor * matrixTint * compactionTint * pressureTint * poreShade + thermalTint;
       let meltContent = max(clamp(1.0 - volumeSolidFraction, 0.0, 1.0), peakMeltContent);
       let magmaTint = smoothstep(0.035, 0.34, meltContent) * 0.96;
       let volumeMaterialColor = mix(crustMaterialColor, vec3<f32>(1.48, 0.19, 0.018), magmaTint);

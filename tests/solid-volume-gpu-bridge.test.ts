@@ -40,17 +40,17 @@ test('solid XYZ patch uploads all material fields as pinned WebGPU 3D textures',
   });
   const lease = prepareSolidVolumeGpuPatch(cache, patch);
   assert.ok(lease);
-  assert.equal(lease!.views.length, 6);
+  assert.equal(lease!.views.length, 7);
   assert.equal(lease!.views[5].fieldId, patch.bricks[5].fieldId);
-  assert.equal(cache.diagnostics.residentBricks, 6);
-  assert.equal(cache.diagnostics.pinnedBricks, 6);
+  assert.equal(cache.diagnostics.residentBricks, 7);
+  assert.equal(cache.diagnostics.pinnedBricks, 7);
   assert.ok(device.textures.every(texture => texture.writes === 1 && !texture.destroyed));
 
   // A second frame reuses the same immutable revision: it must pin resident
-  // textures, not upload all six 3D fields again.
+  // textures, not upload all seven 3D fields again.
   const secondLease = prepareSolidVolumeGpuPatch(cache, patch);
   assert.ok(secondLease);
-  assert.equal(cache.diagnostics.uploads, 6);
+  assert.equal(cache.diagnostics.uploads, 7);
   // Six cache hits on the second upload pass plus twelve view lookups across both leases.
   assert.equal(cache.diagnostics.hits, 18);
   assert.ok(device.textures.every(texture => texture.writes === 1 && !texture.destroyed));

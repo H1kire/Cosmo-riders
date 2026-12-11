@@ -277,3 +277,48 @@ test('mineral composition forms deterministic, spatially bounded XYZ veins and o
   assert.ok(Math.max(...valid) - Math.min(...valid) > 0.08,
     'ore-rich regions must remain distinguishable from the background rock matrix');
 });
+
+test('XYZ mineralization alters the surrounding rock volume, not only composition', () => {
+  const patch = createSolidVolumePatch({
+    profile: { ...earth, seed: 81273 },
+    centerM: [6_360_000, 0, 0], spacingM: 1800, revision: 15, dimensions: 18
+  });
+  const byRole = new Map(patch.catalog.channels.map(channel =>
+    [channel.role, patch.bricks.find(brick => brick.fieldId === channel.fieldId)!]
+  ));
+  const density = byRole.get('density')!;
+  const porosity = byRole.get('porosity')!;
+  const composition = byRole.get('composition')!;
+  const relief = byRole.get('relief')!;
+  const highMineralDensity: number[] = [];
+  const lowMineralDensity: number[] = [];
+  let alteredPorositySamples = 0;
+  let alteredReliefSamples = 0;
+  const halfSpan = (18 - 1) * 1800 * 0.5;
+  for (let z = 0; z < 18; z++) {
+    for (let y = 0; y < 18; y++) {
+      for (let x = 0; x < 18; x++) {
+        const index = (z * 18 + y) * 18 + x;
+        if (density.values[index] <= 0) continue;
+        const position: [number, number, number] = [
+          6_360_000 - halfSpan + x * 1800,
+          -halfSpan + y * 1800,
+          -halfSpan + z * 1800
+        ];
+        const strength = mineralDepositStrength(position, earth.meanRadiusM, 81273);
+        if (strength > 0.72) highMineralDensity.push(density.values[index]);
+        if (strength < 0.08) lowMineralDensity.push(density.values[index]);
+        if (strength > 0.72 && porosity.values[index] > 0.015) alteredPorositySamples++;
+        if (strength > 0.72 && Math.abs(relief.values[index]) > 1) alteredReliefSamples++;
+      }
+    }
+  }
+  assert.ok(highMineralDensity.length > 0 && lowMineralDensity.length > 0,
+    'the sampled block must contain both mineralized and background host rock');
+  const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  assert.ok(average(highMineralDensity) > average(lowMineralDensity) * 1.04,
+    'ore-rich voxels must be measurably denser than background rock');
+  assert.ok(alteredPorositySamples > 0, 'fracture halos must be represented in the porosity volume');
+  assert.ok(alteredReliefSamples > 0, 'mineralized structures must contribute to physical relief');
+  assert.ok(composition.values.every(value => value >= 0 && value <= 1));
+});

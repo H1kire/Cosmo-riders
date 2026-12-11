@@ -281,8 +281,14 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           Math.floor(position[2] / (request.spacingM * 4)), profile.seed);
         const grainNoise = hash3(x, y, z, profile.seed ^ 0x51f15e);
         const compaction = clamp(depthM / Math.max(1, radiusM * 0.02));
+        const mineralDeposit = mineralDepositStrength(position, radiusM, profile.seed);
+        // Mineralized fractures alter the host rock around the ore vein:
+        // dense infill raises bulk density while the fractured halo modestly
+        // increases connected pore space. Both effects stay spatially local.
+        const mineralAlteration = smoothstep(0.18, 0.72, mineralDeposit);
         const porosity = clamp((0.34 * Math.exp(-depthM / 8500) +
-          (grainNoise - 0.5) * 0.035) * (1 - profile.tectonicActivity * 0.12), 0.015, 0.48);
+          (grainNoise - 0.5) * 0.035 + mineralAlteration * 0.035) *
+          (1 - profile.tectonicActivity * 0.12), 0.015, 0.48);
         const pressurePa = Math.max(0, profile.pressurePa) + depthM * grainDensity * profile.gravityMS2;
         const compression = clamp(pressurePa / 2.5e11, 0, 0.12);
         // A steep near-surface geothermal gradient transitions into a gentler
@@ -319,15 +325,14 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           clamp(profile.tectonicActivity) * 0.30);
         const meltFraction = clamp(meltPotential * meltActivity);
         const densityKgM3 = grainDensity * (1 - porosity) * (1 + compression) *
-          (1 - meltFraction * 0.08);
+          (1 + mineralAlteration * 0.16) * (1 - meltFraction * 0.08);
         const solidFraction = 1 - meltFraction;
 
         buffers[0][index] = densityKgM3;
         buffers[1][index] = temperatureK;
         buffers[2][index] = porosity;
-        const mineralDeposit = mineralDepositStrength(position, radiusM, profile.seed);
-        // The composition channel is the existing GPU-visible mineral fraction:
-        // veins and ore pockets enrich it without changing the body's bulk recipe.
+        // The composition channel remains the GPU-visible mineral fraction:
+        // ore-rich voxels enrich the local recipe without changing bulk chemistry.
         buffers[3][index] = clamp(ironShare + (macroNoise - 0.5) * 0.035 +
           mineralDeposit * (0.16 + sulfurShare * 0.22));
         buffers[4][index] = solidFraction;
@@ -354,6 +359,7 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           (porosity - 0.16) * 1100 +
           (buffers[3][index] - 0.32) * 900 +
           meltFraction * 1800 +
+          mineralAlteration * 140 +
           (clamp(densityKgM3 / 4000, 0, 1) - 0.5) * 260 +
           coherentTerrainReliefM,
           -1800, 3200

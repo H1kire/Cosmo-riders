@@ -304,6 +304,24 @@ test('mineral composition forms deterministic, spatially bounded XYZ veins and o
     'ore-rich regions must remain distinguishable from the background rock matrix');
 });
 
+test('3D ore lenses cross XYZ cell boundaries smoothly and remain seed-stable', () => {
+  const radiusM = earth.meanRadiusM;
+  const seed = 81273;
+  const boundaryM = 24_000;
+  const samples = [
+    mineralDepositStrength([boundaryM - 1, 7_500, -3_200], radiusM, seed),
+    mineralDepositStrength([boundaryM + 1, 7_500, -3_200], radiusM, seed),
+    mineralDepositStrength([boundaryM - 1, 7_500, -3_200], radiusM, seed)
+  ];
+  assert.ok(Math.abs(samples[0] - samples[1]) < 0.02,
+    'a two-metre step across an ore-cell boundary must not create a visible discontinuity');
+  assert.equal(samples[0], samples[2], 'the same seed and XYZ point must reproduce the same ore body');
+
+  const changedSeed = mineralDepositStrength([boundaryM - 1, 7_500, -3_200], radiusM, seed + 1);
+  assert.notEqual(samples[0], changedSeed,
+    'changing the body seed must independently relocate or reshape local ore lenses');
+});
+
 test('XYZ mineralization alters the surrounding rock volume, not only composition', () => {
   const patch = createSolidVolumePatch({
     profile: { ...earth, seed: 81273 },

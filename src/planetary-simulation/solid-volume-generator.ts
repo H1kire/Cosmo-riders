@@ -123,23 +123,60 @@ export function mineralDepositStrength(
   const cell = positionM.map(value => Math.floor(value / depositScaleM)) as [number, number, number];
   const local = positionM.map((value, axis) => value / depositScaleM - cell[axis]) as [number, number, number];
   const cellSeed = seed ^ 0x4f1bbcdc;
-  const lensChance = hash3(cell[0], cell[1], cell[2], cellSeed);
-  // Each occupied cell contains a finite, seeded ellipsoidal ore lens.
-  // Its long axis rotates per cell, while the shorter axes keep the body
-  // spatially bounded and give it a realistic lens-like cross-section.
-  const lensAngle = hash3(cell[0] + 19, cell[1] - 7, cell[2] + 31,
-    seed ^ 0x2c1b3c6d) * Math.PI;
-  const dx = local[0] - 0.5;
-  const dy = local[1] - 0.5;
-  const dz = local[2] - 0.5;
-  const major = dx * Math.cos(lensAngle) + dz * Math.sin(lensAngle);
-  const minor = -dx * Math.sin(lensAngle) + dz * Math.cos(lensAngle);
-  const lensDistance = Math.sqrt(
-    (major / 0.46) ** 2 + (dy / 0.22) ** 2 + (minor / 0.16) ** 2
-  );
-  const deposit = lensChance > 0.76
-    ? 1 - smoothstep(0.72, 1.28, lensDistance)
-    : 0;
+  let strongestLens = 0;
+
+  // Evaluate the 3x3x3 neighbourhood so an ore body can cross voxel-cell
+  // boundaries without being clipped into isolated, axis-aligned pockets.
+  // Every candidate is generated from its integer cell and body seed, so its
+  // centre, orientation and dimensions remain fixed across camera patches.
+  for (let cellZ = -1; cellZ <= 1; cellZ++) {
+    for (let cellY = -1; cellY <= 1; cellY++) {
+      for (let cellX = -1; cellX <= 1; cellX++) {
+        const cx = cell[0] + cellX;
+        const cy = cell[1] + cellY;
+        const cz = cell[2] + cellZ;
+        const chance = hash3(cx, cy, cz, cellSeed);
+        if (chance <= 0.82) continue;
+
+        const center: [number, number, number] = [
+          cellX + 0.18 + hash3(cx + 11, cy - 5, cz + 23, seed ^ 0x13579bdf) * 0.64,
+          cellY + 0.18 + hash3(cx - 7, cy + 19, cz + 3, seed ^ 0x2468ace1) * 0.64,
+          cellZ + 0.18 + hash3(cx + 29, cy + 13, cz - 17, seed ^ 0x10293847) * 0.64
+        ];
+        const dx = local[0] - center[0];
+        const dy = local[1] - center[1];
+        const dz = local[2] - center[2];
+        const angleX = hash3(cx + 3, cy + 7, cz + 13, seed ^ 0x2c1b3c6d) * Math.PI;
+        const angleY = hash3(cx - 17, cy + 5, cz + 31, seed ^ 0x6d2b79f5) * Math.PI;
+        const angleZ = hash3(cx + 23, cy - 11, cz + 2, seed ^ 0x51f15e) * Math.PI;
+        const cosX = Math.cos(angleX), sinX = Math.sin(angleX);
+        const cosY = Math.cos(angleY), sinY = Math.sin(angleY);
+        const cosZ = Math.cos(angleZ), sinZ = Math.sin(angleZ);
+
+        // Rotate the sample into the lens frame (Z -> Y -> X).
+        const rotatedX = dx * cosZ - dy * sinZ;
+        const rotatedY = dx * sinZ + dy * cosZ;
+        const rotatedZ = dz;
+        const tiltedX = rotatedX * cosY + rotatedZ * sinY;
+        const tiltedY = rotatedY;
+        const tiltedZ = -rotatedX * sinY + rotatedZ * cosY;
+        const localX = tiltedX;
+        const localY = tiltedY * cosX - tiltedZ * sinX;
+        const localZ = tiltedY * sinX + tiltedZ * cosX;
+
+        const majorRadius = 0.24 + hash3(cx + 41, cy - 3, cz + 9, seed ^ 0x7f4a7c15) * 0.38;
+        const middleRadius = 0.13 + hash3(cx - 13, cy + 37, cz - 1, seed ^ 0x5bd1e995) * 0.25;
+        const minorRadius = 0.18 + hash3(cx + 5, cy + 17, cz - 29, seed ^ 0x3c6ef372) * 0.32;
+        const distance = Math.sqrt(
+          (localX / majorRadius) ** 2 +
+          (localY / middleRadius) ** 2 +
+          (localZ / minorRadius) ** 2
+        );
+        strongestLens = Math.max(strongestLens, 1 - smoothstep(0.78, 1.24, distance));
+      }
+    }
+  }
+  const deposit = strongestLens;
   return clamp(Math.max(veinStrength * 0.72, deposit));
 }
 

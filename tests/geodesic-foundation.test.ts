@@ -685,7 +685,7 @@ test('WebGPU geodesic tiles smoothly reveal height displacement and mapped norma
  assert.ok(renderer.includes('readonly morph?: number'));
  assert.ok(renderer.includes('(heightM * u.params.z + geologicalReliefM + geologicalOreReliefM) * u.params.w'));
  assert.ok(renderer.includes('geologicalOreReliefM'), 'XYZ mineral outcrops must use the same body-wide displacement morph as height and relief');
- assert.ok(renderer.includes('0.72 * clamp(u.params.w, 0.0, 1.0)'));
+ assert.ok(renderer.includes('0.28 * clamp(u.params.w, 0.0, 1.0)'), 'mapped normals must add fine detail without overriding displaced XYZ geometry');
  // Every tile on a body must share one displacement clock: asynchronous mesh uploads
  // must not start neighbouring patches at different relief-morph phases.
  assert.ok(system.includes('bodyMorphStartedAt = new Map<string, number>()'));

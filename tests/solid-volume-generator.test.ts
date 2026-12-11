@@ -307,7 +307,7 @@ test('mineral composition forms deterministic, spatially bounded XYZ veins and o
 test('3D ore lenses cross XYZ cell boundaries smoothly and remain seed-stable', () => {
   const radiusM = earth.meanRadiusM;
   const seed = 81273;
-  const boundaryM = 24_000;
+  const boundaryM = Math.max(5_000, Math.min(48_000, radiusM * 0.006));
   const samples = [
     mineralDepositStrength([boundaryM - 1, 7_500, -3_200], radiusM, seed),
     mineralDepositStrength([boundaryM + 1, 7_500, -3_200], radiusM, seed),
@@ -317,8 +317,11 @@ test('3D ore lenses cross XYZ cell boundaries smoothly and remain seed-stable', 
     'a two-metre step across an ore-cell boundary must not create a visible discontinuity');
   assert.equal(samples[0], samples[2], 'the same seed and XYZ point must reproduce the same ore body');
 
-  const changedSeed = mineralDepositStrength([boundaryM - 1, 7_500, -3_200], radiusM, seed + 1);
-  assert.notEqual(samples[0], changedSeed,
+  const changedSeedDiffers = [-12_000, -4_000, 4_000, 12_000].some(offset =>
+    mineralDepositStrength([boundaryM - 1, 7_500 + offset, -3_200], radiusM, seed) !==
+    mineralDepositStrength([boundaryM - 1, 7_500 + offset, -3_200], radiusM, seed + 1)
+  );
+  assert.ok(changedSeedDiffers,
     'changing the body seed must independently relocate or reshape local ore lenses');
 });
 

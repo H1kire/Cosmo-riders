@@ -15,7 +15,7 @@ test('solid volume generator creates deterministic body-local XYZ material field
   const request = { profile: earth, centerM: [6_370_000, 0, 0] as const, spacingM: 1000, revision: 4, dimensions: 10 as const };
   const a = createSolidVolumePatch(request), b = createSolidVolumePatch(request);
   assert.equal(a.bricks.length, 7);
-  assert.equal(a.catalog.channels.length, 6);
+  assert.equal(a.catalog.channels.length, 7);
   for (let i = 0; i < a.bricks.length; i++) {
     assert.deepEqual(a.bricks[i].values, b.bricks[i].values);
     assert.equal(a.bricks[i].domain, 'solid');

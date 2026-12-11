@@ -154,7 +154,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 4, resource: this.pages.roughnessView },
       { binding: 5, resource: this.pages.materialView },
       { binding: 6, resource: this.sampler },
-      ...[7, 8, 9, 10, 11, 12].map(binding => ({ binding, resource: this.emptySolidView }))
+      ...[7, 8, 9, 10, 11, 12, 13].map(binding => ({ binding, resource: this.emptySolidView }))
     ] });
     this.meshes.set(meshKey, {
       positions: make(mesh.directions, USAGE.VERTEX),

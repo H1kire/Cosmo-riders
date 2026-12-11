@@ -24,6 +24,7 @@ test('geodesic renderer creates indexed GPU buffers and submits page-backed draw
   assert.equal(entries.find(entry => entry.binding === 0)?.visibility, 3, 'uniform is used by vertex and fragment stages');
   assert.equal(entries.find(entry => entry.binding === 3)?.visibility, 1, 'height texture is vertex-only');
   assert.equal(entries.find(entry => entry.binding === 12)?.visibility, 1, 'geological relief is vertex-only');
+  assert.equal(entries.find(entry => entry.binding === 13)?.visibility, 2, 'pressure texture is fragment-only');
   assert.equal(entries.find(entry => entry.binding === 13)?.visibility, 2, 'pressure is fragment-only');
   for (const binding of [7, 8, 9, 10, 11]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 3, `solid volume binding ${binding} is available to vertex and fragment stages`);
   for (const binding of [1, 2, 4, 5, 6]) assert.equal(entries.find(entry => entry.binding === binding)?.visibility, 2, `binding ${binding} is fragment-only`);

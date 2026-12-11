@@ -329,7 +329,7 @@ test('solid XYZ volume channels are bound as eight 3D textures and sampled insid
   assert.ok(source.includes('{ binding: 13, visibility: 2, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('{ binding: 14, visibility: 3, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('{ binding: 12, visibility: 1, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
-  assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM + geologicalOreReliefM'));
+  assert.ok(source.includes('let radialOffsetM = (heightM * u.params.z + geologicalReliefM + geologicalOreReliefM) * u.params.w'));
   assert.ok(source.includes('textureLoad(solidMineralizationTex, vec3<i32>(p0.x, p0.y, p0.z), 0).r'));
   assert.ok(source.includes('let surfaceOreConcentration = mix(mineralZ0, mineralZ1, blend.z)'));
   assert.ok(source.includes('let oreOutcrop = smoothstep(0.28, 0.78, surfaceOreConcentration)'));

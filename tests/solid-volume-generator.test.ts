@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSolidVolumePatch, createSolidVolumePatchAnchor } from '../src/planetary-simulation/solid-volume-generator.ts';
+import { createSolidVolumePatch, createSolidVolumePatchAnchor, mineralDepositStrength } from '../src/planetary-simulation/solid-volume-generator.ts';
 import type { SurfaceProfile } from '../src/rendering/geodesic/surface-profile-types.ts';
 
 const earth: SurfaceProfile = {

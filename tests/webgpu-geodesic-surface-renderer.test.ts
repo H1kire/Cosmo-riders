@@ -88,7 +88,7 @@ test('geodesic WGSL bilinearly samples continuous page coordinates for height di
   assert.ok(source.includes('let local = input.direction * radiusRatio;'));
   assert.ok(source.includes('cross(dpdx(input.worldPosition), dpdy(input.worldPosition))'));
   assert.ok(source.includes('let geometricNormal = select(-candidateNormal, candidateNormal, dot(candidateNormal, radialNormal) >= 0.0);'));
-  assert.ok(source.includes('0.72 * clamp(u.params.w, 0.0, 1.0)'));
+  assert.ok(source.includes('0.28 * clamp(u.params.w, 0.0, 1.0)'), 'mapped normals must add fine detail without overriding displaced XYZ geometry');
   assert.ok(source.includes('out.uv = (pageCoord + vec2<f32>(0.5)) / pageSize;'));
   assert.ok(!source.includes('floor(input.uv * max(resolution - 1.0'));
 });
@@ -336,7 +336,7 @@ test('solid XYZ volume channels are bound as eight 3D textures and sampled insid
   assert.ok(source.includes('geologicalOreReliefM = oreOutcrop * physicalOutcropScaleM * patchEdgeFade'));
   assert.ok(source.includes('let radialOffsetM = (heightM * u.params.z + geologicalReliefM + geologicalOreReliefM) * u.params.w;'), 'height, XYZ relief and ore outcrops must share the body-wide morph to avoid asynchronous tile cracks');
   assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));
-  assert.ok(source.includes('coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0)'));
+  assert.ok(source.includes('coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 0.5)'), 'half-voxel sampling must cover the shallow crust instead of skipping directly into deep material');
   assert.ok(source.includes('volumeTemperature *= inverseSampleCount'));
   assert.ok(source.includes('volumeDensity *= inverseSampleCount'));
   assert.ok(source.includes('volumeMask = clamp(sampleCount / 4.0, 0.0, 1.0)'));

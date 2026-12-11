@@ -292,7 +292,7 @@ test('geodesic WGSL compilation failures include shader line and column', async 
 });
 
 
-test('solid XYZ volume channels are bound as seven 3D textures and sampled inside physical brick bounds', async () => {
+test('solid XYZ volume channels are bound as eight 3D textures and sampled inside physical brick bounds', async () => {
   const { readFile } = await import('node:fs/promises');
   const [source, system] = await Promise.all([
     readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8'),
@@ -318,11 +318,16 @@ test('solid XYZ volume channels are bound as seven 3D textures and sampled insid
   assert.ok(source.includes('geologicalReliefM *= patchEdgeFade'));
   assert.ok(source.includes('@group(0) @binding(12) var solidReliefTex: texture_3d<f32>;'));
   assert.ok(source.includes('@group(0) @binding(13) var solidPressureTex: texture_3d<f32>;'));
+  assert.ok(source.includes('@group(0) @binding(14) var solidMineralizationTex: texture_3d<f32>;'));
+  assert.ok(source.includes('let sampleMineralization = textureLoad(solidMineralizationTex, samplePoint, 0).r;'));
+  assert.ok(source.includes('volumeMineralization *= inverseSampleCount'));
+  assert.ok(source.includes('let oreExposure = smoothstep(0.12, 0.62, volumeMineralization) * 0.82'));
   assert.ok(source.includes('let samplePressure = textureLoad(solidPressureTex, samplePoint, 0).r;'));
   assert.ok(source.includes('volumePressure *= inverseSampleCount'));
   assert.ok(source.includes('let pressureContent = clamp(log2(max(volumePressure, 1.0)) / 48.0, 0.0, 1.0)'));
   assert.ok(source.includes('pressureTint * poreShade'));
   assert.ok(source.includes('{ binding: 13, visibility: 2, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
+  assert.ok(source.includes('{ binding: 14, visibility: 2, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('{ binding: 12, visibility: 1, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM'));
   assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));

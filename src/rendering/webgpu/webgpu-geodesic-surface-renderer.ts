@@ -80,7 +80,8 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 6, visibility: 2, sampler: { type: 'filtering' } },
       ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 3, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } })),
       { binding: 12, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
-      { binding: 13, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
+      { binding: 13, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
+      { binding: 14, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
     ] });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     const vertex = { module: shader, entryPoint: 'vs', buffers: [
@@ -154,7 +155,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       { binding: 4, resource: this.pages.roughnessView },
       { binding: 5, resource: this.pages.materialView },
       { binding: 6, resource: this.sampler },
-      ...[7, 8, 9, 10, 11, 12, 13].map(binding => ({ binding, resource: this.emptySolidView }))
+      ...[7, 8, 9, 10, 11, 12, 13, 14].map(binding => ({ binding, resource: this.emptySolidView }))
     ] });
     this.meshes.set(meshKey, {
       positions: make(mesh.directions, USAGE.VERTEX),
@@ -205,7 +206,7 @@ export class WebGPUGeodesicSurfaceRenderer {
     if (!mesh || !this.pages.ready || !Number.isInteger(draw.pageLayer) || draw.pageLayer < 0) return false;
     this.uniformFor(mesh, draw);
     const solidViews = draw.solidVolume?.views ?? [];
-    const solidEntries = [7, 8, 9, 10, 11, 12, 13].map((binding, index) => ({ binding, resource: solidViews[index]?.view ?? this.emptySolidView }));
+    const solidEntries = [7, 8, 9, 10, 11, 12, 13, 14].map((binding, index) => ({ binding, resource: solidViews[index]?.view ?? this.emptySolidView }));
     const bindGroup = draw.solidVolume ? this.device.createBindGroup({ layout: this.layout, entries: [
       { binding: 0, resource: { buffer: mesh.uniform } },
       { binding: 1, resource: this.pages.albedoView }, { binding: 2, resource: this.pages.normalView },
@@ -287,6 +288,7 @@ struct U { model: mat4x4<f32>, vp: mat4x4<f32>, params: vec4<f32>, lightDirectio
 @group(0) @binding(11) var solidFractionTex: texture_3d<f32>;
 @group(0) @binding(12) var solidReliefTex: texture_3d<f32>;
 @group(0) @binding(13) var solidPressureTex: texture_3d<f32>;
+@group(0) @binding(14) var solidMineralizationTex: texture_3d<f32>;
 
 const PI: f32 = 3.141592653589793;
 struct VIn { @location(0) direction: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, };
@@ -419,6 +421,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   var volumePorosity = 0.0;
   var volumeComposition = 0.0;
   var volumeSolidFraction = 0.0;
+  var volumeMineralization = 0.0;
   var peakMeltContent = 0.0;
   var peakTemperatureK = 0.0;
   var volumeFissure = 0.0;
@@ -439,12 +442,14 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
         let samplePorosity = textureLoad(solidPorosityTex, samplePoint, 0).r;
         let sampleComposition = textureLoad(solidCompositionTex, samplePoint, 0).r;
         let sampleSolidFraction = textureLoad(solidFractionTex, samplePoint, 0).r;
+        let sampleMineralization = textureLoad(solidMineralizationTex, samplePoint, 0).r;
         volumeDensity += sampleDensity;
         volumePressure += samplePressure;
         volumeTemperature += sampleTemperature;
         volumePorosity += samplePorosity;
         volumeComposition += sampleComposition;
         volumeSolidFraction += sampleSolidFraction;
+        volumeMineralization += sampleMineralization;
         peakTemperatureK = max(peakTemperatureK, sampleTemperature);
         peakMeltContent = max(peakMeltContent, clamp(1.0 - sampleSolidFraction, 0.0, 1.0));
         sampleCount += 1.0;
@@ -458,6 +463,7 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       volumePorosity *= inverseSampleCount;
       volumeComposition *= inverseSampleCount;
       volumeSolidFraction *= inverseSampleCount;
+       volumeMineralization *= inverseSampleCount;
       volumeMask = clamp(sampleCount / 4.0, 0.0, 1.0);
       let ironContent = clamp(volumeComposition, 0.0, 1.0);
       let poreContent = clamp(volumePorosity, 0.0, 1.0);
@@ -472,7 +478,10 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
       let crustMaterialColor = baseColor * matrixTint * compactionTint * pressureTint * poreShade + thermalTint;
       let meltContent = max(clamp(1.0 - volumeSolidFraction, 0.0, 1.0), peakMeltContent);
       let magmaTint = smoothstep(0.035, 0.34, meltContent) * 0.96;
-      let volumeMaterialColor = mix(crustMaterialColor, vec3<f32>(1.48, 0.19, 0.018), magmaTint);
+      let oreExposure = smoothstep(0.12, 0.62, volumeMineralization) * 0.82;
+       let oreTint = mix(vec3<f32>(0.24, 0.16, 0.075), vec3<f32>(0.92, 0.62, 0.24), smoothstep(0.35, 0.82, volumeComposition));
+       let mineralizedRock = mix(crustMaterialColor, oreTint, oreExposure);
+       let volumeMaterialColor = mix(mineralizedRock, vec3<f32>(1.48, 0.19, 0.018), magmaTint);
       baseColor = mix(baseColor, volumeMaterialColor, 0.72 * volumeMask);
       // A body-local fissure pattern reveals only the regions backed by sampled molten XYZ material.
       let fissureA = abs(sin(dot(normalize(input.bodyLocalNormal), vec3<f32>(19.0, 7.0, 31.0)) * 118.0));

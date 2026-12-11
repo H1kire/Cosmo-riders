@@ -6,7 +6,7 @@ export const MAX_VOLUME_MATERIAL_CHANNELS = 16;
 export type VolumeMaterialRole =
   | 'density' | 'temperature' | 'pressure' | 'porosity' | 'permeability'
   | 'thermal-conductivity' | 'emissivity' | 'solid-fraction' | 'liquid-fraction'
-  | 'gas-fraction' | 'composition' | 'relief';
+  | 'gas-fraction' | 'composition' | 'relief' | 'mineralization';
 
 export interface VolumeMaterialChannel {
   readonly id: string;
@@ -59,7 +59,7 @@ export function sampleVolumeMaterialChannel(
   positionM: VolumeFieldVec3
 ): number | null {
   const channel = catalog.channels.find(item => item.id === channelId);
-  if (!channel || brick.bodyId !== catalog.bodyId || brick.bodyId !== catalog.bodyId ||
+  if (!channel || brick.bodyId !== catalog.bodyId ||
       brick.fieldId !== channel.fieldId || brick.domain !== channel.domain ||
       brick.quantity !== channel.quantity || brick.unit !== channel.unit) return null;
   const value = sampleVolumeFieldTrilinear(brick, positionM);

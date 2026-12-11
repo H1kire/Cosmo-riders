@@ -14,8 +14,8 @@ const earth: SurfaceProfile = {
 test('solid volume generator creates deterministic body-local XYZ material fields', () => {
   const request = { profile: earth, centerM: [6_370_000, 0, 0] as const, spacingM: 1000, revision: 4, dimensions: 10 as const };
   const a = createSolidVolumePatch(request), b = createSolidVolumePatch(request);
-  assert.equal(a.bricks.length, 7);
-  assert.equal(a.catalog.channels.length, 7);
+  assert.equal(a.bricks.length, 8);
+  assert.equal(a.catalog.channels.length, 8);
   for (let i = 0; i < a.bricks.length; i++) {
     assert.deepEqual(a.bricks[i].values, b.bricks[i].values);
     assert.equal(a.bricks[i].domain, 'solid');
@@ -35,6 +35,9 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
   assert.ok(temperature.values.some(value => value >= earth.temperatureK));
   assert.ok(porosity.values.some(value => value > 0 && value < .5));
   assert.ok(composition.values.every(value => value >= 0 && value <= 1));
+  const mineralization = byRole.get('mineralization')!;
+  assert.ok(mineralization.values.every(value => value >= 0 && value <= 1));
+  assert.ok(mineralization.values.some(value => value > 0.5));
   assert.ok(new Set(temperature.values).size > 1);
   assert.ok(new Set(density.values).size > 1);
   const solidFraction = byRole.get('solid-fraction')!;
@@ -110,7 +113,7 @@ test('solid volume generator supports a centred whole-body XYZ grid for spherica
     profile: earth, centerM: [0, 0, 0], spacingM: 2 * earth.meanRadiusM / 9,
     revision: 2, dimensions: 10
   });
-  assert.equal(patch.bricks.length, 7);
+  assert.equal(patch.bricks.length, 8);
   for (const brick of patch.bricks) {
     assert.deepEqual(brick.originM, [-earth.meanRadiusM, -earth.meanRadiusM, -earth.meanRadiusM]);
     assert.deepEqual(brick.dimensions, [10, 10, 10]);

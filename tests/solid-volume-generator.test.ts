@@ -37,7 +37,30 @@ test('solid volume fields vary through XYZ and depth with physically typed chann
   assert.ok(composition.values.every(value => value >= 0 && value <= 1));
   const mineralization = byRole.get('mineralization')!;
   assert.ok(mineralization.values.every(value => value >= 0 && value <= 1));
-  assert.ok(mineralization.values.some(value => value > 0.5));
+  // Validate the dedicated GPU channel against the canonical XYZ deposit field.
+  // A fixed >0.5 threshold is brittle for this small patch: deterministic ore
+  // lenses may cross it elsewhere in the body while this local sample still
+  // correctly contains weaker vein halos.
+  const halfSpanM = (10 - 1) * 1000 * 0.5;
+  let nonZeroMineralSamples = 0;
+  for (let z = 0; z < 10; z++) {
+    for (let y = 0; y < 10; y++) {
+      for (let x = 0; x < 10; x++) {
+        const index = (z * 10 + y) * 10 + x;
+        if (density.values[index] <= 0) continue;
+        const position: [number, number, number] = [
+          6_370_000 - halfSpanM + x * 1000,
+          -halfSpanM + y * 1000,
+          -halfSpanM + z * 1000
+        ];
+        const expected = Math.fround(mineralDepositStrength(position, earth.meanRadiusM, earth.seed));
+        assert.equal(mineralization.values[index], expected,
+          'GPU mineralization must preserve the canonical seeded XYZ deposit value');
+        if (expected > 0) nonZeroMineralSamples++;
+      }
+    }
+  }
+  assert.ok(nonZeroMineralSamples > 0, 'the sampled solid volume must contain mineralized vein or halo voxels');
   assert.ok(new Set(temperature.values).size > 1);
   assert.ok(new Set(density.values).size > 1);
   const solidFraction = byRole.get('solid-fraction')!;

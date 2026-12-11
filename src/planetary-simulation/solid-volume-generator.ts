@@ -51,8 +51,10 @@ export function createSolidVolumePatchAnchor(
   ) as [number, number, number];
   const quantizedLength = Math.hypot(...quantized);
   const snappedDirection = quantized.map(value => value / quantizedLength) as [number, number, number];
-  const spacingM = Math.max(250, meanRadiusM * 0.0015);
-  const centerRadiusM = Math.max(0, meanRadiusM - spacingM * 8.5);
+  const spacingM = Math.max(250, meanRadiusM * 0.00105);
+  // A 24³ brick spans 23 intervals; half of that extent keeps its outer
+  // radial face aligned with the planetary surface.
+  const centerRadiusM = Math.max(0, meanRadiusM - spacingM * 11.5);
 
   return {
     key: bodyId + ':' + quantized.join(','),
@@ -271,7 +273,7 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
   const centerM = [...request.centerM] as [number, number, number];
   const radiusM = profile.meanRadiusM;
   const centerRadiusM = Math.hypot(...centerM);
-  const dimensions = request.dimensions ?? 18;
+  const dimensions = request.dimensions ?? 24;
 
   if (!profile.bodyId.trim() || !Number.isFinite(radiusM) || radiusM <= 0 ||
       !Number.isFinite(profile.gravityMS2) || profile.gravityMS2 <= 0 ||
@@ -287,8 +289,8 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
   if (!Number.isInteger(request.revision) || request.revision < 0) {
     throw new RangeError('Solid volume patch revision must be a non-negative integer.');
   }
-  if (!Number.isInteger(dimensions) || dimensions < 4 || dimensions > 18) {
-    throw new RangeError('Solid volume patch dimensions must be an integer in [4, 18].');
+  if (!Number.isInteger(dimensions) || dimensions < 4 || dimensions > 24) {
+    throw new RangeError('Solid volume patch dimensions must be an integer in [4, 24].');
   }
   if (profile.kind === 'gas-giant' || profile.kind === 'ice-giant') {
     throw new TypeError('Gas and ice giants do not receive a solid geological volume patch.');

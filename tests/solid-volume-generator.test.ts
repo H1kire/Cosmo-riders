@@ -166,6 +166,17 @@ test('solid volume generator forms localized XYZ magma intrusion corridors', () 
 
 
 
+test('default camera-facing solid XYZ patches use a denser 24-cubed voxel grid', () => {
+  const anchor = createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [1, 0, 0]);
+  const patch = createSolidVolumePatch({
+    profile: earth, centerM: anchor.centerM, spacingM: anchor.spacingM, revision: 13
+  });
+  assert.equal(anchor.spacingM, earth.meanRadiusM * 0.00105);
+  assert.deepEqual(patch.bricks[0].dimensions, [24, 24, 24]);
+  assert.equal(patch.bricks[0].values.length, 24 ** 3);
+  assert.ok(patch.bricks.every(brick => brick.dimensions.every(value => value === 24)));
+});
+
 test('solid geological relief contains coherent multi-scale XYZ terrain, not only voxel noise', () => {
   const patch = createSolidVolumePatch({
     profile: { ...earth, volcanicActivity: 0, tectonicActivity: 0 },
@@ -264,7 +275,7 @@ test('camera-facing solid XYZ patch anchors remain stable and overlap during sma
     adjacentCell.centerM[1] - earthAnchor.centerM[1],
     adjacentCell.centerM[2] - earthAnchor.centerM[2]
   );
-  assert.ok(centreDistance < earthAnchor.spacingM * 8.5,
+  assert.ok(centreDistance < earthAnchor.spacingM * 11.5,
     'adjacent Earth patches must overlap around the surface sample instead of leaving a volume gap');
 
   const smallBodyAnchor = createSolidVolumePatchAnchor('small-moon', 500_000, [1, 0, 0]);
@@ -274,7 +285,7 @@ test('camera-facing solid XYZ patch anchors remain stable and overlap during sma
     smallBodyAdjacent.centerM[1] - smallBodyAnchor.centerM[1],
     smallBodyAdjacent.centerM[2] - smallBodyAnchor.centerM[2]
   );
-  assert.ok(smallBodyDistance < smallBodyAnchor.spacingM * 8.5,
+  assert.ok(smallBodyDistance < smallBodyAnchor.spacingM * 11.5,
     'the minimum voxel spacing must preserve overlap on small moons too');
   assert.equal(smallBodyAnchor.spacingM, 750,
     '500 km bodies use the radius-scaled 0.15% voxel spacing');

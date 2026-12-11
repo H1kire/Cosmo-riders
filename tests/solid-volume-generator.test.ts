@@ -250,3 +250,30 @@ test('camera-facing solid XYZ patch anchors remain stable and overlap during sma
   assert.throws(() => createSolidVolumePatchAnchor('', earth.meanRadiusM, [1, 0, 0]), /body ID/);
   assert.throws(() => createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [0, 0, 0]), /direction/);
 });
+
+test('mineral composition forms deterministic, spatially bounded XYZ veins and ore pockets', () => {
+  const request = {
+    profile: { ...earth, seed: 81273 },
+    centerM: [6_360_000, 0, 0] as const,
+    spacingM: 1800, revision: 14, dimensions: 18 as const
+  };
+  const first = createSolidVolumePatch(request);
+  const repeat = createSolidVolumePatch(request);
+  const changedSeed = createSolidVolumePatch({
+    ...request, profile: { ...request.profile, seed: request.profile.seed + 1 }
+  });
+  const composition = first.bricks.find(brick =>
+    first.catalog.channels.find(channel => channel.fieldId === brick.fieldId)?.role === 'composition')!;
+  const repeated = repeat.bricks.find(brick => brick.fieldId === composition.fieldId)!;
+  const alternate = changedSeed.bricks.find(brick =>
+    changedSeed.catalog.channels.find(channel => channel.fieldId === brick.fieldId)?.role === 'composition')!;
+  const density = first.bricks.find(brick => brick.quantity === 'density')!;
+  const valid = composition.values.filter((value, index) => density.values[index] > 0);
+  assert.ok(valid.length > 100);
+  assert.ok(valid.every(value => value >= 0 && value <= 1));
+  assert.deepEqual(composition.values, repeated.values, 'same seed and XYZ coordinates must reproduce identical mineral deposits');
+  assert.notDeepEqual(composition.values, alternate.values, 'changing the body seed must relocate ore veins and pockets');
+  assert.ok(new Set(valid).size > 8, 'mineral composition must vary across the 3D crust');
+  assert.ok(Math.max(...valid) - Math.min(...valid) > 0.08,
+    'ore-rich regions must remain distinguishable from the background rock matrix');
+});

@@ -92,6 +92,35 @@ function valueNoise3(position: readonly [number, number, number], seed: number):
   return lerp(z0Low, z0High, tz);
 }
 
+/**
+ * Seeded ore bodies and fracture-hosted mineral veins in body-local XYZ.
+ * The field is intentionally bounded: background rock retains its base
+ * composition while discrete deposits enrich only connected local regions.
+ */
+function mineralDepositStrength(
+  positionM: readonly [number, number, number],
+  radiusM: number,
+  seed: number
+): number {
+  const veinScaleM = Math.max(900, Math.min(12_000, radiusM * 0.0018));
+  const p: [number, number, number] = [
+    positionM[0] / veinScaleM, positionM[1] / veinScaleM, positionM[2] / veinScaleM
+  ];
+  const plane = Math.min(
+    Math.abs(Math.sin(p[0] * 0.71 + p[1] * 0.29 + p[2] * 0.17)),
+    Math.abs(Math.sin(p[0] * -0.23 + p[1] * 0.63 + p[2] * 0.41 + 1.3)),
+    Math.abs(Math.sin(p[0] * 0.37 + p[1] * -0.19 + p[2] * 0.59 + 2.1))
+  );
+  const vein = 1 - smoothstep(0.035, 0.16, plane);
+  const depositScaleM = Math.max(5_000, Math.min(48_000, radiusM * 0.006));
+  const cell = positionM.map(value => Math.floor(value / depositScaleM)) as [number, number, number];
+  const local = positionM.map((value, axis) => value / depositScaleM - cell[axis]) as [number, number, number];
+  const deposit = hash3(cell[0], cell[1], cell[2], seed ^ 0x4f1bbcdc) > 0.76
+    ? 1 - smoothstep(0.18, 0.72, Math.hypot(local[0] - 0.5, local[1] - 0.5, local[2] - 0.5))
+    : 0;
+  return clamp(Math.max(vein * 0.72, deposit));
+}
+
 function magmaIntrusionStrength(
   positionM: readonly [number, number, number],
   depthM: number,
@@ -296,7 +325,11 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
         buffers[0][index] = densityKgM3;
         buffers[1][index] = temperatureK;
         buffers[2][index] = porosity;
-        buffers[3][index] = clamp(ironShare + (macroNoise - 0.5) * 0.08);
+        const mineralDeposit = mineralDepositStrength(position, radiusM, profile.seed);
+        // The composition channel is the existing GPU-visible mineral fraction:
+        // veins and ore pockets enrich it without changing the body's bulk recipe.
+        buffers[3][index] = clamp(ironShare + (macroNoise - 0.5) * 0.035 +
+          mineralDeposit * (0.16 + sulfurShare * 0.22));
         buffers[4][index] = solidFraction;
         // Precompute one physical displacement channel so the vertex shader
         // needs only a single trilinear 3D lookup, not four material lookups.

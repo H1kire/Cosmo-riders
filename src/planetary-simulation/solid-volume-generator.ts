@@ -97,7 +97,7 @@ function valueNoise3(position: readonly [number, number, number], seed: number):
  * The field is intentionally bounded: background rock retains its base
  * composition while discrete deposits enrich only connected local regions.
  */
-function mineralDepositStrength(
+export function mineralDepositStrength(
   positionM: readonly [number, number, number],
   radiusM: number,
   seed: number

@@ -215,3 +215,24 @@ test('atmospheric gas catalog distinguishes chemical constituents from surface p
  assert.ok(SURFACE_MATERIALS.some(material=>material.id==='liquid-hydrogen'&&material.requiresExtremeConditions===true&&material.defaultEligible===false));
  assert.ok(SURFACE_MATERIALS.some(material=>material.id==='liquid-helium'&&material.requiresExtremeConditions===true&&material.defaultEligible===false));
 });
+
+test('surface mineral veins use the same seeded XYZ field as subsurface deposits', async () => {
+ const { createSurfaceProfile, sampleSurface } = await import('../src/rendering/procedural-surface/surface-generator.ts');
+ const { mineralDepositStrength } = await import('../src/planetary-simulation/solid-volume-generator.ts');
+ const profile = createSurfaceProfile({
+  id:'earth',massKg:5.972e24,meanRadiusM:6_371_000,surfaceSeed:81273
+ });
+ const direction:[number,number,number]=[0.31,0.82,-0.47];
+ const length=Math.hypot(...direction);
+ const normalized=direction.map(value=>value/length) as [number,number,number];
+ const expected=mineralDepositStrength(normalized.map(value=>value*profile.meanRadiusM!) as [number,number,number],profile.meanRadiusM!,profile.seed);
+ const sample=sampleSurface(direction,profile,false);
+ assert.ok(expected>=0&&expected<=1);
+ if(expected>.24){
+  assert.ok(['crystal','iron-oxide','metallic-crust','sulfur','fractured-crust'].includes(sample.material) ||
+   ['water','water-ice','volatile-ice','hydrocarbon','lava','magma'].includes(sample.material),
+   'a surface point intersecting a strong mineral vein should expose a mineral material unless a dominant fluid/volatile layer covers it');
+ }
+ const repeat=sampleSurface(direction,profile,false);
+ assert.deepEqual(sample,repeat,'surface mineral exposure must be deterministic');
+});

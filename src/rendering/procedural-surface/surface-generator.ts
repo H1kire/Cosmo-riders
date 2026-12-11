@@ -1,5 +1,6 @@
 import { stableSeed, fbm3, fbmPerlin3, ridged3, worley3, domainWarp3 } from './noise.ts';
 import { applySurfacePalette } from './surface-catalog.ts';
+import { mineralDepositStrength } from '../../planetary-simulation/solid-volume-generator.ts';
 
 export type { SurfaceClass, SurfaceMaterial, SurfaceMineralFlags, SurfaceGenerationProfile } from './surface-types.ts';
 import type { SurfaceClass, SurfaceMaterial, SurfaceGenerationProfile } from './surface-types.ts';
@@ -41,7 +42,7 @@ export function createSurfaceProfile(body:SurfaceBodyInput):SurfaceGenerationPro
  const inferred=pressureGuess(body,gravity);
  const base={...fallback,...inferred,...KNOWN[body.id.toLowerCase()],...body.surface};
  const fraction=(v:number,d:number)=>clamp(v??d);
- return {id:body.id,seed,class:base.class??'rocky',gravityMS2:gravity,temperatureK:base.temperatureK??260,pressurePa:base.pressurePa??0,
+ return {id:body.id,seed,meanRadiusM:body.meanRadiusM,class:base.class??'rocky',gravityMS2:gravity,temperatureK:base.temperatureK??260,pressurePa:base.pressurePa??0,
   waterFraction:fraction(base.waterFraction,.08),iceFraction:fraction(base.iceFraction,.08),ironFraction:fraction(base.ironFraction,.28),silicateFraction:fraction(base.silicateFraction,.58),
   metalFraction:fraction(base.metalFraction,.05),volatileFraction:fraction(base.volatileFraction,.04),hydrocarbonFraction:fraction(base.hydrocarbonFraction,0),sulfurFraction:fraction(base.sulfurFraction,.01),
   tectonicActivity:fraction(base.tectonicActivity,.25),volcanicActivity:fraction(base.volcanicActivity,.18),impactAge:fraction(base.impactAge,.48),erosion:fraction(base.erosion,.3),rotationFactor:fraction(base.rotationFactor,.5),
@@ -279,6 +280,10 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
  const mineralContrast=clamp(profile.mineralComposition.length/8,.15,1);
  albedo=albedo.map(v=>clamp(v*(.92+mineralContrast*.12))) as [number,number,number];
  const deposit=fbm3(x*21,y*21,z*21,seed+907,4);
+ // Sample the same seeded body-local XYZ deposit field used by the subsurface
+ // generator. This makes exposed veins line up with the mineralized crust.
+ const bodyRadiusM=profile.meanRadiusM??6_371_000;
+ const mineralVein=mineralDepositStrength([x*bodyRadiusM,y*bodyRadiusM,z*bodyRadiusM],bodyRadiusM,seed);
  const frostType=profile.temperatureK<65?'nitrogen-ice':profile.temperatureK<110?(profile.hydrocarbonFraction>.08?'methane-ice':'ammonia-ice'):'dry-ice';
  if(profile.sulfurFraction>.12&&deposit>.68&&material==='sulfur')material='sulfur-dioxide-frost';
  else if(profile.hydrocarbonFraction>.12&&methaneLiquid&&deposit>.58&&material==='water-ice')material='hydrocarbon';
@@ -288,11 +293,34 @@ export function sampleSurface(direction:[number,number,number],profile:SurfaceGe
  else if(profile.volcanicActivity>.72&&lava>.72)material='magma';
  else if(profile.volcanicActivity>.35&&lava>.58&&material==='lava')material='obsidian';
  else if(profile.tectonicActivity>.55&&cells>.78)material='fractured-crust';
+ // Mineralized XYZ veins break through only on compatible solid terrain;
+ // water, ice, liquid hydrocarbons and active lava keep their dominant material.
+ if(mineralVein>.24&&!['water','water-ice','volatile-ice','hydrocarbon','lava','magma','cloud'].includes(material)){
+  const veinStrength=clamp((mineralVein-.24)/.48);
+  const mineralName=profile.mineralComposition.join(' ').toLowerCase();
+  let veinMaterial:SurfaceMaterial='fractured-crust';
+  let veinColor:[number,number,number]=[.58,.55,.48];
+  if(/quartz|feldspar|silicate|plagioclase|pyroxene|olivine/.test(mineralName)){
+   veinMaterial='crystal';veinColor=[.72,.76,.78];
+  }
+  if(/hematite|magnetite|iron-oxide|iron/.test(mineralName)){
+   veinMaterial=profile.metalFraction>.12?'metallic-crust':'iron-oxide';
+   veinColor=profile.metalFraction>.12?[.48,.49,.47]:[.62,.27,.13];
+  }
+  if(/sulfur|sulfide|sulfate/.test(mineralName)){
+   veinMaterial='sulfur';veinColor=[.76,.59,.16];
+  }
+  const blend=clamp(veinStrength*.78,0,.68);
+  albedo=albedo.map((value,index)=>value*(1-blend)+veinColor[index]*blend) as [number,number,number];
+  roughness=clamp(roughness*(1-blend)+.34*blend,.12,.96);
+  height+=veinStrength*.0018;
+  material=veinMaterial;
+ }
  albedo=applySurfacePalette(albedo,profile,material);
  height=clamp(height,-.45,.45);
  return {height,albedo,roughness,material};
 }
-export const SURFACE_GENERATION_VERSION='4.2.1';
+export const SURFACE_GENERATION_VERSION='4.3.0';
 export function surfaceProfileKey(profile:SurfaceGenerationProfile):string{const {id: _bodyId,...generationProfile}=profile;const fingerprint=JSON.stringify(generationProfile);return SURFACE_GENERATION_VERSION+':'+stableSeed(fingerprint).toString(16)+':'+fingerprint;}
 export function surfaceResolutionForProjectedRadius(projectedRadius:number,surfaceClass:SurfaceClass='rocky'):number {
  if(!Number.isFinite(projectedRadius)||projectedRadius<0)throw new RangeError('Projected radius must be finite and non-negative.');

@@ -30,8 +30,8 @@ export interface SurfaceResidencySnapshot {
 /**
  * Tracks the physical range for geodesic surface detail and the longer-lived
  * CPU residency of each body's twenty canonical root pages. The renderer uses
- * SURFACE_RESIDENCY_RANGE_M as the hard detail cutoff; this manager supplies
- * warmup and exit-grace timing for page retention and GPU demotion.
+ * SURFACE_RESIDENCY_RANGE_M as a residency hint for root-page warmup and cache
+ * retention. It must not disable surface rendering: screen-space LOD owns visibility.
  */
 export class GeodesicSurfaceResidencyManager {
   private readonly bodies = new Map<string, BodyResidencyState>();

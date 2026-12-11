@@ -315,22 +315,11 @@ export class WebGPUGeodesicSurfaceSystem {
     const existingRuntime = this.runtimes.get(body.id);
     const thermalEmission = thermalEmissionForSurface(profile.temperatureK) ?? undefined;
 
-    // Beyond the Saturn–Titan apocentre range, render the lightweight native
-    // WebGPU body sphere only. Keep cached surface data during the 15 s grace
-    // period, then demote its GPU pages; never generate distant visible LOD.
-    if (!isSurfaceDetailInRange(cameraDistance)) {
-      this.frameBodiesOutOfRange++;
-      if (existingRuntime) {
-        existingRuntime.setVisibleTiles([]);
-        if (residency.shouldPrefetchRoots) existingRuntime.prefetchRootTiles(1);
-        if (residency.shouldDemoteGpuPages) {
-          existingRuntime.setRootCpuResidencyPinned(false);
-          existingRuntime.demoteGpuPages();
-        }
-      }
-      this.desiredMeshes.set(body.id, new Set());
-      return false;
-    }
+    // Surface visibility is governed by screen-space LOD, never by a fixed
+    // physical camera-distance cutoff. Distant bodies keep their canonical
+    // root-page material coverage; quadtree selection naturally reduces them
+    // to the twenty root faces when their projected size becomes small.
+    if (!isSurfaceDetailInRange(cameraDistance)) this.frameBodiesOutOfRange++;
 
     const runtime = existingRuntime ?? this.runtimeFor(body.id, profile);
     const bodyMorphStart = this.bodyMorphStartedAt.get(body.id) ?? clockNow();

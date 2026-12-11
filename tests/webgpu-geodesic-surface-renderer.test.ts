@@ -84,7 +84,7 @@ test('geodesic WGSL bilinearly samples continuous page coordinates for height di
   assert.ok(source.includes('let sampleCoord = clamp(pageCoord, vec2<f32>(0.0), vec2<f32>(pageSize - 1.0));'));
   assert.ok(source.includes('let h00 = textureLoad(heightTex, p0, layer, 0).r;'));
   assert.ok(source.includes('let heightM = mix(mix(h00, h10, blend.x), mix(h01, h11, blend.x), blend.y);'));
-  assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM + geologicalOreReliefM;'));
+  assert.ok(source.includes('let radialOffsetM = (heightM * u.params.z + geologicalReliefM + geologicalOreReliefM) * u.params.w;'));
   assert.ok(source.includes('let local = input.direction * radiusRatio;'));
   assert.ok(source.includes('cross(dpdx(input.worldPosition), dpdy(input.worldPosition))'));
   assert.ok(source.includes('let geometricNormal = select(-candidateNormal, candidateNormal, dot(candidateNormal, radialNormal) >= 0.0);'));
@@ -334,6 +334,7 @@ test('solid XYZ volume channels are bound as eight 3D textures and sampled insid
   assert.ok(source.includes('let surfaceOreConcentration = mix(mineralZ0, mineralZ1, blend.z)'));
   assert.ok(source.includes('let oreOutcrop = smoothstep(0.28, 0.78, surfaceOreConcentration)'));
   assert.ok(source.includes('geologicalOreReliefM = oreOutcrop * physicalOutcropScaleM * patchEdgeFade'));
+  assert.ok(source.includes('let radialOffsetM = (heightM * u.params.z + geologicalReliefM + geologicalOreReliefM) * u.params.w;'), 'height, XYZ relief and ore outcrops must share the body-wide morph to avoid asynchronous tile cracks');
   assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));
   assert.ok(source.includes('coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0)'));
   assert.ok(source.includes('volumeTemperature *= inverseSampleCount'));

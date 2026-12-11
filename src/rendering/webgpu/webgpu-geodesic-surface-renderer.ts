@@ -381,7 +381,7 @@ struct VOut {
     }
   }
   // The height channel and XYZ geology both displace the actual radial mesh.
-  let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM + geologicalOreReliefM;
+  let radialOffsetM = (heightM * u.params.z + geologicalReliefM + geologicalOreReliefM) * u.params.w;
   let radiusRatio = 1.0 + radialOffsetM / max(u.params.x, 1.0);
   let local = input.direction * radiusRatio;
   let world = u.model * vec4<f32>(local, 1.0);

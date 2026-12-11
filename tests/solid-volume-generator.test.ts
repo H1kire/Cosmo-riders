@@ -262,6 +262,33 @@ test('solid volume generator confines volcanic thermal anomalies to active fract
 });
 
 
+
+test('camera-facing XYZ anchors keep the inward surface sample inside the brick in every octant', () => {
+  const directions: readonly (readonly [number, number, number])[] = [
+    [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0],
+    [0, 0, 1], [0, 0, -1],
+    [1, 1, 1], [-1, 1, -1], [1, -1, -1], [-1, -1, 1],
+    [0.2, -0.9, 0.38], [-0.72, 0.31, 0.62]
+  ];
+  for (const direction of directions) {
+    const length = Math.hypot(...direction);
+    const unit = direction.map(value => value / length);
+    const anchor = createSolidVolumePatchAnchor('earth', earth.meanRadiusM, direction);
+    assert.ok(Math.abs(Math.hypot(...anchor.centerM) - earth.meanRadiusM) < 1e-6,
+      'the XYZ brick centre must sit on the snapped body surface');
+    const halfSpan = 11.5 * anchor.spacingM;
+    const origin = anchor.centerM.map(value => value - halfSpan);
+    // Match the vertex shader: surface XYZ minus origin, then two voxels inward.
+    const coordinate = unit.map((value, axis) =>
+      (value * earth.meanRadiusM - origin[axis]) / anchor.spacingM - value * 2
+    );
+    assert.ok(coordinate.every(value => value >= 0 && value <= 23),
+      'all XYZ axes must retain a valid two-voxel-inward surface sample');
+    assert.ok(Math.min(...coordinate, ...coordinate.map(value => 23 - value)) > 2,
+      'the surface sample must not trigger the sparse-brick edge fade');
+  }
+});
+
 test('camera-facing solid XYZ patch anchors remain stable and overlap during small camera rotations', () => {
   const earthAnchor = createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [1, 0, 0]);
   const sameCell = createSolidVolumePatchAnchor('earth', earth.meanRadiusM, [1, 0.0005, 0]);

@@ -52,13 +52,14 @@ export function createSolidVolumePatchAnchor(
   const quantizedLength = Math.hypot(...quantized);
   const snappedDirection = quantized.map(value => value / quantizedLength) as [number, number, number];
   const spacingM = Math.max(250, meanRadiusM * 0.00105);
-  // A 24³ brick spans 23 intervals; half of that extent keeps its outer
-  // radial face aligned with the planetary surface.
-  const centerRadiusM = Math.max(0, meanRadiusM - spacingM * 11.5);
-
+  // Centre the Cartesian brick on the actual surface point. The shader
+  // samples two voxels inward from that point; keeping the surface at the
+  // brick centre makes that sample valid for every direction and octant.
+  // Offsetting the centre radially by half the brick size only worked near
+  // the positive XYZ octant because the brick origin is axis-aligned.
   return {
     key: bodyId + ':' + quantized.join(','),
-    centerM: snappedDirection.map(value => value * centerRadiusM) as [number, number, number],
+    centerM: snappedDirection.map(value => value * meanRadiusM) as [number, number, number],
     spacingM
   };
 }

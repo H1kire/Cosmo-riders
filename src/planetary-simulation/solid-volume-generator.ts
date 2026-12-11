@@ -306,7 +306,7 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
     { id: 'solid-porosity', fieldId: fieldIds[2], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'porosity' as const, minimum: 0, maximum: 1 },
     { id: 'solid-composition', fieldId: fieldIds[3], domain: 'solid' as const, quantity: 'composition' as const, unit: '1' as const, role: 'composition' as const, minimum: 0, maximum: 1 },
     { id: 'solid-fraction', fieldId: fieldIds[4], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'solid-fraction' as const, minimum: 0, maximum: 1 },
-    { id: 'solid-relief', fieldId: fieldIds[5], domain: 'solid' as const, quantity: 'scalar' as const, unit: 'm' as const, role: 'relief' as const, minimum: -1800, maximum: 3200 },
+    { id: 'solid-relief', fieldId: fieldIds[5], domain: 'solid' as const, quantity: 'scalar' as const, unit: 'm' as const, role: 'relief' as const, minimum: -7800, maximum: 15000 },
     { id: 'solid-pressure', fieldId: fieldIds[6], domain: 'solid' as const, quantity: 'pressure' as const, unit: 'Pa' as const, role: 'pressure' as const, minimum: 0, maximum: 1e16 },
     { id: 'solid-mineralization', fieldId: fieldIds[7], domain: 'solid' as const, quantity: 'scalar' as const, unit: '1' as const, role: 'mineralization' as const, minimum: 0, maximum: 1 }
   ];
@@ -398,12 +398,20 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
         buffers[4][index] = solidFraction;
         // Precompute one physical displacement channel so the vertex shader
         // needs only a single trilinear 3D lookup, not four material lookups.
+        // Three coherent body-local scales create continent-sized uplifts,
+        // broad mountain belts and sharper ridged ranges. Amplitude scales
+        // with the body's radius, but remains bounded for small moons and worlds.
         const terrainScaleM = Math.max(12_000, Math.min(90_000, radiusM * 0.008));
         const terrainPosition: [number, number, number] = [
           position[0] / terrainScaleM,
           position[1] / terrainScaleM,
           position[2] / terrainScaleM
         ];
+        const broadTerrain = valueNoise3([
+          terrainPosition[0] / 2.8,
+          terrainPosition[1] / 2.8,
+          terrainPosition[2] / 2.8
+        ], profile.seed ^ 0x3c6ef372);
         const macroTerrain = valueNoise3(terrainPosition, profile.seed ^ 0x6d2b79f5);
         const detailScale = terrainScaleM * 0.32;
         const detailTerrain = valueNoise3([
@@ -412,8 +420,11 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           position[2] / detailScale
         ], profile.seed ^ 0x1b56c4e9);
         const ridgedTerrain = 1 - Math.abs(detailTerrain * 2 - 1);
-        const coherentTerrainReliefM = (macroTerrain - 0.5) * 1400 +
-          (ridgedTerrain - 0.5) * 520;
+        const terrainAmplitudeM = clamp(radiusM * 0.0015, 1200, 12000);
+        const continentalUpliftM = (broadTerrain - 0.5) * terrainAmplitudeM * 1.25;
+        const regionalReliefM = (macroTerrain - 0.5) * terrainAmplitudeM * 0.85;
+        const mountainRidgesM = (Math.pow(ridgedTerrain, 1.55) - 0.34) * terrainAmplitudeM * 1.15;
+        const coherentTerrainReliefM = continentalUpliftM + regionalReliefM + mountainRidgesM;
         buffers[6][index] = pressurePa;
         // Dedicated ore concentration: bulk composition remains independent.
         buffers[7][index] = mineralDeposit;
@@ -424,7 +435,7 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           mineralAlteration * 140 +
           (clamp(densityKgM3 / 4000, 0, 1) - 0.5) * 260 +
           coherentTerrainReliefM,
-          -1800, 3200
+          -7800, 15000
         );
       }
     }

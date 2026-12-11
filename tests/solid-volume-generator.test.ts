@@ -176,8 +176,10 @@ test('solid geological relief contains coherent multi-scale XYZ terrain, not onl
     channel.fieldId === brick.fieldId)?.role === 'relief')!;
   const valid = relief.values.filter((value, index) => density.values[index] > 0);
   assert.ok(valid.length > 100, 'camera-facing XYZ patch should contain a substantial valid crust sample set');
-  assert.ok(Math.max(...valid) - Math.min(...valid) > 500,
-    'coherent macro and ridge noise should create visible physical relief variation');
+  assert.ok(Math.max(...valid) - Math.min(...valid) > 1000,
+    'multi-scale XYZ terrain should produce kilometre-scale physical relief variation');
+  assert.ok(Math.max(...valid) > 1500,
+    'mountain ridges must rise well above the base crust instead of remaining a shallow surface ripple');
   assert.ok(new Set(valid).size > 100, 'the terrain field should retain fine spatial variation across XYZ');
 });
 

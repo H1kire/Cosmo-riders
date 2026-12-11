@@ -23,7 +23,7 @@ export function createVolumeFieldBrick(input: VolumeFieldBrickInput): VolumeFiel
   if (!isFiniteVec3(input.originM)) throw new TypeError('Volume brick origin must be finite XYZ metres.');
   if (!isFiniteVec3(input.spacingM) || input.spacingM.some(value => value <= 0)) throw new RangeError('Volume brick spacing must be positive XYZ metres.');
   if (input.dimensions.length !== 3 || input.dimensions.some(value => !Number.isInteger(value) || value < 2 || value > MAX_VOLUME_BRICK_AXIS)) {
-    throw new RangeError('Volume brick dimensions must be integer XYZ sample counts in [2, 18].');
+    throw new RangeError('Volume brick dimensions must be integer XYZ sample counts in [2, 24].');
   }
   const expectedSamples = input.dimensions[0] * input.dimensions[1] * input.dimensions[2];
   if (!(input.values instanceof Float32Array) || input.values.length !== expectedSamples) {

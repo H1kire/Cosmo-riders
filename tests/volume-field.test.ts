@@ -22,7 +22,7 @@ test('volume bricks use body-local XYZ coordinates and deterministic sparse keys
   assert.equal(brick.key, volumeFieldBrickKey('earth', 'temperature', [0, 0, 0]));
   assert.equal(brick.dimensions.length, 3);
   assert.equal(brick.values.length, 5 * 5 * 5);
-  assert.equal(MAX_VOLUME_BRICK_AXIS, 18);
+  assert.equal(MAX_VOLUME_BRICK_AXIS, 24);
 });
 
 test('trilinear sampling resolves all three spatial axes and reproduces linear fields exactly', () => {
@@ -47,7 +47,7 @@ test('volume field gradients are central differences in SI metres', () => {
 test('volume bricks reject invalid dimensions, spacing, coordinates, units and sample data', () => {
   const brick = linearBrick();
   const { key: _key, ...input } = brick;
-  assert.throws(() => createVolumeFieldBrick({ ...input, dimensions: [19, 2, 2], values: new Float32Array(76) }), /dimensions/);
+  assert.throws(() => createVolumeFieldBrick({ ...input, dimensions: [25, 2, 2], values: new Float32Array(100) }), /dimensions/);
   assert.throws(() => createVolumeFieldBrick({ ...input, spacingM: [1, 0, 1] }), /spacing/);
   assert.throws(() => createVolumeFieldBrick({ ...input, values: new Float32Array(2) }), /buffer/);
   const invalid = new Float32Array(125); invalid[17] = Number.NaN;
@@ -57,4 +57,17 @@ test('volume bricks reject invalid dimensions, spacing, coordinates, units and s
     dimensions: [5, 5, 5], values: invalid
   }), /finite/);
   assert.throws(() => volumeFieldBrickKey('earth', 'density', [0, .5, 0]), /integer/);
+});
+
+
+test('volume bricks accept the 24-sample XYZ solid patch resolution', () => {
+  const dimensions = [24, 24, 24] as const;
+  const values = new Float32Array(24 ** 3);
+  const brick = createVolumeFieldBrick({
+    bodyId: 'earth', fieldId: 'solid-relief', domain: 'solid', quantity: 'scalar', unit: 'm',
+    revision: 2, brickCoord: [0, 0, 0], originM: [-11.5, -11.5, -11.5],
+    spacingM: [1, 1, 1], dimensions, values
+  });
+  assert.deepEqual(brick.dimensions, dimensions);
+  assert.equal(brick.values.length, 24 ** 3);
 });

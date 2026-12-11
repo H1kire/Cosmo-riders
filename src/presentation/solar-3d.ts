@@ -230,7 +230,7 @@ export class Solar3DView{
   const key=anchor.key;
   let patch=this.solidVolumePatchCache.get(key);
   if(!patch){
-   patch=createSolidVolumePatch({profile,centerM:anchor.centerM,spacingM:anchor.spacingM,revision:profile.algorithmVersion,dimensions:18});
+   patch=createSolidVolumePatch({profile,centerM:anchor.centerM,spacingM:anchor.spacingM,revision:profile.algorithmVersion,dimensions:24});
    this.solidVolumePatchCache.set(key,patch);
    while(this.solidVolumePatchCache.size>20){const oldest=this.solidVolumePatchCache.keys().next().value;if(oldest===undefined)break;this.solidVolumePatchCache.delete(oldest);}
   }else{this.solidVolumePatchCache.delete(key);this.solidVolumePatchCache.set(key,patch);}

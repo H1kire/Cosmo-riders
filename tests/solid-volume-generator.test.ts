@@ -287,8 +287,8 @@ test('camera-facing solid XYZ patch anchors remain stable and overlap during sma
   );
   assert.ok(smallBodyDistance < smallBodyAnchor.spacingM * 11.5,
     'the minimum voxel spacing must preserve overlap on small moons too');
-  assert.equal(smallBodyAnchor.spacingM, 750,
-    '500 km bodies use the radius-scaled 0.15% voxel spacing');
+  assert.equal(smallBodyAnchor.spacingM, 525,
+    '500 km bodies use the radius-scaled 0.105% voxel spacing');
   const tinyBodyAnchor = createSolidVolumePatchAnchor('tiny-moon', 100_000, [1, 0, 0]);
   assert.equal(tinyBodyAnchor.spacingM, 250,
     'the 250 m minimum voxel spacing must remain active on very small bodies');

@@ -13,7 +13,7 @@ test('Solar3DView builds camera-facing solid XYZ patches at chamber-resolving vo
   assert.ok(generator.includes('const spacingM = Math.max(250, meanRadiusM * 0.00105)'));
   assert.ok(generator.includes('centerM: snappedDirection.map'));
   assert.ok(generator.includes("key: bodyId + ':' + quantized.join(',')"));
-  assert.ok(source.includes('dimensions:18'));
+  assert.ok(source.includes('dimensions:24'));
   assert.ok(source.includes('while(this.solidVolumePatchCache.size>20)'));
   assert.ok(source.includes("profile.kind==='gas-giant'||profile.kind==='ice-giant'"));
 });

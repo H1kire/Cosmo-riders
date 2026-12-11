@@ -1,6 +1,8 @@
 export const VOLUME_BRICK_INTERIOR_CELLS = 16;
 export const VOLUME_BRICK_HALO_CELLS = 1;
-export const MAX_VOLUME_BRICK_AXIS = VOLUME_BRICK_INTERIOR_CELLS + 2 * VOLUME_BRICK_HALO_CELLS;
+// Runtime camera-facing XYZ solid patches may use 24 samples per axis.
+// This cap is independent of the 16-cell interior used by sparse residency bricks.
+export const MAX_VOLUME_BRICK_AXIS = 24;
 
 export type VolumeFieldDomain = 'solid' | 'atmosphere' | 'cloud' | 'plasma';
 export type VolumeFieldQuantity = 'scalar' | 'density' | 'temperature' | 'pressure' | 'composition' | 'velocity-component';

@@ -81,7 +81,7 @@ export class WebGPUGeodesicSurfaceRenderer {
       ...[7, 8, 9, 10, 11].map(binding => ({ binding, visibility: 3, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } })),
       { binding: 12, visibility: 1, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
       { binding: 13, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
-      { binding: 14, visibility: 2, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
+      { binding: 14, visibility: 3, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
     ] });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     const vertex = { module: shader, entryPoint: 'vs', buffers: [
@@ -324,6 +324,7 @@ struct VOut {
   // Smoothly interpolate the precomputed geological displacement field in XYZ.
   // Eight scalar loads avoid nearest-voxel steps without sampling five material channels.
   var geologicalReliefM = 0.0;
+  var geologicalOreReliefM = 0.0;
   if (u.solidInfo.x > 0.5) {
     let solidCoordinate = (input.direction * u.params.x - u.solidOrigin.xyz) /
       max(u.solidSpacing.xyz, vec3<f32>(0.000001)) - normalize(input.normal) * 2.0;
@@ -354,10 +355,33 @@ struct VOut {
       );
       let patchEdgeFade = smoothstep(0.0, 2.0, edgeDistance);
       geologicalReliefM *= patchEdgeFade;
+
+      // Mineralization is a true geometry input as well as a fragment material.
+      // Trilinear sampling keeps ore outcrops continuous across voxel boundaries.
+      let m000 = textureLoad(solidMineralizationTex, vec3<i32>(p0.x, p0.y, p0.z), 0).r;
+      let m100 = textureLoad(solidMineralizationTex, vec3<i32>(p1.x, p0.y, p0.z), 0).r;
+      let m010 = textureLoad(solidMineralizationTex, vec3<i32>(p0.x, p1.y, p0.z), 0).r;
+      let m110 = textureLoad(solidMineralizationTex, vec3<i32>(p1.x, p1.y, p0.z), 0).r;
+      let m001 = textureLoad(solidMineralizationTex, vec3<i32>(p0.x, p0.y, p1.z), 0).r;
+      let m101 = textureLoad(solidMineralizationTex, vec3<i32>(p1.x, p0.y, p1.z), 0).r;
+      let m011 = textureLoad(solidMineralizationTex, vec3<i32>(p0.x, p1.y, p1.z), 0).r;
+      let m111 = textureLoad(solidMineralizationTex, vec3<i32>(p1.x, p1.y, p1.z), 0).r;
+      let mineralZ0 = mix(
+        mix(m000, m100, blend.x),
+        mix(m010, m110, blend.x), blend.y
+      );
+      let mineralZ1 = mix(
+        mix(m001, m101, blend.x),
+        mix(m011, m111, blend.x), blend.y
+      );
+      let surfaceOreConcentration = mix(mineralZ0, mineralZ1, blend.z);
+      let oreOutcrop = smoothstep(0.28, 0.78, surfaceOreConcentration);
+      let physicalOutcropScaleM = clamp(u.params.x * 0.0000025, 8.0, 32.0);
+      geologicalOreReliefM = oreOutcrop * physicalOutcropScaleM * patchEdgeFade;
     }
   }
   // The height channel and XYZ geology both displace the actual radial mesh.
-  let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM;
+  let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM + geologicalOreReliefM;
   let radiusRatio = 1.0 + radialOffsetM / max(u.params.x, 1.0);
   let local = input.direction * radiusRatio;
   let world = u.model * vec4<f32>(local, 1.0);

@@ -327,9 +327,13 @@ test('solid XYZ volume channels are bound as eight 3D textures and sampled insid
   assert.ok(source.includes('let pressureContent = clamp(log2(max(volumePressure, 1.0)) / 48.0, 0.0, 1.0)'));
   assert.ok(source.includes('pressureTint * poreShade'));
   assert.ok(source.includes('{ binding: 13, visibility: 2, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
-  assert.ok(source.includes('{ binding: 14, visibility: 2, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
+  assert.ok(source.includes('{ binding: 14, visibility: 3, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
   assert.ok(source.includes('{ binding: 12, visibility: 1, texture: { sampleType: \'unfilterable-float\', viewDimension: \'3d\' } }'));
-  assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM'));
+  assert.ok(source.includes('let radialOffsetM = heightM * u.params.z * u.params.w + geologicalReliefM + geologicalOreReliefM'));
+  assert.ok(source.includes('textureLoad(solidMineralizationTex, vec3<i32>(p0.x, p0.y, p0.z), 0).r'));
+  assert.ok(source.includes('let surfaceOreConcentration = mix(mineralZ0, mineralZ1, blend.z)'));
+  assert.ok(source.includes('let oreOutcrop = smoothstep(0.28, 0.78, surfaceOreConcentration)'));
+  assert.ok(source.includes('geologicalOreReliefM = oreOutcrop * physicalOutcropScaleM * patchEdgeFade'));
   assert.ok(source.includes('for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1)'));
   assert.ok(source.includes('coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0)'));
   assert.ok(source.includes('volumeTemperature *= inverseSampleCount'));

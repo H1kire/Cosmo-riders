@@ -763,7 +763,9 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
   let volcanic = clamp(body.surfaceParams.z, 0.0, 1.0);
   let iron = clamp(body.surfaceParams.x, 0.0, 1.0);
   let erosion = clamp(body.surfaceParams.w, 0.0, 1.0);
-  let detailScale = max(0.35, body.lighting.w);
+  // Preserve continent-scale albedo at every camera distance. Only fine appearance detail
+  // may become sub-pixel; shrinking the entire colour field made distant planets look blank.
+  let detailScale = max(0.85, body.lighting.w);
   let baseField = fbm3(direction * (4.2 * detailScale)) * 0.66 + fbm3(direction * (12.7 * detailScale)) * 0.34;
   let detail = mix(fbm3(direction * (31.0 * detailScale)), fbm3(direction * (13.0 * detailScale)), erosion * 0.58);
   let kind = body.material.x;

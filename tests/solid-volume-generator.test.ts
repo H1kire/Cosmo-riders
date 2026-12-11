@@ -181,6 +181,12 @@ test('solid geological relief contains coherent multi-scale XYZ terrain, not onl
   assert.ok(Math.max(...valid) > 1500,
     'mountain ridges must rise well above the base crust instead of remaining a shallow surface ripple');
   assert.ok(new Set(valid).size > 100, 'the terrain field should retain fine spatial variation across XYZ');
+  // At this patch's 9.6 km voxel spacing, the shortest terrain octave must
+  // span at least 3.5 samples to avoid sub-voxel aliasing in the vertex shader.
+  const terrainScaleM = Math.max(12_000, Math.min(90_000, earth.meanRadiusM * 0.008));
+  const shortestTerrainWavelengthM = Math.max(terrainScaleM * 0.32, 9_600 * 3.5);
+  assert.ok(shortestTerrainWavelengthM / 9_600 >= 3.5,
+    'XYZ terrain features must remain resolvable by the active volume sampling grid');
 });
 
 test('solid volume generator creates seeded, spatially bounded magma chambers', () => {

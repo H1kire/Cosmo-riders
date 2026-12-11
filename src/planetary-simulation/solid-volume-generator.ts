@@ -413,7 +413,10 @@ export function createSolidVolumePatch(request: SolidVolumePatchRequest): SolidV
           terrainPosition[2] / 2.8
         ], profile.seed ^ 0x3c6ef372);
         const macroTerrain = valueNoise3(terrainPosition, profile.seed ^ 0x6d2b79f5);
-        const detailScale = terrainScaleM * 0.32;
+        // Keep the smallest relief octave above the XYZ brick's sampling
+        // limit. Sub-voxel ridges alias into flat or unstable displacement
+        // when the camera crosses between neighbouring volume samples.
+        const detailScale = Math.max(terrainScaleM * 0.32, request.spacingM * 3.5);
         const detailTerrain = valueNoise3([
           position[0] / detailScale,
           position[1] / detailScale,

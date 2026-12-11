@@ -454,10 +454,10 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
     let coordinate = (input.bodyLocalPositionM - u.solidOrigin.xyz) / max(u.solidSpacing.xyz, vec3<f32>(0.000001));
     let dimensions = vec3<f32>(u.solidDimensions.xyz);
     var sampleCount = 0.0;
-    // Integrate a short inward radial column through the 3D brick instead of
-    // coloring the surface from a single boundary voxel.
+    // Integrate the upper crust at half-voxel intervals. The previous two-voxel
+    // stride skipped most of the shallow material and sampled as deep as 57 km.
     for (var sampleIndex = 0; sampleIndex < 4; sampleIndex += 1) {
-      let sampleCoordinate = coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 2.0);
+      let sampleCoordinate = coordinate - normalize(input.bodyLocalNormal) * (f32(sampleIndex) * 0.5);
       if (all(sampleCoordinate >= vec3<f32>(0.0)) && all(sampleCoordinate <= dimensions - vec3<f32>(1.0))) {
         let samplePoint = vec3<i32>(round(sampleCoordinate));
         let sampleDensity = textureLoad(solidDensityTex, samplePoint, 0).r;
@@ -524,8 +524,9 @@ fn shadowVisibility(worldPosition:vec3<f32>)->f32 {
   let radialNormal = normalize(input.worldNormal);
   let candidateNormal = select(radialNormal, derivative / max(derivativeLength, 0.00000001), derivativeLength > 0.00000001);
   let geometricNormal = select(-candidateNormal, candidateNormal, dot(candidateNormal, radialNormal) >= 0.0);
-  // Keep material micro-normal detail while allowing displaced macro-relief to control lighting.
-  let normal = normalize(mix(geometricNormal, mapNormal, 0.72 * clamp(u.params.w, 0.0, 1.0)));
+  // Let the physically displaced triangle geometry drive the large-scale lighting;
+  // retain the generated map normal only for fine surface detail.
+  let normal = normalize(mix(geometricNormal, mapNormal, 0.28 * clamp(u.params.w, 0.0, 1.0)));
   let materialId = i32(round(textureSample(materialTex, surfaceSampler, input.uv, layer).r * 255.0));
   var roughness = clamp(textureSample(roughTex, surfaceSampler, input.uv, layer).r, 0.045, 1.0);
   // Porous, low-density crust scatters highlights differently from compact rock.

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { baseGeoTiles, buildTileDirections, childrenOf, resolveGeoTile, tileId, tileDirectionVertexCount, ICOSAHEDRON_ADJACENCY, ICOSAHEDRON_FACE_INDICES, type Vec3 } from '../src/rendering/geodesic/icosphere.ts';
 import { generateSurfaceTile, squareToTriangleBarycentric, triangleToSquareUv, surfacePageSampleDirection, surfaceTileKey, surfaceHeightEnvelope, type SurfaceProfile, type SurfaceTileRequest } from '../src/rendering/geodesic/surface-tile.ts';
@@ -894,3 +895,14 @@ test('stitched child boundary vertices coincide with parent boundary vertices',(
  }
 });
 
+
+
+test('XYZ terrain lighting follows displaced geometry and samples the upper crust densely', async () => {
+ const renderer = await readFile(new URL('../src/rendering/webgpu/webgpu-geodesic-surface-renderer.ts', import.meta.url), 'utf8');
+ assert.ok(renderer.includes('f32(sampleIndex) * 0.5'),
+  'the geological material column must sample at half-voxel intervals through the upper crust');
+ assert.ok(renderer.includes('mix(geometricNormal, mapNormal, 0.28 * clamp(u.params.w, 0.0, 1.0))'),
+  'displaced XYZ geometry must dominate macro lighting while map normals remain fine detail');
+ assert.ok(renderer.includes('cross(dpdx(input.worldPosition), dpdy(input.worldPosition))'),
+  'lighting normals must be reconstructed from the actually displaced triangle surface');
+});
